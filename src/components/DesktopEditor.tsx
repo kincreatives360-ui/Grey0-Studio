@@ -1,0 +1,617 @@
+'use client';
+
+import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
+import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal } from 'lucide-react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
+import AssetsPanel from '@/components/AssetsPanel';
+
+const PANEL_SPRING: Transition = {
+  type: 'spring',
+  visualDuration: 0.36,
+  bounce: 0.14,
+};
+import BackgroundFill from '@/components/BackgroundFill';
+import BoardExportBar from '@/components/BoardExportBar';
+import BoardPanel from '@/components/BoardPanel';
+import CanvasPanel from '@/components/CanvasPanel';
+import Effect3DControls from '@/components/Effect3DControls';
+import Effects3DPanel from '@/components/Effects3DPanel';
+import EffectsPanel from '@/components/EffectsPanel';
+import DockedPanel from '@/components/DockedPanel';
+import HistoryControls from '@/components/HistoryControls';
+import MaskPaintOverlay from '@/components/MaskPaintOverlay';
+import StageTransformOverlay from '@/components/StageTransformOverlay';
+import IconRail from '@/components/IconRail';
+import ModelColors from '@/components/ModelColors';
+import ModelControl from '@/components/ModelControl';
+import ScenePanel from '@/components/ScenePanel';
+import TemplatesCard from '@/components/TemplatesCard';
+import Timeline from '@/components/Timeline';
+import WebScenePanel from '@/components/WebScenePanel';
+import WebSelectionPanel from '@/components/WebSelectionPanel';
+import WebSourceBar from '@/components/WebSourceBar';
+import PreviewStage from '@/components/PreviewStage';
+import AdjustMediaPanel from '@/components/AdjustMediaPanel';
+import CaptionsPanel from '@/components/CaptionsPanel';
+import HeadingPanel from '@/components/HeadingPanel';
+import MaskControls from '@/components/MaskControls';
+import SceneColorsPanel from '@/components/SceneColorsPanel';
+import { ExportIcon } from '@/components/EditorIcons';
+import { use3DStore } from '@/store/use3DStore';
+import { useUIStore } from '@/store/useUIStore';
+import { getRendererInstance } from '@/lib/rendererInstance';
+import { useWebStore } from '@/store/useWebStore';
+import { useSceneStore } from '@/store/useSceneStore';
+import { DESKTOP_LAYOUT_VERSION, resolveDesktopPanelState, resolveInspectorTab, type InspectorTab } from '@/lib/editorWorkspace';
+import AppTour from '@/components/AppTour';
+
+const ExportDialog = lazy(() => import('@/components/ExportDialog'));
+const ThreeStage3D = lazy(() => import('@/components/ThreeStage3D'));
+const WebStage = lazy(() => import('@/components/WebStage'));
+const BoardStage = lazy(() => import('@/components/BoardStage'));
+const WebCodeModal = lazy(() => import('@/components/WebCodeModal'));
+const ProjectsPanel = lazy(() => import('@/components/ProjectsPanel'));
+
+export default function DesktopEditor() {
+  const nav = useUIStore((s) => s.nav);
+  const codeOpen = useWebStore((s) => s.codeOpen);
+  const safeArea = useSceneStore((s) => s.safeArea);
+  const toggleSafeArea = useSceneStore((s) => s.toggleSafeArea);
+  const timelineMode = useSceneStore((s) => s.timelineMode);
+  const isFullWidthTimeline = timelineMode === 'fullwidth';
+  const is3D = nav === '3d';
+  const isWeb = nav === 'web';
+  const isBoard = nav === 'board';
+  const isProjects = nav === 'projects';
+  const activeTrack = useSceneStore((s) => s.tracks.find((t) => t.id === s.activeTrackId));
+  const selectedCardId = useSceneStore((s) => s.selectedCardId);
+
+  const [showExportDialog, setShowExportDialog] = useState(false);
+
+  const [collapsedPanels, setCollapsedPanels] = useState<Record<string, boolean>>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const version = localStorage.getItem('canvas-first-layout-version');
+        const saved = {
+          rail: JSON.parse(localStorage.getItem('floating-panel-collapsed-rail') ?? 'false'),
+          templates: JSON.parse(localStorage.getItem('floating-panel-collapsed-templates') ?? 'false'),
+          right: JSON.parse(localStorage.getItem('floating-panel-collapsed-right') ?? 'false'),
+          timeline: JSON.parse(localStorage.getItem('floating-panel-collapsed-timeline') ?? 'false'),
+        };
+        const initial = resolveDesktopPanelState(version, saved);
+        if (version !== DESKTOP_LAYOUT_VERSION) {
+          for (const [id, collapsed] of Object.entries(initial)) {
+            localStorage.setItem(`floating-panel-collapsed-${id}`, JSON.stringify(collapsed));
+          }
+          localStorage.setItem('canvas-first-layout-version', DESKTOP_LAYOUT_VERSION);
+        }
+        return initial;
+      } catch {
+        /* fallback */
+      }
+    }
+    return resolveDesktopPanelState(null);
+  });
+
+  const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return JSON.parse(localStorage.getItem('floating-dock-collapsed') ?? 'false');
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
+
+  const toggleDockCollapse = useCallback(() => {
+    setIsDockCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('floating-dock-collapsed', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
+  const togglePanel = useCallback((id: string) => {
+    setCollapsedPanels((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        localStorage.setItem(`floating-panel-collapsed-${id}`, JSON.stringify(next[id]));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
+  const [rightTab, setRightTab] = useState<InspectorTab>('motion');
+  const [tourRequest, setTourRequest] = useState(0);
+  const tourWorkspace = useRef<{ panels: Record<string, boolean>; nav: string; path: string } | null>(null);
+  const selectionKey = `${activeTrack?.id ?? ''}|${selectedCardId ?? ''}`;
+  const previousSelectionKey = useRef(selectionKey);
+
+  useEffect(() => {
+    if (previousSelectionKey.current === selectionKey) return;
+    previousSelectionKey.current = selectionKey;
+    if (isProjects) return;
+    setRightTab(resolveInspectorTab({ selectedCardId, activeTrackKind: activeTrack?.kind ?? null }));
+    setCollapsedPanels((prev) => {
+      if (!prev.right) return prev;
+      try { localStorage.setItem('floating-panel-collapsed-right', 'false'); } catch { /* storage blocked */ }
+      return { ...prev, right: false };
+    });
+  }, [selectionKey, selectedCardId, activeTrack?.kind, isProjects]);
+
+  const setPanelCollapsed = useCallback((id: string, collapsed: boolean) => {
+    setCollapsedPanels((prev) => {
+      if (prev[id] === collapsed) return prev;
+      try { localStorage.setItem(`floating-panel-collapsed-${id}`, JSON.stringify(collapsed)); } catch { /* storage blocked */ }
+      return { ...prev, [id]: collapsed };
+    });
+  }, []);
+
+  const selectRightTab = useCallback(
+    (tab: InspectorTab) => {
+      setRightTab(tab);
+      setCollapsedPanels((prev) => {
+        if (prev.right) {
+          try {
+            localStorage.setItem('floating-panel-collapsed-right', 'false');
+          } catch {
+            /* ignore */
+          }
+          return { ...prev, right: false };
+        }
+        return prev;
+      });
+    },
+    []
+  );
+
+  const isCanvasFocus = Boolean(collapsedPanels.templates && collapsedPanels.right);
+  const toggleCanvasFocus = useCallback(() => {
+    setCollapsedPanels((prev) => {
+      const nextCollapsed = !(prev.templates && prev.right);
+      const next = { ...prev, templates: nextCollapsed, right: nextCollapsed };
+      try {
+        localStorage.setItem('floating-panel-collapsed-templates', JSON.stringify(nextCollapsed));
+        localStorage.setItem('floating-panel-collapsed-right', JSON.stringify(nextCollapsed));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
+  const [resetKey, setResetKey] = useState(0);
+
+  const resetAllPositions = useCallback(() => {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 800;
+
+    const defaults: Record<string, { x: number; y: number }> = {
+      rail: { x: 16, y: 56 },
+      templates: { x: 92, y: 56 },
+      right: { x: Math.max(16, w - 320), y: 56 },
+      timeline: { x: Math.max(16, (w - 780) / 2), y: h - 120 },
+    };
+
+    Object.keys(defaults).forEach((key) => {
+      try {
+        localStorage.setItem(`floating-panel-pos-${key}`, JSON.stringify(defaults[key]));
+        localStorage.setItem(`floating-panel-collapsed-${key}`, JSON.stringify(key === 'templates' || key === 'right'));
+      } catch {
+        /* ignore */
+      }
+    });
+
+    setCollapsedPanels(resolveDesktopPanelState(DESKTOP_LAYOUT_VERSION));
+    try { localStorage.setItem('canvas-first-layout-version', DESKTOP_LAYOUT_VERSION); } catch { /* storage blocked */ }
+    setRightTab('motion');
+    setResetKey(Date.now());
+  }, []);
+
+  // Fullscreen state and handling for the main stage area
+  const [copiedFrame, setCopiedFrame] = useState(false);
+
+  const copyCurrentFrame = useCallback(async () => {
+    const renderer = getRendererInstance();
+    if (!renderer) return;
+    try {
+      const canvas = renderer.extractCanvas();
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (blob && navigator.clipboard && 'ClipboardItem' in window) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setCopiedFrame(true);
+        setTimeout(() => setCopiedFrame(false), 1600);
+      }
+    } catch {
+      /* clipboard permission denied */
+    }
+  }, []);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!stageRef.current) return;
+    const isFs = Boolean(document.fullscreenElement) || stageRef.current.classList.contains('stage-fullscreen-override');
+    if (!isFs) {
+      if (stageRef.current.requestFullscreen) {
+        stageRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {
+          setIsFullscreen(true);
+        });
+      } else {
+        setIsFullscreen(true);
+      }
+    } else {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => setIsFullscreen(false));
+      } else {
+        setIsFullscreen(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement && stageRef.current?.classList.contains('stage-fullscreen-override')) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  return (
+    <div className="app-docked">
+      {/* Top Aligned Workspace Bar */}
+      <header className={`workspace-topbar ${isDockCollapsed ? 'is-collapsed' : ''}`}>
+        <div className="workspace-topbar-group">
+          {isDockCollapsed ? (
+            <button type="button" className="floating-dock-item floating-dock-expand-btn" onClick={toggleDockCollapse} title="Expand workspace tools" aria-label="Expand workspace tools">
+              <LayoutGrid size={13} /><span>Tools</span><ChevronDown size={13} />
+            </button>
+          ) : (
+            <>
+              <button type="button" className={`floating-dock-item ${!collapsedPanels.templates ? 'active' : ''}`} onClick={() => setPanelCollapsed('templates', false)} title="Open Library">
+                <Library size={13} /><span>Library</span>
+              </button>
+              <button type="button" className={`floating-dock-item ${!collapsedPanels.right ? 'active' : ''}`} onClick={() => selectRightTab(rightTab)} title="Open Inspector">
+                <Sliders size={13} /><span>Inspector</span>
+              </button>
+              <button type="button" className={`floating-dock-item ${isCanvasFocus ? 'active' : ''}`} onClick={toggleCanvasFocus} title={isCanvasFocus ? 'Show Library and Inspector' : 'Focus Canvas'}>
+                <Focus size={13} /><span>Focus</span>
+              </button>
+              <details className="workspace-more-menu">
+                <summary className="floating-dock-item" aria-label="More workspace tools"><MoreHorizontal size={14} /><span>More</span></summary>
+                <div className="workspace-more-menu-body">
+                  <button type="button" className="floating-dock-item" onClick={() => togglePanel('timeline')}><Clock size={13} /><span>{collapsedPanels.timeline ? 'Show timeline' : 'Hide timeline'}</span></button>
+                  <button type="button" className="floating-dock-item" onClick={resetAllPositions}><RotateCcw size={12} /><span>Reset layout</span></button>
+                  <button type="button" className="floating-dock-item" onClick={copyCurrentFrame}>{copiedFrame ? <Check size={13} /> : <Copy size={13} />}<span>{copiedFrame ? 'Copied PNG' : 'Copy PNG'}</span></button>
+                  <button type="button" className={`floating-dock-item ${safeArea ? 'active' : ''}`} onClick={toggleSafeArea}><span className="workspace-menu-glyph">▧</span><span>{safeArea ? 'Hide safe guides' : 'Show safe guides'}</span></button>
+                  <button type="button" className="floating-dock-item" onClick={toggleFullscreen}><span className="workspace-menu-glyph">⛶</span><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
+                  <button type="button" className="floating-dock-item" onClick={() => setTourRequest((count) => count + 1)}><span className="workspace-menu-glyph">?</span><span>Quick tour</span></button>
+                  <button type="button" className="floating-dock-item" onClick={toggleDockCollapse}><ChevronUp size={13} /><span>Collapse toolbar</span></button>
+                </div>
+              </details>
+            </>
+          )}
+        </div>
+        <div className="workspace-topbar-group">
+          <HistoryControls className="topbar-history" />
+          <IconRail variant="topbar" />
+        </div>
+      </header>
+
+      {/* Main Workspace Grid */}
+      <div className="docked-workspace">
+        {/* 1. Docked Library / Templates / Projects */}
+        <DockedPanel
+          id="templates"
+          title={isProjects ? 'Projects' : is3D ? 'Effects 3D' : 'Library'}
+          isCollapsed={isProjects ? false : collapsedPanels.templates}
+          onToggleCollapse={() => togglePanel('templates')}
+          resizeDirection="right"
+          defaultSize={248}
+          minSize={180}
+          maxSize={480}
+          resetKey={resetKey}
+        >
+          {isProjects ? (
+            <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading projects...</div>}>
+              <ProjectsPanel />
+            </Suspense>
+          ) : is3D ? (
+            <Effects3DPanel />
+          ) : (
+            <TemplatesCard controlsInline={isBoard} onSelect={() => setPanelCollapsed('templates', true)} />
+          )}
+        </DockedPanel>
+
+        {/* Center Column: Stage + Bottom Timeline */}
+        <div className="docked-center-col" style={{ position: 'relative' }}>
+          {/* Edge expand tabs when side panels are collapsed */}
+          <AnimatePresence>
+            {collapsedPanels.templates && (
+              <motion.button
+                key="expand-templates-tab"
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -10 }}
+                transition={PANEL_SPRING}
+                type="button"
+                className="docked-edge-expand-tab left"
+                onClick={() => togglePanel('templates')}
+                title={isProjects ? 'Expand Projects' : is3D ? 'Expand Effects 3D' : 'Expand Library'}
+                aria-label="Expand Library panel"
+              >
+                <ChevronRight size={13} />
+                <span>{isProjects ? 'Projects' : is3D ? 'Effects 3D' : 'Library'}</span>
+              </motion.button>
+            )}
+            {collapsedPanels.right && (
+              <motion.button
+                key="expand-right-tab"
+                initial={{ opacity: 0, x: 10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 10 }}
+                transition={PANEL_SPRING}
+                type="button"
+                className="docked-edge-expand-tab right"
+                onClick={() => togglePanel('right')}
+                title="Expand Inspector"
+                aria-label="Expand Inspector panel"
+              >
+                <span>{rightTab === 'motion' ? 'Motion' : rightTab === 'style' ? 'Style' : rightTab === 'media' ? 'Media' : 'Canvas'}</span>
+                <ChevronLeft size={13} />
+              </motion.button>
+            )}
+          </AnimatePresence>
+
+          {/* Main Stage */}
+          <div ref={stageRef} className={`docked-stage-area ${isFullscreen ? 'stage-fullscreen-override' : ''}`}>
+            <Suspense fallback={<div className="docked-stage-loader" style={{ display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}><div className="skeleton-spinner" /></div>}>
+              {isBoard ? (
+                <BoardStage />
+              ) : isWeb ? (
+                <WebStage />
+              ) : is3D ? (
+                <ThreeStage3D />
+              ) : (
+                <PreviewStage />
+              )}
+            </Suspense>
+            {isFullscreen && (
+              <div className="stage-overlay-actions">
+                <button
+                  type="button"
+                  className={`stage-overlay-btn ${safeArea ? 'is-active' : ''}`}
+                  title={safeArea ? 'Hide Safe Area & Social Guides' : 'Show Safe Area & Social Guides'}
+                  onClick={toggleSafeArea}
+                  aria-label="Toggle Safe Area"
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                    <rect x="2.5" y="2.5" width="11" height="11" rx="1" stroke="currentColor" strokeWidth="1.2" strokeDasharray="2 2" />
+                    <rect x="4.5" y="4.5" width="7" height="7" stroke="currentColor" strokeWidth="1.2" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={`stage-overlay-btn ${isFullscreen ? 'is-active' : ''}`}
+                  title="Exit Fullscreen"
+                  onClick={toggleFullscreen}
+                  aria-label="Exit Fullscreen"
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                    <path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </div>
+            )}
+            <StageTransformOverlay />
+            <MaskPaintOverlay />
+          </div>
+
+          {/* Bottom Compact Timeline (shown in center column in compact mode) */}
+          {!isFullWidthTimeline && !collapsedPanels.timeline && (
+            <div className="center-compact-timeline-container">
+              <Timeline showExport={false} extra={isWeb ? <WebSourceBar /> : isBoard ? <BoardExportBar /> : undefined} />
+            </div>
+          )}
+        </div>
+
+        {/* 3. Docked Right Inspector Panel */}
+        <DockedPanel
+          id="right"
+          className="right controls"
+          title={
+            is3D
+              ? (rightTab === 'motion' || rightTab === 'style' ? '3D Controls' : '3D Settings')
+              : isBoard
+                ? (rightTab === 'motion' || rightTab === 'style' ? 'Board Controls' : 'Board Settings')
+                : isWeb
+                  ? (rightTab === 'motion' || rightTab === 'style' ? 'Web Selection' : 'Web Scene')
+                  : rightTab === 'motion'
+                    ? 'Motion & Layer'
+                    : rightTab === 'style'
+                      ? 'Style & Effects'
+                      : rightTab === 'media'
+                        ? 'Media & Text'
+                        : 'Canvas & Stage'
+          }
+          isCollapsed={collapsedPanels.right}
+          onToggleCollapse={() => togglePanel('right')}
+          resizeDirection="left"
+          defaultSize={296}
+          minSize={240}
+          maxSize={560}
+          resetKey={resetKey}
+          footer={
+            <button
+              type="button"
+              className="docked-export-btn"
+              onClick={() => setShowExportDialog(true)}
+              title="Export scene (Video, GIF, PNG)"
+            >
+              <ExportIcon size={14} />
+              <span>Export</span>
+            </button>
+          }
+        >
+          {/* Tabs bar */}
+          <div className="inspector-tabs-wrap">
+            {is3D || isWeb || isBoard ? (
+              <div className="tabs" role="tablist" aria-label="Inspector sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === 'motion' || rightTab === 'style'}
+                  className={`tab ${rightTab === 'motion' || rightTab === 'style' ? 'active' : ''}`}
+                  onClick={() => selectRightTab('motion')}
+                >
+                  Controls
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === 'media' || rightTab === 'canvas'}
+                  className={`tab ${rightTab === 'media' || rightTab === 'canvas' ? 'active' : ''}`}
+                  onClick={() => selectRightTab('canvas')}
+                >
+                  Settings
+                </button>
+              </div>
+            ) : (
+              <div className="tabs" role="tablist" aria-label="Inspector sections">
+                {([
+                  ['motion', 'Motion'],
+                  ['style', 'Style'],
+                  ['media', 'Media'],
+                  ['canvas', 'Canvas'],
+                ] as [InspectorTab, string][]).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === id}
+                    className={`tab ${rightTab === id ? 'active' : ''}`}
+                    onClick={() => selectRightTab(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Panel content based on active tab */}
+          <div style={{ flex: 1, minHeight: 0 }}>
+            {is3D ? (
+              rightTab === 'motion' || rightTab === 'style' ? (
+                <>
+                  <ModelControl />
+                  <div className="hairline" />
+                  <ModelColors />
+                  <div className="hairline" />
+                  <Effect3DControls />
+                </>
+              ) : (
+                <>
+                  <CanvasPanel is3DMode />
+                  <div className="hairline" />
+                  <CaptionsPanel />
+                  <div className="hairline" />
+                  <HeadingPanel />
+                  <div className="hairline" />
+                  <BackgroundFill />
+                  <div className="hairline" />
+                  <AssetsPanel />
+                </>
+              )
+            ) : isWeb ? (
+              rightTab === 'motion' || rightTab === 'style' ? <WebSelectionPanel /> : <WebScenePanel />
+            ) : isBoard ? (
+              rightTab === 'motion' || rightTab === 'style' ? <ScenePanel /> : <BoardPanel />
+            ) : rightTab === 'motion' ? (
+              <ScenePanel />
+            ) : rightTab === 'style' ? (
+              <>
+                <EffectsPanel />
+                {activeTrack && (
+                  <>
+                    <div className="hairline" />
+                    <MaskControls track={activeTrack} />
+                  </>
+                )}
+                <div className="hairline" />
+                <SceneColorsPanel />
+              </>
+            ) : rightTab === 'media' ? (
+              <>
+                {selectedCardId && !selectedCardId.startsWith('text_') && <AdjustMediaPanel presentation="inline" />}
+                <AssetsPanel />
+                <div className="hairline" />
+                <HeadingPanel />
+                <div className="hairline" />
+                <CaptionsPanel />
+              </>
+            ) : (
+              <CanvasPanel />
+            )}
+          </div>
+        </DockedPanel>
+      </div>
+
+      {/* Full-Window Width Timeline Bar (when in full-width mode) */}
+      {isFullWidthTimeline && !collapsedPanels.timeline && (
+        <div className="docked-fullwidth-timeline-wrap">
+          <Timeline showExport={false} extra={isWeb ? <WebSourceBar /> : isBoard ? <BoardExportBar /> : undefined} />
+        </div>
+      )}
+
+      {isWeb && codeOpen && (
+        <Suspense fallback={null}>
+          <WebCodeModal />
+        </Suspense>
+      )}
+
+      {showExportDialog && (
+        <Suspense fallback={null}>
+          <ExportDialog onClose={() => setShowExportDialog(false)} />
+        </Suspense>
+      )}
+      <AppTour
+        startRequest={tourRequest}
+        onStart={() => {
+          tourWorkspace.current = { panels: { ...collapsedPanels }, nav, path: window.location.pathname };
+          setPanelCollapsed('templates', false);
+          setPanelCollapsed('right', false);
+        }}
+        onEnd={() => {
+          const previous = tourWorkspace.current;
+          if (!previous) return;
+          tourWorkspace.current = null;
+          setCollapsedPanels(previous.panels);
+          for (const [id, collapsed] of Object.entries(previous.panels)) {
+            try { localStorage.setItem(`floating-panel-collapsed-${id}`, JSON.stringify(collapsed)); } catch { /* storage blocked */ }
+          }
+          useUIStore.setState({ nav: previous.nav });
+          window.history.pushState(null, '', previous.path);
+        }}
+      />
+    </div>
+  );
+}
+

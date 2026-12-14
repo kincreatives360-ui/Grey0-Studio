@@ -1,0 +1,60 @@
+import type { Effect } from '@/lib/types';
+import { bloom } from './bloom';
+import { blur } from './blur';
+import { grain } from './grain';
+import { halftone } from './halftone';
+import { liquidGlass } from './liquidGlass';
+import { pixelate } from './pixelate';
+import { posterize } from './posterize';
+import { rgbSplit } from './rgbSplit';
+import { scanlines } from './scanlines';
+import { tiltShift } from './tiltShift';
+import { vignette } from './vignette';
+import { wave } from './wave';
+import { depthOfField } from './dof';
+import { lensDistortion } from './lensDistortion';
+import { gradientMap } from './gradientMap';
+import { liquidLensLogo } from './liquidLensLogo';
+import { liquidLensAscii } from './liquidLensAscii';
+import { reactBitsEffects } from './reactbits';
+import { alignEffects } from './alignEffects';
+
+export const effects: Record<string, Effect> = {
+  [grain.meta.id]: grain,
+  [vignette.meta.id]: vignette,
+  [gradientMap.meta.id]: gradientMap,
+  [blur.meta.id]: blur,
+  [bloom.meta.id]: bloom,
+  [tiltShift.meta.id]: tiltShift,
+  [liquidGlass.meta.id]: liquidGlass,
+  [liquidLensLogo.meta.id]: liquidLensLogo,
+  [liquidLensAscii.meta.id]: liquidLensAscii,
+  [depthOfField.meta.id]: depthOfField,
+  [lensDistortion.meta.id]: lensDistortion,
+  [halftone.meta.id]: halftone,
+  [posterize.meta.id]: posterize,
+  [scanlines.meta.id]: scanlines,
+  [pixelate.meta.id]: pixelate,
+  [rgbSplit.meta.id]: rgbSplit,
+  [wave.meta.id]: wave,
+  ...reactBitsEffects,
+  ...Object.fromEntries(alignEffects.map((effect) => [effect.meta.id, effect])),
+};
+
+export const effectList: Effect[] = Object.values(effects);
+
+export function getEffect(id: string): Effect | undefined {
+  return effects[id];
+}
+
+export function effectDefaults(id: string): Record<string, any> {
+  const e = getEffect(id);
+  if (!e) return {};
+  const values: Record<string, any> = {};
+  for (const c of e.controls) {
+    values[c.key] = typeof c.default === 'object' && c.default !== null
+      ? { ...(c.default as object) }
+      : c.default;
+  }
+  return values;
+}

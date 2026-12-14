@@ -1,0 +1,6 @@
+{
+  "name": "Grey0",
+  "description": "Grey0 motion graphics factory with 350+ canvas presets, 2D/3D render engines, live web code stage, and video/GIF export engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

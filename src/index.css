@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./globals.css";
+
+@theme {
+  --color-appDark: #08080a;
+  --color-panelDark: #121215;
+  --color-inputDark: #1a1a1f;
+  --color-borderDark: #232328;
+  --color-hoverDark: #1c1c21;
+  --color-accentGold: #c5a365;
+
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Playfair Display', Georgia, serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}

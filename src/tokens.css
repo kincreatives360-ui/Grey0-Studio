@@ -1,0 +1,145 @@
+/* ============================================================
+   GREY0 STUDIO — DESIGN TOKENS
+   Flat white panels separated by 1px #e5e7eb borders
+   on a #e5e7eb canvas area, neutral palette, Inter, and
+   fully square corners. Dark theme kept under [data-theme="dark"].
+   ============================================================ */
+:root {
+  /* ---- Surfaces ---- */
+  --stage:      #e5e7eb;   /* canvas area behind the preview */
+  /* Grid on the stage backdrop. Without it the canvas edge vanishes
+     whenever the scene background matches --stage — which the defaults do
+     exactly, in dark mode (#0d0d0d on #0d0d0d). */
+  --stage-dot:  rgba(0,0,0,0.085);
+  /* 1px ring around the canvas, so the frame edge is stated outright rather
+     than inferred from where the dot grid stops. */
+  --stage-edge: rgba(0,0,0,0.16);
+  /* Soft lift under the canvas, so it reads as sitting above the dotted
+     backdrop rather than being cut into it. */
+  --stage-shadow: rgba(0,0,0,0.12);
+  --card:       #ffffff;   /* panels */
+  --card-inset: #f3f4f6;   /* input tracks / wells / segmented bg */
+  --card-thumb: #e5e7eb;   /* hover chips, kbd chip */
+  --card-soft:  #f9fafb;   /* template cards, easing editor bg */
+  --frame:      #e5e7eb;   /* canvas frame / thumb backdrop */
+  --line:       #e5e7eb;   /* hairline dividers, panel borders */
+  --line-soft:  rgba(0,0,0,0.12); /* vertical separators (timeline) */
+  --handle:     #b9bfcb;   /* slider handle bar + fill border */
+
+  /* ---- Text ---- */
+  --fg:        #111827;    /* active / selected */
+  --fg-body:   #111827;    /* primary readouts (time current, slider value) */
+  --fg-label:  #374151;    /* control labels (13px) */
+  --fg-value:  #111827;    /* slider values (12px) */
+  --fg-muted:  #6b7280;    /* eyebrows, secondary text */
+  --fg-faint:  #9ca3af;    /* inactive segments, placeholders, ruler */
+
+  /* ---- Segmented / pills active thumb ---- */
+  --seg-active-bg: #111827;
+  --seg-active-fg: #ffffff;
+
+  /* ---- Inverse (Export button, play button, logo) ---- */
+  --inverse-bg:   #111827;
+  --inverse-fg:   #ffffff;
+  --chip-bg:      #374151; /* playhead chip + line */
+  --chip-fg:      #ffffff;
+
+  /* ---- Beta marker (unfinished feature) — sits on the active dark tab ---- */
+  --beta-bg:      #ffffff;
+  --beta-fg:      #111827;
+
+  /* ---- Motion track lanes (timeline layer stack) ---- */
+  --tl-lane-h:    30px;    /* one lane row */
+  --tl-gutter-w:  86px;    /* visibility + stacking + duplicate + remove */
+  --tl-bar-idle:  #e5e7eb; /* a track bar at rest */
+  --tl-bar-idle-fg: #374151;
+  --tl-bar-on:    #111827; /* the selected track bar */
+  --tl-bar-on-fg: #ffffff;
+
+  /* ---- View gizmo axes (Blender convention: X red, Y green, Z blue).
+         Not theme-varying: the 3D stage background is user-set, not themed. ---- */
+  --gz-x:         #e05252;
+  --gz-y:         #7db72f;
+  --gz-z:         #4a86d9;
+  --gz-neg-fill:  rgba(16, 19, 26, 0.55);  /* hollow balls, readable on any wall */
+  --gz-label:     #0f1319;                 /* letters on the filled balls */
+
+  /* ---- Radii — concentric (outer panel >= inner control) ---- */
+  --r-panel: 10px;    /* main workspace panels */
+  --r-card:  8px;     /* outer panel frames & cards */
+  --r-ctrl:  6px;     /* inputs, controls, buttons, fields, searchbox */
+  --r-seg:   6px;     /* tabs, segmented items, pills, badges, tags */
+  --r-chip:  6px;     /* chips, labels, indicators */
+  --r-nav:   6px;     /* rail items */
+
+  /* ---- Type scale (Inter — readable hierarchy) ---- */
+  --fs-label: 12px;   /* control labels, lh 17px */
+  --fs-ui:    11.5px; /* segments, values, buttons, time, lh 16px */
+  --fs-meta:  11px;   /* asset names, template card labels, lh 15px */
+  --fs-eyebrow: 10px; /* section eyebrows, Medium, tracking 0.8px */
+  --fs-micro: 9.5px;  /* ruler labels */
+  --lh-label: 17px;
+  --lh-ui:    16px;
+
+  /* ---- Spacing ---- */
+  --gutter:    0px;   /* flat panels — borders instead of gaps */
+  --pad-card: 11px;   /* templates header padding */
+  --pad-sect: 16px;   /* section h-padding (right panels, timeline) */
+  --gap-row:  16px;   /* between distinct controls */
+  --gap-tight: 6px;   /* label → control input */
+
+  /* ---- Layout ---- */
+  --rail-w:  64px;
+  --tpl-w:  296px;    /* templates panel */
+  --panel-w: 280px;   /* scene / canvas panels */
+  --bottom-h: 52px;   /* timeline bar height */
+
+  /* ---- Control metrics ---- */
+  --ctl-h:     27px;    /* track/field height */
+  --slider-h:  11px;    /* slider track height (60% reduced) */
+  --seg-pad:   2.4px;   /* segmented inset padding */
+
+  /* ---- Motion ---- */
+  --t-fast: 140ms;
+  --t-smooth: 220ms;
+  --t-panel: 360ms;
+  --ease-slick: cubic-bezier(0.22, 1, 0.36, 1);
+  --accent: #8b7cff;
+  --accent-soft: rgba(139, 124, 255, 0.16);
+  --accent-glow: rgba(139, 124, 255, 0.32);
+}
+
+:root[data-theme="dark"] {
+  --stage:      #0d0d0d;
+  --stage-dot:  rgba(255,255,255,0.085);
+  --stage-edge: rgba(255,255,255,0.18);
+  /* Heavier than light mode: a black shadow on a near-black stage (#0d0d0d)
+     has very little room to darken before it stops reading at all. */
+  --stage-shadow: rgba(0,0,0,0.55);
+  --card:       #171717;
+  --card-inset: #232323;
+  --card-thumb: #2d2d2d;
+  --card-soft:  #1f1f1f;
+  --frame:      #0d0d0d;
+  --line:       #303030;
+  --line-soft:  rgba(255,255,255,0.14);
+  --handle:     #595959;
+  --fg:        #ffffff;
+  --fg-body:   #e8e8e8;
+  --fg-label:  #cccccc;
+  --fg-value:  #aaaaaa;
+  --fg-muted:  #a3a3a3;
+  --fg-faint:  #858585;
+  --seg-active-bg: #2d2d2d;
+  --seg-active-fg: #ffffff;
+  --inverse-bg: #ffffff;
+  --inverse-fg: #111111;
+  --chip-bg:    #cccccc;
+  --chip-fg:    #171717;
+  --beta-bg:    #ffffff;
+  --beta-fg:    #111111;
+  --tl-bar-idle:    #2d2d2d;
+  --tl-bar-idle-fg: #cccccc;
+  --tl-bar-on:      #ffffff;
+  --tl-bar-on-fg:   #111111;
+}

@@ -1,0 +1,715 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useSceneStore } from '@/store/useSceneStore';
+import { getRendererInstance } from '@/lib/rendererInstance';
+import { supportsWebCodecs, encodeMp4WebCodecs, encodeMovWebCodecs } from '@/lib/webcodecsExport';
+import { encodeGifInBrowser, gifEffectiveFps } from '@/lib/gifExport';
+import { encodeWebmWebCodecs } from '@/lib/webmExport';
+import { countDemoSlotsInUse } from '@/lib/demoUsage';
+import { BackIcon, ExportIcon, PauseIcon, PlayIcon } from '@/components/EditorIcons';
+
+// An export artifact: server files carry a /exports url; WebCodecs results are
+// local Blobs (url is an object URL for the download link).
+interface OutputFile { name: string; url: string; blob?: Blob }
+
+// WebM replaced the old 'both': it encodes entirely in this tab through
+// WebCodecs, whereas 'both' only ever meant "run the pipeline twice".
+type Fmt = 'mp4' | 'webm' | 'mov' | 'png' | 'gif';
+type Res = '720p' | '1080p' | '1440p' | '4k' | '8k' | 'exact';
+type Phase = 'idle' | 'preparing' | 'capturing' | 'encoding' | 'done' | 'error';
+type FpsOption = 24 | 30 | 60;
+type LoopOption = 1 | 2 | 3 | 5 | 10;
+
+// Resolution preset max edge limits
+const RES_MAX: Record<Exclude<Res, 'exact'>, number> = {
+  '720p': 1280,
+  '1080p': 1920,
+  '1440p': 2560,
+  '4k': 3840,
+  '8k': 7680,
+};
+
+const RES_LABEL: Record<Exclude<Res, 'exact'>, string> = {
+  '720p': '720p',
+  '1080p': '1080p',
+  '1440p': '1440p',
+  '4k': '4K',
+  '8k': '8K',
+};
+
+// Target output size + capture scale for a given preset.
+function targetFor(res: Res, s: { width: number; height: number; customW: number; customH: number; aspect: string }) {
+  if (res === 'exact' && s.aspect !== 'custom') res = '1080p';
+  let k: number;
+  let tw: number, th: number;
+  if (res === 'exact') {
+    k = Math.max(s.customW, s.customH) / Math.max(s.width, s.height);
+    tw = s.customW; th = s.customH;
+  } else {
+    const maxDim = RES_MAX[res] ?? 1920;
+    k = maxDim / Math.max(s.width, s.height);
+    tw = Math.round(s.width * k);
+    th = Math.round(s.height * k);
+  }
+  const w = Math.max(2, tw - (tw % 2));
+  const h = Math.max(2, th - (th % 2));
+  return { k, width: w, height: h };
+}
+
+function formatTime(seconds: number) {
+  const safe = Math.max(0, seconds);
+  const minutes = Math.floor(safe / 60);
+  const rest = safe - minutes * 60;
+  return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
+}
+
+export default function ExportDialog({ onClose }: { onClose: () => void }) {
+  const store = useSceneStore;
+  const aspect = useSceneStore((s) => s.aspect);
+  const width = useSceneStore((s) => s.width);
+  const height = useSceneStore((s) => s.height);
+  const customW = useSceneStore((s) => s.customW);
+  const customH = useSceneStore((s) => s.customH);
+  const frame = useSceneStore((s) => s.frame);
+  const fps = useSceneStore((s) => s.fps);
+  const duration = useSceneStore((s) => s.duration);
+  const audioUrl = useSceneStore((s) => s.audioUrl);
+  const playing = useSceneStore((s) => s.playing);
+  const setPlaying = useSceneStore((s) => s.setPlaying);
+  const demoSlots = useSceneStore(countDemoSlotsInUse);
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const [exportTab, setExportTab] = useState<'video' | 'image'>('video');
+  const [imgFmt, setImgFmt] = useState<'png' | 'jpeg' | 'webp'>('png');
+  const [imgScale, setImgScale] = useState<1 | 2 | 3>(1);
+  const [imgAlpha, setImgAlpha] = useState(false);
+  const [format, setFormat] = useState<Fmt>('mp4');
+  const [movCodec, setMovCodec] = useState<'prores' | 'hevc' | 'avc'>('prores');
+  const [keepAlpha, setKeepAlpha] = useState(false);
+  const [res, setRes] = useState<Res>('1080p');
+  const [targetFps, setTargetFps] = useState<FpsOption>(30);
+  const [loops, setLoops] = useState<LoopOption>(1);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [captured, setCaptured] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [outputs, setOutputs] = useState<OutputFile[]>([]);
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [savedTo, setSavedTo] = useState<string | null>(null);
+  const [saveErr, setSaveErr] = useState('');
+  const [confirmDemo, setConfirmDemo] = useState(false);
+
+  // Computed summary values for display
+  const totalDuration = duration * loops;
+  const totalFrames = Math.max(1, Math.round(totalDuration * targetFps));
+  const targetRes = targetFor(res, { width, height, customW, customH, aspect });
+  // Probed after mount: WebCodecs is absent during SSR, and branching the first
+  // render on it would desync hydration.
+  const [hasWebCodecs, setHasWebCodecs] = useState(false);
+  useEffect(() => { setHasWebCodecs(supportsWebCodecs()); }, []);
+
+  const webCodecsRequired = format !== 'gif' && format !== 'png' && !hasWebCodecs;
+
+  // The mobile export page mirrors the existing renderer instead of creating
+  // a second Pixi/Three instance. Desktop hides this canvas completely.
+  useEffect(() => {
+    // same bound as MOBILE_QUERY in app/page.tsx — see the note there
+    if (!window.matchMedia('(max-width: 919px)').matches) return;
+    let raf = 0;
+    const draw = () => {
+      const target = previewCanvasRef.current;
+      const source = getRendererInstance()?.extractCanvas();
+      if (target && source && source.width > 0 && source.height > 0) {
+        const scale = Math.min(1, 1200 / Math.max(source.width, source.height));
+        const nextWidth = Math.max(1, Math.round(source.width * scale));
+        const nextHeight = Math.max(1, Math.round(source.height * scale));
+        if (target.width !== nextWidth || target.height !== nextHeight) {
+          target.width = nextWidth;
+          target.height = nextHeight;
+        }
+        target.getContext('2d')?.drawImage(source, 0, 0, nextWidth, nextHeight);
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const outputsRef = useRef<OutputFile[]>(outputs);
+  outputsRef.current = outputs;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      outputsRef.current.forEach((p) => {
+        if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url);
+      });
+    };
+  }, [onClose]);
+
+  // File System Access API — Chromium (Edge/Chrome) only. Lets the user pick a
+  // destination folder; falls back to the download links when unavailable.
+  const canPickDir = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+
+  const fileBytes = async (file: OutputFile): Promise<Blob> => {
+    if (file.blob) return file.blob; // WebCodecs result — already local
+    const resp = await fetch(file.url);
+    if (!resp.ok) throw new Error(`could not read ${file.name}`);
+    return resp.blob();
+  };
+
+  // Copy the freshly-encoded files into a folder the user picks. Folder-level
+  // write permission is often denied (the browser's "save changes" prompt, or
+  // Windows/OneDrive controlled-folder protection) — when that happens, fall
+  // back to a per-file "Save as" dialog, which needs no folder permission.
+  const saveToFolder = async () => {
+    setSaveErr('');
+    setSaving(true);
+    try {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const showDir = (window as any).showDirectoryPicker;
+        if (!showDir) throw new Error('showDirectoryPicker unavailable');
+        const dir = await showDir({ id: 'motion-exports', mode: 'readwrite' });
+        for (const file of outputs) {
+          const handle = await dir.getFileHandle(file.name, { create: true });
+          const writable = await handle.createWritable();
+          await writable.write(await fileBytes(file));
+          await writable.close();
+        }
+        setSavedTo(dir.name);
+        return;
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return; // user cancelled the picker
+        if (e?.name !== 'NotAllowedError' && e?.name !== 'SecurityError') throw e;
+        // fall through — write access to the folder was denied
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const showSave = (window as any).showSaveFilePicker;
+      if (!showSave) throw new Error('showSaveFilePicker unavailable');
+      for (const file of outputs) {
+        const handle = await showSave({ suggestedName: file.name });
+        const writable = await handle.createWritable();
+        await writable.write(await fileBytes(file));
+        await writable.close();
+      }
+      setSavedTo(outputs.map((o) => o.name).join(', '));
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') setSaveErr(String(e?.message ?? e)); // ignore user cancel
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const exportImageFrame = async () => {
+    const renderer = getRendererInstance();
+    if (!renderer) { setErr('Renderer not ready'); setPhase('error'); return; }
+    const s = store.getState();
+    const prevBg = s.background;
+    setPhase('capturing');
+    setErr('');
+    try {
+      if (imgAlpha && prevBg.source !== 'transparent') {
+        s.setBackground({ source: 'transparent' });
+      }
+      renderer.setCaptureScale(imgScale);
+      await renderer.seekVideos?.(s.frame);
+      renderer.renderFrame(s.frame);
+      const mime = imgFmt === 'png' ? 'image/png' : imgFmt === 'webp' ? 'image/webp' : 'image/jpeg';
+      const canvas = renderer.extractCanvas();
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Image capture failed'))), mime, 0.94);
+      });
+      const ext = imgFmt === 'jpeg' ? 'jpg' : imgFmt;
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const file: OutputFile = {
+        name: `grey0_frame_${s.frame}_${stamp}.${ext}`,
+        url: URL.createObjectURL(blob),
+        blob,
+      };
+      setOutputs((prev) => {
+        prev.forEach((p) => { if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url); });
+        return [file];
+      });
+      setPhase('done');
+    } catch (e: any) {
+      setErr(String(e?.message ?? e));
+      setPhase('error');
+    } finally {
+      if (imgAlpha && prevBg.source !== 'transparent') {
+        s.setBackground({ source: prevBg.source });
+      }
+      renderer.setCaptureScale(1);
+      renderer.renderFrame(s.frame);
+    }
+  };
+
+  const run = async () => {
+    setConfirmDemo(false);
+    const s = store.getState();
+    const renderer = getRendererInstance();
+    if (!renderer) { setErr('Renderer not ready'); setPhase('error'); return; }
+
+    const totalDurationSec = s.duration * loops;
+    const totalExportFrames = Math.max(1, Math.round(totalDurationSec * targetFps));
+    const target = targetFor(res, s);
+    const wasPlaying = s.playing;
+    s.setPlaying(false);
+    setTotal(totalExportFrames);
+    setPhase('capturing');
+    setErr('');
+
+    const wantsMp4 = format === 'mp4';
+    const wantsMov = format === 'mov';
+    const wantsGif = format === 'gif';
+    const wantsWebm = format === 'webm';
+    const wantsPng = format === 'png';
+    const canEncodeInBrowser = wantsGif || wantsPng || supportsWebCodecs();
+
+    const capturePass = async <T,>(encode: () => Promise<T>): Promise<T> => {
+      setCaptured(0);
+      setPhase('preparing');
+      await renderer.beginVideoExport?.();
+      setPhase('capturing');
+      renderer.setCaptureScale(target.k);
+      const origFps = s.fps;
+      const origFrame = s.frame;
+      s.setFps(targetFps);
+      try {
+        return await encode();
+      } finally {
+        s.setFps(origFps);
+        s.setFrame(origFrame);
+        renderer.endVideoExport?.();
+        renderer.setCaptureScale(1);
+        renderer.resumeVideos?.();
+        if (!wasPlaying) renderer.pauseVideos?.();
+      }
+    };
+
+    const drawFrame = async (f: number) => {
+      const loopFrames = Math.max(1, Math.round(s.duration * targetFps));
+      const baseFrame = f % loopFrames;
+      await renderer.seekVideos?.(baseFrame);
+      renderer.renderFrame(baseFrame);
+      return renderer.extractCanvas();
+    };
+
+    if (canEncodeInBrowser) {
+      try {
+        const stamp = Date.now().toString(36);
+        const files: OutputFile[] = [];
+        if (wantsWebm) {
+          const blob = await capturePass(() => encodeWebmWebCodecs({
+            width: target.width,
+            height: target.height,
+            fps: targetFps,
+            totalFrames: totalExportFrames,
+            renderFrame: drawFrame,
+            onProgress: setCaptured,
+            audioUrl: s.audioUrl,
+          }));
+          files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
+        }
+        if (wantsMp4) {
+          try {
+            const blob = await capturePass(() => encodeMp4WebCodecs({
+              width: target.width,
+              height: target.height,
+              fps: targetFps,
+              totalFrames: totalExportFrames,
+              renderFrame: drawFrame,
+              onProgress: setCaptured,
+              audioUrl: s.audioUrl,
+            }));
+            files.push({ name: `grey0_${stamp}.mp4`, url: URL.createObjectURL(blob), blob });
+          } catch (mp4Err: any) {
+            console.warn('MP4 encoding unavailable, falling back to WebM (VP9):', mp4Err);
+            const blob = await capturePass(() => encodeWebmWebCodecs({
+              width: target.width,
+              height: target.height,
+              fps: targetFps,
+              totalFrames: totalExportFrames,
+              renderFrame: drawFrame,
+              onProgress: setCaptured,
+              audioUrl: s.audioUrl,
+            }));
+            files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
+          }
+        }
+        if (wantsMov) {
+          try {
+            const movBlob = await capturePass(() => encodeMovWebCodecs({
+              width: target.width,
+              height: target.height,
+              fps: targetFps,
+              totalFrames: totalExportFrames,
+              renderFrame: drawFrame,
+              onProgress: setCaptured,
+              audioUrl: s.audioUrl,
+              codec: movCodec,
+              transparent: keepAlpha,
+            }));
+            files.push({ name: `grey0_${stamp}.mov`, url: URL.createObjectURL(movBlob), blob: movBlob });
+          } catch (movErr: any) {
+            console.warn('MOV encoding unavailable, falling back to WebM (VP9):', movErr);
+            const blob = await capturePass(() => encodeWebmWebCodecs({
+              width: target.width,
+              height: target.height,
+              fps: targetFps,
+              totalFrames: totalExportFrames,
+              renderFrame: drawFrame,
+              onProgress: setCaptured,
+              audioUrl: s.audioUrl,
+            }));
+            files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
+          }
+        }
+        if (wantsGif) {
+          const blob = await capturePass(() => encodeGifInBrowser({
+            width: target.width,
+            height: target.height,
+            fps: targetFps,
+            totalFrames: totalExportFrames,
+            renderFrame: drawFrame,
+            onProgress: setCaptured,
+          }));
+          files.push({ name: `grey0_${stamp}.gif`, url: URL.createObjectURL(blob), blob });
+        }
+        if (wantsPng) {
+          const JSZip = (await import('jszip')).default;
+          const zip = new JSZip();
+          await capturePass(async () => {
+            const loopFrames = Math.max(1, Math.round(s.duration * targetFps));
+            for (let f = 0; f < totalExportFrames; f++) {
+              const baseFrame = f % loopFrames;
+              await renderer.seekVideos?.(baseFrame);
+              renderer.renderFrame(baseFrame);
+              const dataUrl = renderer.captureFrame(baseFrame, 'png');
+              const base64 = dataUrl.split(',')[1];
+              if (!base64) throw new Error('Captured frame returned empty PNG data');
+              const num = String(f + 1).padStart(4, '0');
+              zip.file(`frame_${num}.png`, base64, { base64: true });
+              setCaptured(f + 1);
+              if (f % 5 === 0) await new Promise((r) => setTimeout(r, 0));
+            }
+          });
+          setPhase('encoding');
+          const blob = await zip.generateAsync({ type: 'blob' });
+          files.push({ name: `grey0_sequence_${stamp}.zip`, url: URL.createObjectURL(blob), blob });
+        }
+        setOutputs((prev) => {
+          prev.forEach((p) => { if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url); });
+          return files;
+        });
+        setPhase('done');
+        if (wasPlaying) s.setPlaying(true);
+        return;
+      } catch (err: any) {
+        console.error('In-browser export failed:', err);
+        setErr(err?.message || 'Export failed during capture or encoding');
+        setPhase('error');
+        if (wasPlaying) s.setPlaying(true);
+        return;
+      }
+    }
+
+    setErr(
+      wantsWebm
+        ? 'WebM requires browser WebCodecs support, which this browser did not provide. Try GIF or PNG sequence.'
+        : 'In-browser video export (MP4, WebM, MOV) requires browser WebCodecs support. GIF and PNG sequence export work in any browser.',
+    );
+    setPhase('error');
+    if (wasPlaying) s.setPlaying(true);
+  };
+
+  return (
+    <div className="modal-backdrop export-backdrop" onClick={onClose}>
+      <div className="modal export-modal" role="dialog" aria-modal="true" aria-label="Export" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <button type="button" className="icon-btn export-mobile-back" onClick={onClose} aria-label="Back to editor"><BackIcon /></button>
+          <span>Export</span>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close export dialog">✕</button>
+        </div>
+
+        <div className="export-mobile-preview" aria-label="Export preview">
+          <canvas ref={previewCanvasRef} />
+        </div>
+
+        <div className="export-mobile-transport">
+          <button
+            className="export-mobile-play"
+            onClick={() => setPlaying(!playing)}
+            aria-label={playing ? 'Pause preview' : 'Play preview'}
+          >
+            {playing ? <PauseIcon /> : <PlayIcon />}
+          </button>
+          <span><b>{formatTime(frame / Math.max(1, fps))}</b> / {formatTime(duration)}</span>
+        </div>
+
+        <div className="modal-body export-modal-body">
+          <div className="segmented" style={{ marginBottom: 4 }}>
+            <button
+              type="button"
+              className={`seg ${exportTab === 'video' ? 'active' : ''}`}
+              onClick={() => { setExportTab('video'); setPhase('idle'); }}
+            >
+              Video / Sequence
+            </button>
+            <button
+              type="button"
+              className={`seg ${exportTab === 'image' ? 'active' : ''}`}
+              onClick={() => { setExportTab('image'); setPhase('idle'); }}
+            >
+              Image (Current Frame)
+            </button>
+          </div>
+
+          {exportTab === 'image' ? (
+            <>
+              <div className="ctl-row">
+                <label className="ctl-label">Format</label>
+                <div className="ctl-input">
+                  <div className="pills pills-fit">
+                    {(['png', 'jpeg', 'webp'] as const).map((f) => (
+                      <button type="button" key={f} className={`pill ${imgFmt === f ? 'active' : ''}`} onClick={() => setImgFmt(f)}>
+                        {f === 'jpeg' ? 'JPG' : f.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <details className="export-more-options">
+                <summary>More options</summary>
+                <div className="ctl-row">
+                  <label className="ctl-label">Scale</label>
+                  <div className="ctl-input">
+                    <div className="pills pills-fit">
+                      {([1, 2, 3] as const).map((sc) => (
+                        <button type="button" key={sc} className={`pill ${imgScale === sc ? 'active' : ''}`} onClick={() => setImgScale(sc)}>
+                          {sc}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {imgFmt !== 'jpeg' && (
+                  <div className="ctl-row">
+                    <label className="ctl-label">Background</label>
+                    <div className="ctl-input">
+                      <div className="segmented">
+                        <button type="button" className={`seg ${!imgAlpha ? 'active' : ''}`} onClick={() => setImgAlpha(false)}>Opaque</button>
+                        <button type="button" className={`seg ${imgAlpha ? 'active' : ''}`} onClick={() => setImgAlpha(true)}>Transparent</button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </details>
+
+              <div className="export-stats-panel">
+                <div className="export-stat-row">
+                  <span className="export-stat-label">Dimensions</span>
+                  <span className="export-stat-value">{width * imgScale}×{height * imgScale}</span>
+                </div>
+                <div className="export-stat-row">
+                  <span className="export-stat-label">Frame</span>
+                  <span className="export-stat-value">F{frame}</span>
+                </div>
+              </div>
+
+              {phase === 'idle' && (
+                <button type="button" className="btn primary full export-primary-action" onClick={exportImageFrame}>
+                  Export {imgFmt === 'jpeg' ? 'JPG' : imgFmt.toUpperCase()} ({imgScale}x)
+                </button>
+              )}
+            </>
+          ) : (
+          <>
+          <div className="ctl-row">
+            <label className="ctl-label">
+              <span className="export-label-desktop">Format</span>
+              <span className="export-label-mobile">Output</span>
+            </label>
+            <div className="ctl-input">
+              <div className="pills pills-fit">
+                {(['mp4', 'webm', 'mov', 'gif', 'png'] as Fmt[]).map((f) => (
+                  <button key={f} className={`pill ${format === f ? 'active' : ''}`} onClick={() => setFormat(f)}>
+                    {f.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <details className="export-more-options">
+            <summary>More options</summary>
+          {format === 'mov' && (
+            <>
+              <div className="ctl-row">
+                <label className="ctl-label">MOV Codec</label>
+                <div className="ctl-input">
+                  <div className="pills pills-fit">
+                    <button className={`pill ${movCodec === 'prores' ? 'active' : ''}`} onClick={() => setMovCodec('prores')} title="Apple ProRes (Final Cut / Premiere / AE)">ProRes</button>
+                    <button className={`pill ${movCodec === 'hevc' ? 'active' : ''}`} onClick={() => setMovCodec('hevc')} title="HEVC / H.265">HEVC</button>
+                    <button className={`pill ${movCodec === 'avc' ? 'active' : ''}`} onClick={() => setMovCodec('avc')} title="H.264 AVC">H.264</button>
+                  </div>
+                </div>
+              </div>
+              <div className="ctl-row">
+                <label className="ctl-label">Background</label>
+                <div className="ctl-input">
+                  <div className="segmented">
+                    <button className={`seg ${!keepAlpha ? 'active' : ''}`} onClick={() => setKeepAlpha(false)}>Opaque</button>
+                    <button className={`seg ${keepAlpha ? 'active' : ''}`} onClick={() => setKeepAlpha(true)} title="Preserve transparent background alpha channel">Transparent Alpha</button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="ctl-row">
+            <label className="ctl-label">Resolution</label>
+            <div className="ctl-input">
+              <div className="pills pills-fit">
+                {(Object.keys(RES_MAX) as Exclude<Res, 'exact'>[]).map((r) => (
+                  <button key={r} className={`pill ${res === r ? 'active' : ''}`} onClick={() => setRes(r)}>{RES_LABEL[r]}</button>
+                ))}
+                {aspect === 'custom' && (
+                  <button className={`pill ${res === 'exact' ? 'active' : ''}`} onClick={() => setRes('exact')} title={`Exact canvas size ${customW}×${customH}`}>
+                    {customW}×{customH}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="ctl-row">
+            <label className="ctl-label">Frame rate</label>
+            <div className="ctl-input">
+              <div className="pills pills-fit">
+                {([24, 30, 60] as FpsOption[]).map((f) => (
+                  <button key={f} className={`pill ${targetFps === f ? 'active' : ''}`} onClick={() => setTargetFps(f)}>
+                    {f}fps
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="ctl-row">
+            <label className="ctl-label">Loops</label>
+            <div className="ctl-input">
+              <div className="pills pills-fit">
+                {([1, 2, 3, 5, 10] as LoopOption[]).map((l) => (
+                  <button key={l} className={`pill ${loops === l ? 'active' : ''}`} onClick={() => setLoops(l)}>
+                    {l}x
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          </details>
+
+          <div className="export-stats-panel">
+            <div className="export-stat-row">
+              <span className="export-stat-label">Resolution</span>
+              <span className="export-stat-value">{targetRes.width}×{targetRes.height}</span>
+            </div>
+            <div className="export-stat-row">
+              <span className="export-stat-label">Duration</span>
+              <span className="export-stat-value">{totalDuration.toFixed(1)}s</span>
+            </div>
+            <div className="export-stat-row">
+              <span className="export-stat-label">Frames</span>
+              <span className="export-stat-value">{totalFrames}</span>
+            </div>
+          </div>
+
+          {phase === 'idle' && !confirmDemo && !webCodecsRequired && (
+            <button className="btn primary full export-primary-action" onClick={() => demoSlots > 0 ? setConfirmDemo(true) : run()}>
+              Export {format.toUpperCase()}
+            </button>
+          )}
+
+          {phase === 'idle' && webCodecsRequired && (
+            <div className="export-error" role="alert">
+              <span>{format.toUpperCase()} video export requires browser WebCodecs support.</span>
+              <div className="ctl-hint" style={{ marginTop: 6, color: 'var(--text-muted)' }}>
+                Switch format to <strong>GIF</strong> or <strong>PNG</strong> for universal in-browser export, or use a browser with WebCodecs support (Chrome, Edge, Safari).
+              </div>
+            </div>
+          )}
+
+          {phase === 'idle' && confirmDemo && (
+            <div className="export-demo-warning" role="alert">
+              <strong>{demoSlots} demo {demoSlots === 1 ? 'slot is' : 'slots are'} still in use</strong>
+              <p>Demo images will appear in the exported file unless you replace them in Media.</p>
+              <div className="export-demo-actions">
+                <button className="btn" onClick={() => setConfirmDemo(false)}>Cancel</button>
+                <button className="btn primary" onClick={run}>Export anyway</button>
+              </div>
+            </div>
+          )}
+          </>
+          )}
+
+          {phase === 'preparing' && <div className="progress"><span>Preparing videos…</span></div>}
+
+          {phase === 'capturing' && (
+            <div className="progress">
+              <div className="progress-bar"><div style={{ width: `${(captured / Math.max(1, total)) * 100}%` }} /></div>
+              <span>Capturing frames {captured}/{total}</span>
+            </div>
+          )}
+
+          {phase === 'encoding' && <div className="progress"><span>Packaging export…</span></div>}
+
+          {phase === 'done' && (
+            <div className="export-done">
+              <p>
+                {`Done — encoded in-browser (${
+                  format === 'gif' ? 'gifenc'
+                  : format === 'webm' ? 'WebCodecs VP9'
+                  : format === 'mov' ? 'WebCodecs ProRes / H.264'
+                  : format === 'png' ? 'PNG Sequence'
+                  : 'WebCodecs H.264'}).`}
+              </p>
+              <ul>
+                {outputs.map((f) => (
+                  <li key={f.name}><a href={f.url} download={f.name}>{f.name}</a></li>
+                ))}
+              </ul>
+              {canPickDir && (
+                <>
+                  <button className="btn primary full" onClick={saveToFolder} disabled={saving}>
+                    {saving ? 'Saving…' : savedTo ? 'Save to another folder…' : 'Choose folder & save'}
+                  </button>
+                  {savedTo && <p className="ctl-hint">Saved to <code>{savedTo}</code>.</p>}
+                  {saveErr && <div className="export-error">Save failed: {saveErr}</div>}
+                </>
+              )}
+            </div>
+          )}
+
+          {phase === 'error' && (
+            <div className="export-error">
+              Export failed: {err}
+              {/ffmpeg|ENOENT/i.test(err) && (
+                <div className="export-hint">
+                  ffmpeg isn’t installed. Install it, then retry:<br />
+                  <code>brew install ffmpeg</code>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
