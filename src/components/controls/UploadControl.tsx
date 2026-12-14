@@ -1,0 +1,33 @@
+'use client';
+
+import { swapBlobUrl } from '@/lib/blobUrl';
+
+export function UploadControl({ value, onChange }: { value: any; onChange: (v: any) => void }) {
+  return (
+    <div className="flex items-center gap-1.5 flex-1 justify-end">
+      <label className="upload">
+        <input
+          type="file"
+          accept="image/*,image/svg+xml,.svg,.png"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, URL.createObjectURL(f)));
+            e.target.value = '';
+          }}
+        />
+        <span>{value ? 'Replace file…' : 'Choose file…'}</span>
+      </label>
+      {value && (
+        <button
+          type="button"
+          className="btn-icon"
+          title="Remove file"
+          onClick={() => onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, null) ?? '')}
+          style={{ width: 26, height: 26, padding: 0 }}
+        >
+          ✕
+        </button>
+      )}
+    </div>
+  );
+}

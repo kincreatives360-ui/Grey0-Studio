@@ -17,6 +17,7 @@ import { markPending, markSaved, markSettled } from './saveStatus';
 // the serialised slice is unchanged.
 
 const KEY_PREFIX = 'motion-3d-v1:';
+export const CURRENT_3D_SCHEMA_VERSION = 1;
 const keyFor = (projectId: string) => `${KEY_PREFIX}${projectId}`;
 
 // The persisted slice.
@@ -35,6 +36,7 @@ export function buildThreeDPartial(s: ThreeDState) {
   }
 
   return {
+    schemaVersion: CURRENT_3D_SCHEMA_VERSION,
     effectId: s.effectId,
     params: s.params,
     models,
@@ -63,10 +65,26 @@ export function buildThreeDPartial(s: ThreeDState) {
 
 export type ThreeDPartial = ReturnType<typeof buildThreeDPartial>;
 
+/**
+ * Migrate persisted 3D state from older schema versions.
+ * Currently only version 1 exists, but this prepares for future migrations.
+ */
+export function migrateThreeDPartial(raw: unknown): ThreeDPartial | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, any>;
+  const version = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
+  const migrated: Record<string, any> = { ...obj };
+  if (version < 1) {
+    // Future migration logic here
+  }
+  migrated.schemaVersion = CURRENT_3D_SCHEMA_VERSION;
+  return migrated as ThreeDPartial;
+}
+
 export function readProjectThreeD(projectId: string): ThreeDPartial | null {
   try {
     const raw = localStorage.getItem(keyFor(projectId));
-    return raw ? (JSON.parse(raw) as ThreeDPartial) : null;
+    return raw ? migrateThreeDPartial(JSON.parse(raw)) : null;
   } catch {
     return null;
   }

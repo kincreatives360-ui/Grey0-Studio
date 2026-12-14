@@ -1,8 +1,7 @@
 import { create } from 'zustand';
 import { defaultsFor, easingFor, templates } from '@/templates';
-import { carouselReferenceDurations } from '@/templates/carousel';
-import type { EasingSpec, Bezier } from '@/lib/easing';
-import type { EffectScope } from '@/lib/types';
+import { resolveReferencePresetLayout } from '@/templates/referenceDurations';
+import type { EasingSpec } from '@/lib/easing';
 import type { CropFocus } from '@/lib/crop';
 import { DEMO_ASSETS, demoSourceForSlot, isDemoAssetSource } from '@/lib/demoAssets';
 import { idbPut, idbGet, idbDelete } from '@/lib/assetDb';
@@ -21,491 +20,65 @@ import {
   removeKeyframeById,
   moveKeyframeToFrame,
 } from '@/lib/tracks';
-import { createGradientSpec, legacyColorsForGradient, normalizeGradientSpec, type GradientSpec } from '@/lib/gradient';
+import { createGradientSpec, legacyColorsForGradient, normalizeGradientSpec } from '@/lib/gradient';
+import {
+  ASPECTS,
+  BASE,
+  dimsFor,
+  DEFAULT_CAPTIONS,
+  type AssetItem,
+  type AssetInput,
+  type ActiveEffect,
+  type BackgroundSettings,
+  type CaptionStyle,
+  type LogoSettings,
+  type CustomPreset,
+  type KeyframeClipboard,
+  type SceneState,
+} from './sceneTypes';
+import {
+  nid,
+  seedIdCounter,
+  makeTrack,
+  makeTextTrack,
+  projectActive,
+  withTrack,
+  revokeSceneBlobUrls,
+  blankSceneState,
+  initialSceneState,
+} from './sceneDefaults';
 
-// ---------- canvas dimension helpers ----------
-export const ASPECTS: Record<string, [number, number]> = {
-  '3:4': [3, 4],
-  '4:5': [4, 5],   // Instagram portrait
-  '9:16': [9, 16],
-  '1:1': [1, 1],
-  '4:3': [4, 3],
-  '16:9': [16, 9],
+export {
+  makeTrack,
+  makeTextTrack,
+  blankSceneState,
 };
 
-const BASE = 1080; // longest edge in export pixels
-export function dimsFor(aspect: string): { width: number; height: number } {
-  const [aw, ah] = ASPECTS[aspect] ?? ASPECTS['3:4'];
-  if (aw >= ah) return { width: BASE, height: Math.round((BASE * ah) / aw) };
-  return { width: Math.round((BASE * aw) / ah), height: BASE };
-}
-
-// ---------- store types ----------
-export interface AssetItem {
-  id: string;
-  name: string;
-  url: string;
-  visible: boolean;
-  kind?: 'image' | 'video'; // media type; undefined = image (backward compatible)
-  origin?: 'demo' | 'remote' | 'upload'; // demos preview empty slots; upload bytes live in IndexedDB
-  crop?: CropFocus; // cover-fit focal point 0..1 per axis; undefined = centre
-  cardRatio?: string;     // '1:1' | '9:16' | '16:9' | '4:5' | '3:4' | 'auto'
-  cornerRadius?: number;  // percentage 0..50
-  scale?: number;         // percentage 20..200
-  offsetX?: number;       // per-card horizontal offset from its template pose, in canvas px
-  offsetY?: number;       // per-card vertical offset from its template pose, in canvas px
-  rotation?: number;      // per-card rotation in degrees, added to its template pose
-  clip?: boolean;         // true/false
-  blendMode?: BlendMode;  // per-card blend mode interacting with other cards and background
-  opacity?: number;       // per-card opacity percentage 0..100
-}
-
-// Upload actions accept the source Blob so its bytes can be stashed in
-// IndexedDB for persistence; it is never kept in the store itself.
-type AssetInput = Omit<AssetItem, 'id' | 'visible'> & { blob?: Blob };
-
-export interface ActiveEffect {
-  instanceId: string;
-  effectId: string;
-  enabled: boolean;
-  values: Record<string, any>;
-  scope?: EffectScope;
-}
-
-export interface BackgroundSettings {
-  source: 'color' | 'image' | 'card' | 'shader' | 'transparent'; // solid/gradient · uploaded image · reflected · shader
-  color: string;
-  alpha: number;                      // overall background opacity, 0..100
-  gradient: boolean;
-  color2: string;
-  gradientSpec?: GradientSpec;           // v2; legacy color/gradient fields remain readable
-  imageUrl: string | null;            // for source: 'image'
-  imageFit?: 'fit' | 'fill' | 'contain' | 'cover'; // fit mode for background image
-  blur: number;                       // px blur for image/card backgrounds
-  shaderId?: string;                  // ReactBits shader id when source === 'shader'
-  shaderValues?: Record<string, any>; // Dynamic shader controls
-  userSet?: boolean;                  // preserve an explicit choice across template switches
-}
-
-export interface CaptionStyle {
-  enabled: boolean;
-  size: number;        // pt, matches the reference's "8pt" field
-  opacity: number;      // 0-100
-  padding: number;      // 0-100, gap between card bottom edge and text
-  color: string;        // hex, no '#' prefix to match existing Text Color fields elsewhere in this codebase
-  font: string;         // font-family name
-  style: 'Light' | 'Regular' | 'Medium' | 'Bold';
-  blend: BlendMode;      // reuse the type from '@/lib/tracks', do not redefine
-  align: 'left' | 'center' | 'right';
-}
-
-export const DEFAULT_CAPTIONS: CaptionStyle = {
-  enabled: false,
-  size: 24,
-  opacity: 100,
-  padding: 12,
-  color: 'ffffff',
-  font: 'Inter',
-  style: 'Regular',
-  blend: 'normal',
-  align: 'center',
+export {
+  ASPECTS,
+  dimsFor,
+  DEFAULT_CAPTIONS,
+  type AssetItem,
+  type ActiveEffect,
+  type BackgroundSettings,
+  type CaptionStyle,
+  type LogoSettings,
+  type CustomPreset,
+  type KeyframeClipboard,
+  type SceneState,
 };
-
-export interface LogoSettings {
-  url: string | null;
-  position: 'tl' | 'tr' | 'bl' | 'br';
-  size: number; // px
-}
-
-// A named snapshot of a template's tweaked values + easing ("Save as custom").
-export interface CustomPreset {
-  id: string;
-  name: string;
-  templateId: string;
-  values: Record<string, any>;
-  easing: EasingSpec;
-}
 
 const PRESETS_KEY = 'motion-custom-presets';
 function persistPresets(list: CustomPreset[]) {
   try { localStorage.setItem(PRESETS_KEY, JSON.stringify(list)); } catch { /* storage full/blocked */ }
 }
 
-// Hearted templates, in the order they were favourited. Stored as ids rather
-// than templates so a catalogue edit can never resurrect a stale copy of one.
 const FAVORITES_KEY = 'motion-favorite-templates';
 function persistFavorites(ids: string[]) {
   try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(ids)); } catch { /* storage full/blocked */ }
 }
 
-export interface KeyframeClipboard {
-  property: string;
-  value: any;
-  easing?: KeyframeEasing;
-  bezier?: Bezier;
-  sourceTrackId?: string;
-  sourceTrackName?: string;
-  sourceFrame?: number;
-}
-
-export interface SceneState {
-  // ---- motion tracks: stacked motion layers, drawn in array order ----
-  // The source of truth for what animates. See lib/tracks.ts.
-  tracks: MotionTrack[];
-  activeTrackId: string;
-
-  // The active track's template / values / easing, mirrored to the top level.
-  // These predate tracks and are still what 3D (renderer3d), web (WebStage),
-  // board (BoardStage) and the zip export read, so they stay a first-class
-  // projection of `tracks[active]` rather than being removed. Every mutator
-  // goes through `projectActive` so the two can never drift.
-  activeTemplateId: string;
-  values: Record<string, any>;
-  easing: EasingSpec;   // scene easing curve (seeded from the template default)
-
-  // clock
-  frame: number;
-  fps: number;
-  duration: number; // seconds
-  playing: boolean;
-
-  // canvas
-  aspect: string;       // key of ASPECTS, or 'custom'
-  width: number;        // logical/preview px (longest edge normalized to BASE)
-  height: number;
-  customW: number;      // exact export px when aspect === 'custom'
-  customH: number;
-  safeArea: boolean;
-  safeZoneMode: 'social' | 'broadcast' | 'grid';
-  setSafeZoneMode: (mode: 'social' | 'broadcast' | 'grid') => void;
-  studioLighting: 'softbox' | 'twilight' | 'warm';
-  setStudioLighting: (preset: 'softbox' | 'twilight' | 'warm') => void;
-  background: BackgroundSettings;
-  logo: LogoSettings;
-  audioUrl: string | null;
-  captions: CaptionStyle;
-
-  // assets → layer slots
-  assets: AssetItem[];
-  cardShape: string; // scene-level crop aspect for cards: 'auto' or a CARD_SHAPES key
-  // when a card video is shorter than the clip: restart it ('loop') or freeze
-  // on its final frame ('hold') — applies to preview and export alike
-  videoEnd: 'loop' | 'hold';
-
-  // canvas interaction & selection
-  selectedCardId: string | null;
-  hoveredCardId: string | null;
-  setSelectedCardId: (id: string | null) => void;
-  setHoveredCardId: (id: string | null) => void;
-  updateAssetSettings: (id: string, patch: Partial<AssetItem>) => void;
-
-  // effects (SEAM 2)
-  effects: ActiveEffect[];
-
-  // custom presets (saved template snapshots)
-  customPresets: CustomPreset[];
-
-  // template ids the user hearted, oldest first
-  favoriteTemplateIds: string[];
-
-  // ---- actions ----
-  // These four act on the ACTIVE track (and mirror to the legacy fields), so
-  // every existing control panel keeps working untouched.
-  setValue: (key: string, val: any) => void;
-  setActiveTemplate: (id: string) => void;
-  setEasing: (easing: EasingSpec) => void;
-  resetValues: () => void;
-  resetCamera: (trackId?: string, keepCustomOn?: boolean) => void;
-
-  // ---- track actions ----
-  setActiveTrack: (id: string) => void;
-  addTrack: (templateId?: string) => void;
-  addHeadingTrack: (text?: string) => void;
-  addAdjustmentTrack: (name?: string) => void;
-  duplicateTrack: (id: string) => void;
-  splitTrackAtFrame: (id: string, splitFrame: number) => void;
-  addSideBySideTrack: (sourceId: string, templateId?: string) => void;
-  removeTrack: (id: string) => void;
-  reorderTracks: (from: number, to: number) => void;
-  renameTrack: (id: string, name: string) => void;
-  toggleTrackVisible: (id: string) => void;
-  // Patch any non-motion field of a track (window, blend, opacity, transform…).
-  patchTrack: (id: string, patch: Partial<MotionTrack>) => void;
-  setTrackBlend: (id: string, blend: BlendMode) => void;
-  toggleTrackAsset: (id: string, assetId: string) => void;
-  setFrame: (frame: number) => void;
-  setPlaying: (p: boolean) => void;
-  setFps: (fps: number) => void;
-  setAspect: (aspect: string) => void;
-  setCustomDims: (w: number, h: number) => void;
-  setDuration: (d: number) => void;
-  toggleSafeArea: () => void;
-  setBackground: (patch: Partial<BackgroundSettings>) => void;
-  setLogo: (patch: Partial<LogoSettings>) => void;
-  setAudioUrl: (url: string | null) => void;
-  setCaptions: (patch: Partial<CaptionStyle>) => void;
-
-  addAssets: (items: AssetInput[]) => void;
-  replaceAssetAt: (index: number, item: AssetInput) => void;
-  removeAsset: (id: string) => void;
-  toggleAsset: (id: string) => void;
-  reorderAssets: (from: number, to: number) => void;
-  clearAssets: () => void;
-  setAssetCrop: (id: string, crop: CropFocus) => void;
-  setAllAssetCrops: (crop: CropFocus) => void;
-  setCardShape: (shape: string) => void;
-  setVideoEnd: (mode: 'loop' | 'hold') => void;
-
-  // persistence (see lib/scenePersist)
-  hydrate: (partial: Partial<SceneState>) => void;   // apply a loaded scene
-  resetScene: () => void;                            // back to the app defaults (demo scene)
-  blankScene: () => void;                            // back to defaults with NO layers (new project)
-  rehydrateUploads: () => Promise<void>;             // rebuild upload urls from IndexedDB
-
-  loadCustomPresets: () => void;
-  saveCustomPreset: (name: string) => void;
-  applyCustomPreset: (id: string) => void;
-  deleteCustomPreset: (id: string) => void;
-
-  loadFavorites: () => void;
-  toggleFavorite: (templateId: string) => void;
-
-  addEffect: (effectId: string, values: Record<string, any>) => void;
-  removeEffect: (instanceId: string) => void;
-  toggleEffect: (instanceId: string) => void;
-  reorderEffects: (from: number, to: number) => void;
-  setEffectValue: (instanceId: string, key: string, val: any) => void;
-
-  // Keyframing & Timeline Modes
-  autoKeyframe: boolean;
-  setAutoKeyframe: (enabled: boolean) => void;
-  timelineMode: 'fullwidth' | 'compact';
-  setTimelineMode: (mode: 'fullwidth' | 'compact') => void;
-  selectedKeyframe: { trackId: string; property: string; keyframeId: string } | null;
-  setSelectedKeyframe: (kf: { trackId: string; property: string; keyframeId: string } | null) => void;
-  keyframeClipboard: KeyframeClipboard | null;
-  keyframeNotification: string | null;
-  setKeyframeNotification: (msg: string | null) => void;
-  copySelectedKeyframe: () => boolean;
-  pasteKeyframe: (targetFrame?: number, targetTrackId?: string, targetProperty?: string) => boolean;
-  duplicateSelectedKeyframe: (frameOffset?: number) => boolean;
-  cutSelectedKeyframe: () => boolean;
-  deleteSelectedKeyframe: () => boolean;
-  expandedTrackIds: string[];
-  toggleTrackExpanded: (trackId: string) => void;
-  addKeyframe: (trackId: string, property: string, frame: number, value: any, easing?: KeyframeEasing) => void;
-  removeKeyframe: (trackId: string, property: string, keyframeId: string) => void;
-  moveKeyframe: (trackId: string, property: string, keyframeId: string, newFrame: number) => void;
-  setKeyframeEasing: (trackId: string, property: string, keyframeId: string, easing: KeyframeEasing) => void;
-  setKeyframeValue: (trackId: string, property: string, keyframeId: string, value: any) => void;
-  togglePropertyKeyframing: (trackId: string, property: string, currentValue?: any) => void;
-  jumpToKeyframe: (direction: 'prev' | 'next') => void;
-
-  get totalFrames(): number;
-}
-
-// simple id generator (no Date.now/Math.random constraints in app runtime, but keep it counter-based for determinism)
-let _idc = 0;
-const nid = (prefix: string) => `${prefix}_${++_idc}`;
-
-// After restoring persisted assets, advance the counter past any restored ids so
-// freshly-generated ids can never collide with rehydrated ones.
-function seedIdCounter(assets: { id: string }[]) {
-  for (const a of assets) {
-    const m = /_(\d+)$/.exec(a.id);
-    if (m) _idc = Math.max(_idc, Number(m[1]));
-  }
-}
-
-// ---------- track helpers ----------
-
-// A fresh track spans the whole clip, inherits the template's own defaults and
-// easing curve, and draws every asset — so adding one immediately shows real
-// motion over the existing stack.
-export function makeTrack(templateId: string, name: string, patch: Partial<MotionTrack> = {}): MotionTrack {
-  return {
-    id: nid('track'),
-    name,
-    kind: 'media',
-    templateId,
-    values: defaultsFor(templateId),
-    easing: easingFor(templateId),
-    assetIds: [],
-    visible: true,
-    opacity: 1,
-    blend: 'normal',
-    inFrame: 0,
-    outFrame: TRACK_END,
-    offset: 0,
-    timeScale: 1,
-    fade: 0,
-    transform: { ...DEFAULT_TRACK_TRANSFORM },
-    ...patch,
-  };
-}
-
-export function makeTextTrack(name = 'Heading', patch: Partial<MotionTrack> = {}): MotionTrack {
-  return {
-    id: nid('track'),
-    name,
-    kind: 'text',
-    templateId: '',
-    values: {},
-    easing: easingFor(''),
-    assetIds: [],
-    visible: true,
-    opacity: 1,
-    blend: 'normal',
-    inFrame: 0,
-    outFrame: TRACK_END,
-    offset: 0,
-    timeScale: 1,
-    fade: 0,
-    transform: { ...DEFAULT_TRACK_TRANSFORM },
-    text: 'Heading',
-    fontSize: 48,
-    lineHeight: 120,
-    color: '#ffffff',
-    font: 'Inter',
-    style: 'Bold',
-    align: 'center',
-    kinetic: { ...DEFAULT_KINETIC_SETTINGS },
-    ...patch,
-  };
-}
-
-// The ONE place the legacy top-level motion fields are derived. Every action
-// that touches `tracks` or `activeTrackId` returns through here, which is what
-// guarantees `values`/`easing`/`activeTemplateId` always describe the active
-// track — the invariant 3D/web/board/persist depend on.
-function projectActive(tracks: MotionTrack[], activeTrackId: string) {
-  const active = tracks.find((t) => t.id === activeTrackId) ?? tracks[0];
-  // A scene with NO layers is a real state: a new project starts blank so the
-  // first template is chosen rather than inherited. Nothing downstream needs a
-  // stand-in track — the renderer's forEach over an empty list draws just the
-  // background, getTemplate('') falls back on its own, and setActiveTemplate
-  // turns the first pick into the first layer.
-  if (!active) {
-    return { tracks, activeTrackId: '', activeTemplateId: '', values: {}, easing: easingFor('') };
-  }
-  // When active is a text track (Heading layer), resolve activeTemplateId,
-  // values, and easing from the underlying motion track so templates,
-  // presets, and canvas controls accurately reflect the motion template.
-  const motionTrack = (active.kind !== 'text' ? active : tracks.find((t) => t.kind !== 'text')) ?? active;
-  return {
-    tracks,
-    activeTrackId: active.id,
-    activeTemplateId: motionTrack.templateId || 'carousel',
-    values: motionTrack.values || {},
-    easing: motionTrack.easing || easingFor(motionTrack.templateId || 'carousel'),
-  };
-}
-
-// Apply a patch to one track and re-project. `patch` may replace values/easing/
-// templateId, which is how setValue & friends reach the active track.
-function withTrack(
-  s: Pick<SceneState, 'tracks' | 'activeTrackId'>,
-  id: string,
-  patch: Partial<MotionTrack>,
-) {
-  const tracks = s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t));
-  return projectActive(tracks, s.activeTrackId);
-}
-
-const INITIAL_TEMPLATE = 'carousel';
-const initDims = dimsFor('3:4');
-
-/**
- * The scene a fresh project starts from. Factored out (rather than inlined into
- * create()) because "new project" has to restore exactly this — one definition,
- * so the app's defaults and a new project's defaults can never disagree.
- *
- * Deliberately excludes `customPresets` and `favoriteTemplateIds`: saved presets
- * and hearted templates are a user-wide library, not per-project, so creating a
- * project must not wipe them.
- */
-/**
- * What an explicitly CREATED project starts from: the same canvas, assets and
- * clock as `initialSceneState`, with no layers at all.
- *
- * A new project used to open on the app's default template (`carousel`, which
- * the UI calls "Runway") with the demo set already animating — so every new
- * project was a copy of the last one and the list read as two of the same thing.
- * Blank means the first template pick is the user's.
- *
- * First run still gets the demo scene: the store's own defaults are what boots,
- * and a first-time visitor with an empty stage would have nothing to look at.
- */
 let rehydrateEpoch = 0;
-
-function revokeSceneBlobUrls(s: Pick<SceneState, 'assets' | 'background' | 'logo' | 'audioUrl'>): void {
-  for (const a of s.assets) {
-    if (a.url?.startsWith('blob:')) {
-      try { URL.revokeObjectURL(a.url); } catch {}
-    }
-  }
-  if (s.background.imageUrl?.startsWith('blob:')) {
-    try { URL.revokeObjectURL(s.background.imageUrl); } catch {}
-  }
-  if (s.logo.url?.startsWith('blob:')) {
-    try { URL.revokeObjectURL(s.logo.url); } catch {}
-  }
-  if (s.audioUrl?.startsWith('blob:')) {
-    try { URL.revokeObjectURL(s.audioUrl); } catch {}
-  }
-}
-
-export function blankSceneState() {
-  return { ...initialSceneState(), ...projectActive([], '') };
-}
-
-function initialSceneState() {
-  const tracks = [makeTrack(INITIAL_TEMPLATE, 'Layer 1')];
-  return {
-    ...projectActive(tracks, tracks[0].id),
-
-    frame: 0,
-    fps: 30,
-    duration: 8,
-    playing: true, // autoplay loop by default
-
-    aspect: '3:4',
-    width: initDims.width,
-    height: initDims.height,
-    customW: initDims.width,
-    customH: initDims.height,
-    safeArea: false,
-    safeZoneMode: 'social' as const,
-    studioLighting: 'softbox' as const,
-    background: {
-      source: 'color' as BackgroundSettings['source'],
-      color: '#FFFFFF',
-      alpha: 100,
-      gradient: false,
-      color2: '#FFFFFF',
-      gradientSpec: createGradientSpec('#FFFFFF', '#FFFFFF'),
-      imageUrl: null,
-      imageFit: 'fit' as BackgroundSettings['imageFit'],
-      blur: 28,
-    },
-    logo: { url: null, position: 'br' as const, size: 96 },
-    audioUrl: null,
-    captions: { ...DEFAULT_CAPTIONS },
-
-    // start plain and empty so assets panel and cards use clean slot placeholders
-    assets: [],
-    cardShape: 'auto',
-    videoEnd: 'loop' as const,
-    effects: [],
-    selectedCardId: null,
-    hoveredCardId: null,
-
-    autoKeyframe: false,
-    timelineMode: 'compact' as const,
-    selectedKeyframe: null,
-    expandedTrackIds: [],
-  };
-}
 
 export const useSceneStore = create<SceneState>((set, get) => ({
   ...initialSceneState(),
@@ -617,96 +190,8 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       // the previous template used, every one of them reads at the wrong
       // cadence — and the ones that step (a curve plus a Hold) stop landing on
       // their own beat, which is the whole character of the Carousel and
-      // Lightroom subfamilies. Its own numbers, off its preset table:
-      const ORBIT_3D_DURATION: Record<string, number> = {
-        'orbit-3d-04': 20, 'orbit-3d-05': 20, 'orbit-3d-06': 18, 'orbit-3d-07': 36,
-        'orbit-3d-08': 36, 'orbit-3d-09': 36,
-        'orbit-3d-10': 20, 'orbit-3d-11': 20, 'orbit-3d-12': 11.25, 'orbit-3d-13': 25,
-        'orbit-3d-14': 7.5,
-        'orbit-3d-15': 20, 'orbit-3d-16': 20, 'orbit-3d-17': 20, 'orbit-3d-18': 30,
-        'orbit-3d-19': 18, 'orbit-3d-20': 18, 'orbit-3d-21': 36, 'orbit-3d-22': 36,
-        'orbit-3d-23': 20, 'orbit-3d-24': 10, 'orbit-3d-25': 10, 'orbit-3d-26': 10,
-        'orbit-3d-27': 12,
-      };
-      // Its artboard is per preset too — square for five of the six Pure
-      // presets, 4:5 for the rest — and the ring is framed against the frame's
-      // half-HEIGHT, so the canvas ratio decides how much of the ring the
-      // sides show. Only the ported presets pin it; orbit-3d-01..03 are ours
-      // and leave the user's canvas alone.
-      const ORBIT_3D_SQUARE = new Set(['orbit-3d-04', 'orbit-3d-05', 'orbit-3d-07', 'orbit-3d-08', 'orbit-3d-09']);
-      const orbitDuration = ORBIT_3D_DURATION[id];
-      const isOrbit3dPreset = orbitDuration !== undefined;
-      // The Arc is the reference's other ported engine (its Wheel category, our
-      // Ferris group): a row of cards on the rim of a very large wheel. Its
-      // Pause and Stagger are authored in SECONDS against a specific clip
-      // length, so the clip is what has to be pinned — at another duration the
-      // pause eats a different share of each step and Arc 01's settle turns
-      // into a drift.
-      const ARC_DURATION: Record<string, number> = {
-        'arc-01': 4.2, 'arc-02': 13.5, 'arc-03': 13.5,
-      };
-      const arcDuration = ARC_DURATION[id];
-      const isArcPreset = arcDuration !== undefined;
-      // The reference's Wheel, same reasoning again: its ring advances one slot
-      // per step, so what its Duration pins is the seconds per card. Its own
-      // artboard for the family is 1:1 (the family default, which none of the
-      // five presets overrides).
-      const WHEEL_R_DURATION: Record<string, number> = {
-        'wheel-r01': 20, 'wheel-r02': 12, 'wheel-r03': 12, 'wheel-r04': 10, 'wheel-r05': 12,
-      };
-      // Revolve and Proximity, the reference's Spin and Proximity families.
-      // Both author their cadence as a CLIP LENGTH: Revolve turns 180 degrees
-      // every duration/count seconds, and Proximity walks its whole path once
-      // per duration. Left at whatever the previous template used, Revolve's
-      // step lands on the wrong beat and Proximity laps its tour at the wrong
-      // speed — the same reason Pulse and Flip are pinned above.
-      const REF_2D_DURATION: Record<string, number> = {
-        'revolve-01': 8, 'revolve-02': 7, 'revolve-03': 12, 'revolve-04': 10,
-        'field-prox-01': 14.3, 'field-prox-02': 12, 'field-prox-03': 16,
-        'field-prox-04': 15, 'field-prox-05': 14,
-        'magazine-01': 10, 'magazine-02': 12, 'magazine-03': 10, 'magazine-04': 10,
-        'magazine-05': 10, 'magazine-06': 10, 'magazine-07': 8, 'magazine-08': 10, 'magazine-09': 10,
-      };
-      const ref2dDuration = REF_2D_DURATION[id];
-      const isRef2dPreset = ref2dDuration !== undefined;
-      const wheelRefDuration = WHEEL_R_DURATION[id];
-      const isWheelRefPreset = wheelRefDuration !== undefined;
-      // The reference's Globe: its continuous presets run one CYCLE per
-      // its own Duration, so the clip is duration * cycles; the stepped ones
-      // author the clip outright. Same reasoning as Pulse and Flip above.
-      const GLOBE_R_DURATION: Record<string, number> = {
-        'globe-r01': 7, 'globe-r02': 6, 'globe-r03': 15, 'globe-r04': 10,
-        'globe-r05': 10, 'globe-r06': 15, 'globe-r07': 15, 'globe-r08': 10,
-        'globe-r09': 10, 'globe-r10': 9, 'globe-r11': 15, 'globe-r12': 15,
-        'globe-r13': 15, 'globe-r14': 15, 'globe-r15': 12, 'globe-r16': 10,
-      };
-      const globeRefDuration = GLOBE_R_DURATION[id];
-      const isGlobeRefPreset = globeRefDuration !== undefined;
-      // The reference's one 3D scene, three of its branches. Coil and
-      // Carousel 3D run its continuous model, so their clip is
-      // duration * cycles; the Ring steps per CARD, so its Duration is what
-      // fixes the seconds per slot. Same reasoning as Spinner and Orbit 3D.
-      const REF_3D_DURATION: Record<string, number> = {
-        'ring-r01': 12.8, 'ring-r02': 16, 'ring-r03': 12.8, 'ring-r04': 15, 'ring-r05': 15,
-        'ring-r06': 12.8, 'ring-r07': 12.8, 'ring-r08': 12.8, 'ring-r09': 12.8, 'ring-r10': 16,
-        'ring-r11': 12.8, 'ring-r12': 20, 'ring-r13': 12.8, 'ring-r14': 12.8, 'ring-r15': 20,
-        'coil-01': 10, 'coil-02': 10, 'coil-03': 10, 'coil-04': 15, 'coil-05': 12,
-        'coil-06': 12, 'coil-07': 20, 'coil-08': 15, 'coil-09': 24,
-        'carousel3d-01': 8, 'carousel3d-02': 9,
-        'carousel3d-03': 8, 'carousel3d-04': 12, 'carousel3d-05': 20,
-        'deck-r01': 7, 'deck-r02': 7, 'deck-r03': 7, 'deck-r04': 7, 'deck-r05': 10,
-        'deck-r06': 7, 'deck-r07': 7, 'deck-r08': 7, 'deck-r09': 10, 'deck-r10': 10,
-        'deck-r11': 10, 'deck-r12': 10,
-      };
-      const ref3dDuration = REF_3D_DURATION[id];
-      const isRef3dPreset = ref3dDuration !== undefined;
-      const runwayRefDuration = carouselReferenceDurations[id];
-      const isRunwayRefPreset = runwayRefDuration !== undefined;
-      const referenceAspect = (isSpinnerPreset || isStickerPreset || isPosterPreset || isArcPreset) ? '4:5'
-        : isOrbit3dPreset ? (ORBIT_3D_SQUARE.has(id) ? '1:1' : '4:5')
-          : isWheelRefPreset ? '1:1'
-            : isRunwayRefPreset || isRef2dPreset || isGlobeRefPreset || isRef3dPreset ? '3:4'
-              : null;
+      const refLayout = resolveReferencePresetLayout(id);
+      const referenceAspect = (isSpinnerPreset || isStickerPreset || isPosterPreset) ? '4:5' : refLayout.aspect;
       const referenceCanvas = referenceAspect ? dimsFor(referenceAspect) : null;
       // Find the motion track to receive the new template.
       // Text tracks (kind === 'text') render heading overlays and cannot host motion templates.
@@ -748,13 +233,9 @@ export const useSceneStore = create<SceneState>((set, get) => ({
         // Lightroom drums, 9:16 for Bloom 05), and 'auto' is what defers to each
         // template's own declared cardAspect. Any fixed shape here overrides it
         // and every preset comes out the same proportion.
-        cardShape: group === 'Spinner' || isOrbit3dPreset || isArcPreset || isWheelRefPreset ? 'auto' : isStickerPreset ? '1:1' : isPosterPreset ? '4:5' : s.cardShape,
+        cardShape: group === 'Spinner' || refLayout.autoCardShape ? 'auto' : isStickerPreset ? '1:1' : isPosterPreset ? '4:5' : s.cardShape,
         duration: isSpinnerPreset ? spinnerDuration : isStickerPreset ? stickerDuration : isPosterPreset ? posterDuration
-          : isPulseRefPreset ? pulseDuration : isFlipPreset ? 12 : isOrbit3dPreset ? orbitDuration
-            : isArcPreset ? arcDuration : isWheelRefPreset ? wheelRefDuration
-              : isRunwayRefPreset ? runwayRefDuration
-                : isRef2dPreset ? ref2dDuration : isGlobeRefPreset ? globeRefDuration
-                  : isRef3dPreset ? ref3dDuration : s.duration,
+          : isPulseRefPreset ? pulseDuration : isFlipPreset ? 12 : refLayout.duration ?? s.duration,
         ...((isSpinnerPreset || isStickerPreset || isPosterPreset) && !s.background.userSet ? {
           background: { ...s.background, source: 'color' as BackgroundSettings['source'], color: '#FFFFFF', gradient: false },
         } : {}),

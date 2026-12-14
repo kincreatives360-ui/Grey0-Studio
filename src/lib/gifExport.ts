@@ -100,6 +100,7 @@ export interface GifExportOpts {
   onProgress?: (done: number) => void;
   /** Error-diffusion amount, 0 = off. 1 matches a full Floyd–Steinberg pass. */
   dither?: number;
+  signal?: AbortSignal;
 }
 
 // GIF stores frame delay in hundredths of a second, so the timebase is a 100Hz
@@ -114,7 +115,7 @@ export function gifEffectiveFps(fps: number): number {
 }
 
 export async function encodeGifInBrowser(opts: GifExportOpts): Promise<Blob> {
-  const { width, height, fps, totalFrames, renderFrame, onProgress, dither = 1 } = opts;
+  const { width, height, fps, totalFrames, renderFrame, onProgress, dither = 1, signal } = opts;
 
   // dynamic so gifenc stays out of the initial bundle, like mediabunny
   const { GIFEncoder, quantize, applyPalette, nearestColorIndex } = await import('gifenc');
@@ -131,6 +132,9 @@ export async function encodeGifInBrowser(opts: GifExportOpts): Promise<Blob> {
   const delay = gifDelayMs(fps);
 
   for (let f = 0; f < totalFrames; f++) {
+    if (signal?.aborted) {
+      throw new DOMException('Export cancelled', 'AbortError');
+    }
     const src = await renderFrame(f);
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(src, 0, 0, width, height);

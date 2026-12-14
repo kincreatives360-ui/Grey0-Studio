@@ -238,12 +238,31 @@ export function advanceVideoForExport(
 }
 
 // Await the first decodable frame (videoWidth/height become valid here).
-export function whenVideoReady(v: HTMLVideoElement): Promise<HTMLVideoElement> {
+export function whenVideoReady(v: HTMLVideoElement, timeoutMs = 10000): Promise<HTMLVideoElement> {
   return new Promise((resolve, reject) => {
     if (v.readyState >= 2 /* HAVE_CURRENT_DATA */ && v.videoWidth) return resolve(v);
-    const ok = () => { cleanup(); resolve(v); };
-    const bad = () => { cleanup(); reject(new Error('video load failed')); };
+    let settled = false;
+    const ok = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(v);
+    };
+    const bad = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const mediaErr = v.error?.message || (v.crossOrigin ? 'video load or CORS error' : 'video load failed');
+      reject(new Error(mediaErr));
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('video load timed out'));
+    }, timeoutMs);
     const cleanup = () => {
+      clearTimeout(timer);
       v.removeEventListener('loadeddata', ok);
       v.removeEventListener('error', bad);
     };

@@ -4,7 +4,7 @@
 //  angular lerp, cubic-bezier tangents, and physics easing.
 // ============================================================
 
-import { cubicBezier, type Bezier } from './easing';
+import { cubicBezier, resolveEasing, type Bezier } from './easing';
 import { clamp } from './motion';
 import type { MotionTrack } from './tracks';
 
@@ -78,24 +78,10 @@ export function evaluateEasing(t: number, easing: KeyframeEasing = 'easeInOut', 
       const bez = customBezier || [0.25, 0.1, 0.25, 1.0];
       return cubicBezier(bez[0], bez[1], bez[2], bez[3])(clampedT);
     }
-    case 'spring': {
-      const raw = (x: number) => 1 - Math.exp(-6 * x) * Math.cos(3 * Math.PI * x);
-      const s0 = raw(0), s1 = raw(1);
-      return (raw(clampedT) - s0) / (s1 - s0);
-    }
-    case 'bounce': {
-      let x = clampedT;
-      const n1 = 7.5625, d1 = 2.75;
-      if (x < 1 / d1) return n1 * x * x;
-      if (x < 2 / d1) { x -= 1.5 / d1; return n1 * x * x + 0.75; }
-      if (x < 2.5 / d1) { x -= 2.25 / d1; return n1 * x * x + 0.9375; }
-      x -= 2.625 / d1; return n1 * x * x + 0.984375;
-    }
-    case 'overshoot': {
-      const c1 = 1.70158, c3 = c1 + 1;
-      const u = clampedT - 1;
-      return 1 + c3 * u * u * u + c1 * u * u;
-    }
+    case 'spring':
+    case 'bounce':
+    case 'overshoot':
+      return resolveEasing({ id: easing })(clampedT);
     case 'step':
       return clampedT >= 1 ? 1 : 0;
     default:

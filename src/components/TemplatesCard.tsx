@@ -297,7 +297,7 @@ export default function TemplatesCard({
                         template={t}
                         active={activeTemplateId === t.meta.id}
                         favorite
-                        autoPreview={mobile}
+                        autoPreview={mobile.isMobile}
                         onPick={pick}
                         onToggleFavorite={toggleFavorite}
                       />
@@ -334,7 +334,7 @@ export default function TemplatesCard({
                           template={t}
                           active={activeTemplateId === t.meta.id}
                           favorite={isFavorite(t.meta.id)}
-                          autoPreview={mobile}
+                          autoPreview={mobile.isMobile}
                           onPick={pick}
                           onToggleFavorite={toggleFavorite}
                         />

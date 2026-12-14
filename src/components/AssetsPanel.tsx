@@ -2,194 +2,20 @@
 
 import { useRef, useState } from 'react';
 import { DndContext, DragOverlay, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useSceneStore, type AssetItem } from '@/store/useSceneStore';
 import { getTemplate, layerCountFor } from '@/templates';
-import { CARD_SHAPES, DEFAULT_FOCUS, cardAspectFor, type CropFocus } from '@/lib/crop';
+import { CARD_SHAPES, cardAspectFor } from '@/lib/crop';
 import { isVideoSource } from '@/lib/videoTexture';
-import MobileSheet from './MobileSheet';
 import { useMobileInteractions } from './MobileInteractions';
 import { swapBlobUrl } from '@/lib/blobUrl';
 import CollapsibleSection from './CollapsibleSection';
+import { CropIcon, EyeIcon, GripIcon, XIcon } from './assets/AssetIcons';
+import { CropPopover } from './assets/CropPopover';
+import { MobileCropSheet } from './assets/MobileCropSheet';
+import { MobileAssetRow } from './assets/MobileAssetRow';
 
 const SHAPE_OPTIONS = ['auto', ...Object.keys(CARD_SHAPES)];
-
-const EyeIcon = ({ off }: { off?: boolean }) => (
-  <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-    <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" stroke="currentColor" strokeWidth="1.3"/>
-    <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.3"/>
-    {off && <path d="M2.5 13.5l11-11" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>}
-  </svg>
-);
-
-const XIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
-);
-
-const CropIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 1.5v10.5h10.5M1.5 4H12v10.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
-);
-
-// 3×3 focal-point picker: images cover-fill their card without stretching;
-// the focus chooses which part survives the crop.
-const FOCUS_CELLS: CropFocus[] = [0, 0.5, 1].flatMap((y) => [0, 0.5, 1].map((x) => ({ x, y })));
-
-function CropPopover({ asset, onClose }: { asset: AssetItem; onClose: () => void }) {
-  const setAssetCrop = useSceneStore((s) => s.setAssetCrop);
-  const setAllAssetCrops = useSceneStore((s) => s.setAllAssetCrops);
-  const focus = asset.crop ?? DEFAULT_FOCUS;
-  return (
-    <>
-      <div className="crop-scrim" onClick={onClose} />
-      <div className="crop-pop" onPointerDown={(e) => e.stopPropagation()}>
-        <span className="crop-pop-title">Crop focus</span>
-        <div className="crop-grid">
-          {FOCUS_CELLS.map((c) => (
-            <button
-              key={`${c.x}-${c.y}`}
-              className={`crop-cell ${focus.x === c.x && focus.y === c.y ? 'active' : ''}`}
-              title={`${['Left','Centre','Right'][c.x * 2]} / ${['Top','Middle','Bottom'][c.y * 2]}`}
-              onClick={() => setAssetCrop(asset.id, c)}
-            />
-          ))}
-        </div>
-        <button className="link-btn" onClick={() => { setAllAssetCrops(focus); onClose(); }}>
-          Apply to all images
-        </button>
-      </div>
-    </>
-  );
-}
-
-function MobileCropSheet({ asset, onClose }: { asset: AssetItem; onClose: () => void }) {
-  const setAssetCrop = useSceneStore((s) => s.setAssetCrop);
-  const setAllAssetCrops = useSceneStore((s) => s.setAllAssetCrops);
-  const focus = asset.crop ?? DEFAULT_FOCUS;
-  return (
-    <MobileSheet title="Crop focus" onClose={onClose}>
-      <div className="mobile-crop-grid">
-        {FOCUS_CELLS.map((cell) => (
-          <button
-            key={`${cell.x}-${cell.y}`}
-            className={focus.x === cell.x && focus.y === cell.y ? 'active' : ''}
-            onClick={() => setAssetCrop(asset.id, cell)}
-            aria-label={`${['Left', 'Centre', 'Right'][cell.x * 2]} / ${['Top', 'Middle', 'Bottom'][cell.y * 2]}`}
-          />
-        ))}
-      </div>
-      <button className="btn full" onClick={() => { setAllAssetCrops(focus); onClose(); }}>Apply to all images</button>
-    </MobileSheet>
-  );
-}
-
-const GripIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
-    {[5, 9, 13].flatMap((y) => [7, 11].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1" />))}
-  </svg>
-);
-
-function MobileAssetRow({
-  asset,
-  index,
-  open,
-  onOpen,
-  onReplace,
-  onEdit,
-  onCrop,
-  onToggle,
-  onRemove,
-}: {
-  asset: AssetItem;
-  index: number;
-  open: boolean;
-  onOpen: (open: boolean) => void;
-  onReplace: () => void;
-  onEdit: () => void;
-  onCrop: () => void;
-  onToggle: () => void;
-  onRemove: () => void;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: asset.id });
-  const [offset, setOffset] = useState(open ? -168 : 0);
-  const offsetRef = useRef(offset);
-  offsetRef.current = offset;
-  const swipe = useRef<{ x: number; y: number; start: number; horizontal: boolean } | null>(null);
-  const shownOffset = swipe.current ? offset : (open ? -168 : 0);
-
-  const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('button,[data-drag-handle]')) return;
-    const init = open ? -168 : 0;
-    swipe.current = { x: event.clientX, y: event.clientY, start: init, horizontal: false };
-    offsetRef.current = init;
-    setOffset(init);
-  };
-  const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = swipe.current;
-    if (!state) return;
-    const dx = event.clientX - state.x;
-    const dy = event.clientY - state.y;
-    if (!state.horizontal && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
-      state.horizontal = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }
-    if (state.horizontal) {
-      const next = Math.max(-168, Math.min(0, state.start + dx));
-      offsetRef.current = next;
-      setOffset(next);
-    }
-  };
-  const pointerUp = () => {
-    const shouldOpen = offsetRef.current < -64;
-    swipe.current = null;
-    onOpen(shouldOpen);
-    const next = shouldOpen ? -168 : 0;
-    offsetRef.current = next;
-    setOffset(next);
-  };
-
-  return (
-    <li
-      ref={setNodeRef}
-      className={`mobile-asset-row ${isDragging ? 'is-dragging' : ''}`}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-    >
-      <div className="mobile-asset-actions" aria-hidden={!open}>
-        <button onClick={() => { onCrop(); onOpen(false); }}><CropIcon /><span>Crop</span></button>
-        <button onClick={() => { onToggle(); onOpen(false); }}><EyeIcon off={!asset.visible} /><span>{asset.visible ? 'Hide' : 'Show'}</span></button>
-        <button className="danger" onClick={() => { onRemove(); onOpen(false); }}><XIcon /><span>Remove</span></button>
-      </div>
-      <div
-        className="mobile-asset-face"
-        style={{ transform: `translateX(${shownOffset}px)` }}
-        onPointerDown={pointerDown}
-        onPointerMove={pointerMove}
-        onPointerUp={pointerUp}
-        onPointerCancel={() => { swipe.current = null; setOffset(open ? -168 : 0); }}
-      >
-        <span className="asset-idx">{index + 1}</span>
-        {!asset.url ? (
-          <span className="asset-thumb asset-thumb-empty" onClick={onReplace}>+</span>
-        ) : isVideoSource(asset.url, asset.kind) ? (
-          <video className="asset-thumb" src={asset.url} muted playsInline preload="metadata" onClick={onReplace} />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="asset-thumb" src={asset.url} alt={asset.name} onClick={onReplace} />
-        )}
-        <span className="asset-name" title={`Edit ${asset.name}`} onClick={onEdit} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onEdit(); }}>{asset.name}</span>
-        <button
-          className="mobile-drag-handle"
-          data-drag-handle
-          aria-label={`Reorder ${asset.name}`}
-          {...attributes}
-          {...listeners}
-        >
-          <GripIcon />
-        </button>
-      </div>
-    </li>
-  );
-}
 
 export default function AssetsPanel() {
   const mobile = useMobileInteractions();

@@ -14,8 +14,6 @@ export default function WebCodeModal() {
   const css = useWebStore((s) => s.css);
   const setSource = useWebStore((s) => s.setSource);
   const setCss = useWebStore((s) => s.setCss);
-  const tailwind = useWebStore((s) => s.tailwind);
-  const setTailwind = useWebStore((s) => s.setTailwind);
   const setCodeOpen = useWebStore((s) => s.setCodeOpen);
   const compileError = useWebStore((s) => s.compileError);
 
@@ -78,16 +76,12 @@ export default function WebCodeModal() {
         </div>
 
         <footer className="web-modal-foot">
-          <label className="web-toggle">
-            <input type="checkbox" checked={tailwind} onChange={(e) => setTailwind(e.target.checked)} />
-            <span>Tailwind</span>
-            <span className="web-toggle-note">JIT, compiled in the preview frame</span>
-          </label>
           {compileError ? (
             <span className="web-modal-err">{compileError}</span>
           ) : (
             <span className="web-modal-ok">
               Only <code>react</code> imports resolve. Editing the source clears the selection.
+              Tailwind-like utilities are bundled (no CDN).
             </span>
           )}
         </footer>

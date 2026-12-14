@@ -68,12 +68,13 @@ export interface WebmExportOpts {
   renderFrame: (f: number) => Promise<HTMLCanvasElement>;
   onProgress?: (done: number) => void;
   audioUrl?: string | null;
+  signal?: AbortSignal;
 }
 
 export async function encodeWebmWebCodecs(opts: WebmExportOpts): Promise<Blob> {
   const wc = getWC();
   if (!wc) throw new Error('WebCodecs unavailable');
-  const { width, height, fps, totalFrames, renderFrame, onProgress, audioUrl } = opts;
+  const { width, height, fps, totalFrames, renderFrame, onProgress, audioUrl, signal } = opts;
 
   const config = await pickConfig(wc.VideoEncoder, width, height, fps);
   if (!config) throw new Error('No supported VP9 encoder config');
@@ -112,7 +113,7 @@ export async function encodeWebmWebCodecs(opts: WebmExportOpts): Promise<Blob> {
   }
 
   await output.start();
-  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress }, stagingCtx, source);
+  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
   await output.finalize();
   const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
   if (!buffer) throw new Error('WebM muxer produced no output');

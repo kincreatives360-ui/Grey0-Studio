@@ -152,9 +152,41 @@ export default function PreviewStage() {
       rafRef.current = requestAnimationFrame(loop);
     };
 
-    // any store change (control tweak, scrub, asset/effect/bg edit) means the
-    // paused preview must redraw once
-    const unsub = useSceneStore.subscribe(() => { dirtyRef.current = true; });
+    // Respect OS prefers-reduced-motion on initial mount (user can still press Play manually)
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      if (useSceneStore.getState().playing) {
+        useSceneStore.getState().setPlaying(false);
+      }
+    }
+
+    // Only redraw paused preview when a render-relevant slice actually changed
+    const unsub = useSceneStore.subscribe((state, prev) => {
+      if (
+        state.frame !== prev.frame ||
+        state.tracks !== prev.tracks ||
+        state.activeTrackId !== prev.activeTrackId ||
+        state.activeTemplateId !== prev.activeTemplateId ||
+        state.values !== prev.values ||
+        state.easing !== prev.easing ||
+        state.assets !== prev.assets ||
+        state.background !== prev.background ||
+        state.logo !== prev.logo ||
+        state.effects !== prev.effects ||
+        state.captions !== prev.captions ||
+        state.cardShape !== prev.cardShape ||
+        state.safeArea !== prev.safeArea ||
+        state.safeZoneMode !== prev.safeZoneMode ||
+        state.studioLighting !== prev.studioLighting ||
+        state.width !== prev.width ||
+        state.height !== prev.height ||
+        state.fps !== prev.fps ||
+        state.duration !== prev.duration ||
+        state.selectedCardId !== prev.selectedCardId ||
+        state.videoEnd !== prev.videoEnd
+      ) {
+        dirtyRef.current = true;
+      }
+    });
 
     (async () => {
       try {

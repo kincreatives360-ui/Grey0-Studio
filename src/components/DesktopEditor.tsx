@@ -317,11 +317,11 @@ export default function DesktopEditor() {
 
       {/* Main Workspace Grid */}
       <div className="docked-workspace">
-        {/* 1. Docked Library / Templates / Projects */}
+        {/* 1. Docked Library / Templates */}
         <DockedPanel
           id="templates"
-          title={isProjects ? 'Projects' : is3D ? 'Effects 3D' : 'Library'}
-          isCollapsed={isProjects ? false : collapsedPanels.templates}
+          title={is3D ? 'Effects 3D' : 'Library'}
+          isCollapsed={collapsedPanels.templates}
           onToggleCollapse={() => togglePanel('templates')}
           resizeDirection="right"
           defaultSize={248}
@@ -329,11 +329,7 @@ export default function DesktopEditor() {
           maxSize={480}
           resetKey={resetKey}
         >
-          {isProjects ? (
-            <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading projects...</div>}>
-              <ProjectsPanel />
-            </Suspense>
-          ) : is3D ? (
+          {is3D ? (
             <Effects3DPanel />
           ) : (
             <TemplatesCard controlsInline={isBoard} onSelect={() => setPanelCollapsed('templates', true)} />
@@ -585,6 +581,22 @@ export default function DesktopEditor() {
         <Suspense fallback={null}>
           <WebCodeModal />
         </Suspense>
+      )}
+
+      {/* Studio Dashboard Overlay (Projects) */}
+      {isProjects && (
+        <div className="pj-dashboard-overlay">
+          <Suspense fallback={<div className="p-6 text-xs text-zinc-500">Loading projects...</div>}>
+            <ProjectsPanel
+              onProjectOpen={() => {
+                useUIStore.setState({ nav: 'library' });
+                if (typeof window !== 'undefined') {
+                  window.history.pushState(null, '', '/library');
+                }
+              }}
+            />
+          </Suspense>
+        </div>
       )}
 
       {showExportDialog && (

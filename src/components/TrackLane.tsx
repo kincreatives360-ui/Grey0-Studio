@@ -5,8 +5,9 @@ import { useSceneStore } from '@/store/useSceneStore';
 import { templateList, getTemplate } from '@/templates';
 import { trackWindow, type MotionTrack, type Keyframe } from '@/lib/tracks';
 import { selectTracksLosingWebglFidelity } from './PreviewStage';
-import { ChevronRight, ChevronDown, Plus, Diamond } from 'lucide-react';
+import { ChevronRight, ChevronDown, Plus } from 'lucide-react';
 import KeyframePopover from './KeyframePopover';
+import { KeyframeChannelRow } from './timeline/KeyframeChannelRow';
 
 type DragMode = 'move' | 'in' | 'out';
 
@@ -424,62 +425,24 @@ export default function TrackLane({
       {/* Expanded Keyframe Sub-Lanes */}
       {isExpanded && (
         <div className="tl-sublanes">
-          {activeChannels.map((prop) => {
-            const channelKfs = keyframes[prop] ?? [];
-            const hasKfs = channelKfs.length > 0;
-            const currentVal = getPropertyValue(prop);
-
-            return (
-              <div key={`sublane_${prop}`} className="tl-sublane">
-                <div className="tl-sublane-gutter">
-                  <span className="tl-sublane-label" title={prop}>
-                    {formatPropLabel(prop)}
-                  </span>
-                  <button
-                    type="button"
-                    className={`tl-sublane-add-kf ${hasKfs ? 'is-keyed' : ''}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      addKeyframe(track.id, prop, frame, currentVal, 'easeInOut');
-                    }}
-                    title={`Add keyframe for ${prop} at frame ${frame}`}
-                  >
-                    <Plus size={10} />
-                  </button>
-                </div>
-
-                <div className="tl-sublane-track cursor-pointer" onClick={handleSublaneTrackClick} title="Click to move playhead to this frame">
-                  {/* Subtle channel axis line */}
-                  <div className="tl-sublane-line pointer-events-none" />
-
-                  {/* Channel Keyframe Diamonds */}
-                  {channelKfs.map((kf) => {
-                    const pct = (kf.frame / Math.max(1, totalFrames - 1)) * 100;
-                    const isCurrent = Math.abs(kf.frame - frame) < 0.5;
-                    const isSelected =
-                      selectedKeyframe?.trackId === track.id &&
-                      selectedKeyframe?.property === prop &&
-                      selectedKeyframe?.keyframeId === kf.id;
-
-                    return (
-                      <div
-                        key={kf.id}
-                        className={`tl-kf-node ${isCurrent ? 'is-current' : ''} ${isSelected ? 'is-selected' : ''}`}
-                        style={{ left: `${pct}%` }}
-                        onPointerDown={onKfPointerDown(prop, kf)}
-                        onPointerMove={onKfPointerMove}
-                        onPointerUp={onKfPointerUp(prop, kf)}
-                        onPointerCancel={onKfPointerUp(prop, kf)}
-                        title={`Frame ${kf.frame} · Val: ${kf.value} · Ease: ${kf.easing || 'easeInOut'} · (Ctrl+C to copy, Ctrl+V to paste, Ctrl+D to duplicate, Del to delete)`}
-                      >
-                        <Diamond size={11} className="tl-kf-diamond" />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+          {activeChannels.map((prop) => (
+            <KeyframeChannelRow
+              key={`sublane_${prop}`}
+              trackId={track.id}
+              prop={prop}
+              label={formatPropLabel(prop)}
+              keyframes={keyframes[prop] ?? []}
+              currentValue={getPropertyValue(prop)}
+              frame={frame}
+              totalFrames={totalFrames}
+              selectedKeyframe={selectedKeyframe}
+              onAddKeyframe={(id, p, f, v) => addKeyframe(id, p, f, v, 'easeInOut')}
+              onTrackClick={handleSublaneTrackClick}
+              onKfPointerDown={onKfPointerDown}
+              onKfPointerMove={onKfPointerMove}
+              onKfPointerUp={onKfPointerUp}
+            />
+          ))}
         </div>
       )}
 

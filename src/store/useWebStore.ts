@@ -97,7 +97,6 @@ export interface Size { w: number; h: number }
 export interface WebState {
   source: string;                 // JSX/TSX/HTML pasted by the user
   css: string;                    // plain CSS, scoped to the preview iframe
-  tailwind: boolean;              // load the Tailwind JIT into the preview frame
   codeOpen: boolean;              // the fullscreen source editor
   layoutMode: LayoutMode;
   selected: string[];             // structural paths (see lib/domSelector)
@@ -119,7 +118,6 @@ export interface WebState {
 
   setSource: (source: string) => void;
   setCss: (css: string) => void;
-  setTailwind: (on: boolean) => void;
   setCodeOpen: (open: boolean) => void;
   setLayoutMode: (m: LayoutMode) => void;
   setCanvas: (c: Size | null) => void;
@@ -136,10 +134,6 @@ const clampDim = (n: number) => Math.min(8192, Math.max(16, Math.round(n) || 16)
 export const useWebStore = create<WebState>((set) => ({
   source: DEMO_SOURCE,
   css: DEMO_CSS,
-  // On by default: design tools paste Tailwind, and without the JIT every
-  // utility class is a silent no-op — the component collapses into stacked
-  // blocks and looks like a sizing bug rather than a missing stylesheet.
-  tailwind: true,
   // Opens on first entry: there is nothing to do in web mode until source
   // exists, and the editor is the only thing that matters at that moment.
   codeOpen: true,
@@ -156,7 +150,6 @@ export const useWebStore = create<WebState>((set) => ({
   // gets a fresh canvas: the old one's box means nothing to it.
   setSource: (source) => set({ source, selected: [], canvas: null, measured: null }),
   setCss: (css) => set({ css }),
-  setTailwind: (tailwind) => set({ tailwind }),
   setCodeOpen: (codeOpen) => set({ codeOpen }),
   setLayoutMode: (layoutMode) => set({ layoutMode }),
   setCanvas: (c) => set({ canvas: c && { w: clampDim(c.w), h: clampDim(c.h) } }),
@@ -170,5 +163,5 @@ export const useWebStore = create<WebState>((set) => ({
         : [...s.selected, sel],
     })),
   clearSelected: () => set({ selected: [] }),
-  setCompileError: (compileError) => set({ compileError }),
+  setCompileError: (e) => set({ compileError: e }),
 }));

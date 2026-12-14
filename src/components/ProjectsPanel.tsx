@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Copy, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useProjectStore } from '@/store/useProjectStore';
+import { loadPoster, subscribePosters } from '@/lib/projectPoster';
 
 // Relative time, coarse on purpose — an exact timestamp is noise in a list you
 // scan to find "the one I was just working on".
@@ -17,6 +18,41 @@ function ago(ms: number): string {
   return d === 1 ? 'yesterday' : `${d} days ago`;
 }
 
+function ProjectPoster({ projectId, name }: { projectId: string; name: string }) {
+  const [posterUrl, setPosterUrl] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => subscribePosters(() => setTick((n) => n + 1)), []);
+
+  useEffect(() => {
+    let active = true;
+    let url: string | null = null;
+    loadPoster(projectId).then((blob) => {
+      if (!active || !blob) return;
+      url = URL.createObjectURL(blob);
+      setPosterUrl(url);
+    });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [projectId, tick]);
+
+  if (posterUrl) {
+    return (
+      <span className="pj-frame">
+        <img className="pj-shot-img" src={posterUrl} alt={name} />
+      </span>
+    );
+  }
+
+  return (
+    <span className="pj-frame sketch">
+      <span className="pj-noshot">No preview yet</span>
+    </span>
+  );
+}
+
 export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () => void } = {}) {
   const projects = useProjectStore((s) => s.projects);
   const activeId = useProjectStore((s) => s.activeId);
@@ -26,17 +62,35 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
   const rename = useProjectStore((s) => s.rename);
   const remove = useProjectStore((s) => s.remove);
 
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'recent' | 'name'>('recent');
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  // Deleting a project throws away its scene, so it asks first.
   const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const base = q
+      ? projects.filter((p) => p.name.toLowerCase().includes(q))
+      : projects;
+    return [...base].sort((a, b) =>
+      sortBy === 'name'
+        ? a.name.localeCompare(b.name)
+        : b.updatedAt - a.updatedAt,
+    );
+  }, [projects, query, sortBy]);
 
   const commitNew = () => {
     create(newName.trim() || `Project ${projects.length + 1}`);
     setNaming(false);
     setNewName('');
+    onProjectOpen?.();
+  };
+
+  const handleQuickNew = () => {
+    create(`Project ${projects.length + 1}`);
     onProjectOpen?.();
   };
 
@@ -47,102 +101,235 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
   };
 
   return (
-    <section className="card templates">
-      <div className="tpl-head">
-        <div className="tpl-head-row">
-          <span className="eyebrow">Projects</span>
-        </div>
-        <div className="prj-sub">
-          {projects.length} {projects.length === 1 ? 'project' : 'projects'} in this browser
-        </div>
-      </div>
+    <section className="pj">
+      <div className="pj-inner">
+        <header className="pj-head">
+          <div className="pj-head-titles">
+            <h1 className="pj-title">Projects</h1>
+            <p className="pj-sub">
+              {projects.length} {projects.length === 1 ? 'project' : 'projects'} saved in this browser · autosaved as you work
+              {query.trim() ? ` · ${filtered.length} shown` : ''}
+            </p>
+          </div>
 
-      <div className="tpl-list prj-list">
-        {projects.map((p) => {
-          const isActive = p.id === activeId;
-          const isEditing = editingId === p.id;
-          const isConfirming = confirmId === p.id;
+          <div className="pj-tools">
+            <label className="pj-search-wrap">
+              <Search size={13} className="pj-search-icon" />
+              <input
+                type="search"
+                className="field pj-search"
+                placeholder="Search projects"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
 
-          return (
-            <div key={p.id} className={`prj-item ${isActive ? 'active' : ''}`}>
-              {isEditing ? (
+            {projects.length >= 2 && (
+              <div className="segmented pj-sort" role="group" aria-label="Sort projects">
+                <button
+                  type="button"
+                  className={`seg ${sortBy === 'recent' ? 'active' : ''}`}
+                  onClick={() => setSortBy('recent')}
+                >
+                  Recent
+                </button>
+                <button
+                  type="button"
+                  className={`seg ${sortBy === 'name' ? 'active' : ''}`}
+                  onClick={() => setSortBy('name')}
+                >
+                  Name
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn solid pj-new-cta"
+              onClick={handleQuickNew}
+            >
+              <Plus size={14} />
+              <span>New project</span>
+            </button>
+
+            {onProjectOpen && (
+              <button
+                type="button"
+                className="icon-btn pj-close-btn"
+                onClick={onProjectOpen}
+                title="Back to editor"
+                aria-label="Back to editor"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        </header>
+
+        {query.trim() && filtered.length === 0 ? (
+          <div className="pj-empty">Nothing matches &ldquo;{query.trim()}&rdquo;.</div>
+        ) : (
+          <div className="pj-grid">
+            {filtered.map((p) => {
+              const isActive = p.id === activeId;
+              const isEditing = editingId === p.id;
+              const isConfirming = confirmId === p.id;
+
+              return (
+                <article key={p.id} className={`pj-card ${isActive ? 'active' : ''}`}>
+                  <div className="pj-shot-wrap">
+                    <button
+                      type="button"
+                      className="pj-shot"
+                      onClick={() => {
+                        open(p.id);
+                        onProjectOpen?.();
+                      }}
+                      title={isActive ? 'Open in editor' : `Open ${p.name}`}
+                    >
+                      <ProjectPoster projectId={p.id} name={p.name} />
+                      {isActive && <span className="pj-flag">OPEN</span>}
+                    </button>
+
+                    {!isEditing && !isConfirming && (
+                      <div className="pj-actions">
+                        <button
+                          type="button"
+                          className="pj-act"
+                          title="Rename"
+                          aria-label={`Rename ${p.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingId(p.id);
+                            setEditName(p.name);
+                            setConfirmId(null);
+                          }}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="pj-act"
+                          title="Duplicate"
+                          aria-label={`Duplicate ${p.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            duplicate(p.id);
+                          }}
+                        >
+                          <Copy size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="pj-act danger"
+                          title="Delete"
+                          aria-label={`Delete ${p.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmId(p.id);
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    )}
+
+                    {isConfirming && (
+                      <div className="pj-confirm">
+                        <p className="pj-confirm-text">Delete &ldquo;{p.name}&rdquo;?</p>
+                        <div className="pj-confirm-btns">
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => setConfirmId(null)}
+                          >
+                            Keep
+                          </button>
+                          <button
+                            type="button"
+                            className="btn solid danger"
+                            onClick={() => {
+                              remove(p.id);
+                              setConfirmId(null);
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pj-foot">
+                    {isEditing ? (
+                      <input
+                        className="field pj-rename"
+                        autoFocus
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        onBlur={() => commitRename(p.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitRename(p.id);
+                          if (e.key === 'Escape') {
+                            setEditingId(null);
+                            setEditName('');
+                          }
+                        }}
+                      />
+                    ) : (
+                      <span className="pj-name" title={p.name}>{p.name}</span>
+                    )}
+
+                    <span className="pj-meta">
+                      {isActive ? 'open now · ' : ''}edited {ago(p.updatedAt)}
+                    </span>
+
+                    <div className="pj-facts">
+                      <span className="pj-fact">2D</span>
+                      <span className="pj-fact">Autosaved</span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
+            {naming ? (
+              <div className="pj-new pj-new-naming">
                 <input
-                  className="field prj-rename"
+                  className="field"
                   autoFocus
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  onBlur={() => commitRename(p.id)}
+                  placeholder={`Project ${projects.length + 1}`}
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRename(p.id);
-                    if (e.key === 'Escape') { setEditingId(null); setEditName(''); }
+                    if (e.key === 'Enter') commitNew();
+                    if (e.key === 'Escape') {
+                      setNaming(false);
+                      setNewName('');
+                    }
                   }}
                 />
-              ) : (
-                <button
-                  className="prj-open"
-                  onClick={() => { open(p.id); onProjectOpen?.(); }}
-                  title={isActive ? 'Project open' : 'Open project'}
-                >
-                  <span className="prj-name">{p.name}</span>
-                  <span className="prj-meta">
-                    {isActive && <b>open · </b>}
-                    edited {ago(p.updatedAt)}
-                  </span>
-                </button>
-              )}
-
-              {!isEditing && (
-                <details className="prj-actions">
-                  <summary className="icon-btn" aria-label={`More actions for ${p.name}`}><MoreHorizontal size={16} /></summary>
-                  <div className="prj-actions-menu">
-                  <button
-                    className="icon-btn"
-                    title="Rename"
-                    onClick={() => { setEditingId(p.id); setEditName(p.name); setConfirmId(null); }}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M10.5 2.5l3 3-8 8H2.5v-3l8-8z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/></svg>
+                <div className="pj-new-actions">
+                  <button type="button" className="btn" onClick={() => { setNaming(false); setNewName(''); }}>
+                    Cancel
                   </button>
-                  <button className="icon-btn" title="Duplicate" onClick={() => duplicate(p.id)}>
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><rect x="2.5" y="2.5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><path d="M5.5 13.5h6a2 2 0 002-2v-6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
+                  <button type="button" className="btn solid" onClick={commitNew}>
+                    Create
                   </button>
-                  <button
-                    className={`icon-btn ${isConfirming ? 'danger' : ''}`}
-                    title={isConfirming ? 'Click again to delete' : 'Delete'}
-                    onClick={() => (isConfirming ? (remove(p.id), setConfirmId(null)) : setConfirmId(p.id))}
-                    onBlur={() => setConfirmId((c) => (c === p.id ? null : c))}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 5h10M6.5 5V3.5h3V5M5 5l.6 8h4.8L11 5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                  </button>
-                  </div>
-                </details>
-              )}
-
-              {isConfirming && (
-                <div className="prj-confirm">Click the bin again to delete — this can&apos;t be undone.</div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="tpl-foot">
-        {naming ? (
-          <div className="tpl-save-row">
-            <input
-              className="field"
-              autoFocus
-              placeholder={`Project ${projects.length + 1}`}
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') commitNew();
-                if (e.key === 'Escape') { setNaming(false); setNewName(''); }
-              }}
-            />
-            <button className="btn solid" onClick={commitNew}>Create</button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="pj-new"
+                onClick={() => setNaming(true)}
+              >
+                <Plus size={18} />
+                <span className="pj-new-label">New project</span>
+                <span className="pj-new-hint">Starts empty · pick a template</span>
+              </button>
+            )}
           </div>
-        ) : (
-          <button className="btn full" onClick={() => setNaming(true)}>New project</button>
         )}
       </div>
     </section>

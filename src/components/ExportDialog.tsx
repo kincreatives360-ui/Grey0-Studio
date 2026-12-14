@@ -8,61 +8,20 @@ import { encodeGifInBrowser, gifEffectiveFps } from '@/lib/gifExport';
 import { encodeWebmWebCodecs } from '@/lib/webmExport';
 import { countDemoSlotsInUse } from '@/lib/demoUsage';
 import { BackIcon, ExportIcon, PauseIcon, PlayIcon } from '@/components/EditorIcons';
+import {
+  formatExportTime as formatTime,
+  RES_LABEL,
+  RES_MAX,
+  saveOutputsToDirectory,
+  targetFor,
+  type ExportRes as Res,
+  type OutputFile,
+} from '@/lib/exportSave';
 
-// An export artifact: server files carry a /exports url; WebCodecs results are
-// local Blobs (url is an object URL for the download link).
-interface OutputFile { name: string; url: string; blob?: Blob }
-
-// WebM replaced the old 'both': it encodes entirely in this tab through
-// WebCodecs, whereas 'both' only ever meant "run the pipeline twice".
 type Fmt = 'mp4' | 'webm' | 'mov' | 'png' | 'gif';
-type Res = '720p' | '1080p' | '1440p' | '4k' | '8k' | 'exact';
 type Phase = 'idle' | 'preparing' | 'capturing' | 'encoding' | 'done' | 'error';
 type FpsOption = 24 | 30 | 60;
 type LoopOption = 1 | 2 | 3 | 5 | 10;
-
-// Resolution preset max edge limits
-const RES_MAX: Record<Exclude<Res, 'exact'>, number> = {
-  '720p': 1280,
-  '1080p': 1920,
-  '1440p': 2560,
-  '4k': 3840,
-  '8k': 7680,
-};
-
-const RES_LABEL: Record<Exclude<Res, 'exact'>, string> = {
-  '720p': '720p',
-  '1080p': '1080p',
-  '1440p': '1440p',
-  '4k': '4K',
-  '8k': '8K',
-};
-
-// Target output size + capture scale for a given preset.
-function targetFor(res: Res, s: { width: number; height: number; customW: number; customH: number; aspect: string }) {
-  if (res === 'exact' && s.aspect !== 'custom') res = '1080p';
-  let k: number;
-  let tw: number, th: number;
-  if (res === 'exact') {
-    k = Math.max(s.customW, s.customH) / Math.max(s.width, s.height);
-    tw = s.customW; th = s.customH;
-  } else {
-    const maxDim = RES_MAX[res] ?? 1920;
-    k = maxDim / Math.max(s.width, s.height);
-    tw = Math.round(s.width * k);
-    th = Math.round(s.height * k);
-  }
-  const w = Math.max(2, tw - (tw % 2));
-  const h = Math.max(2, th - (th % 2));
-  return { k, width: w, height: h };
-}
-
-function formatTime(seconds: number) {
-  const safe = Math.max(0, seconds);
-  const minutes = Math.floor(safe / 60);
-  const rest = safe - minutes * 60;
-  return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
-}
 
 export default function ExportDialog({ onClose }: { onClose: () => void }) {
   const store = useSceneStore;
@@ -137,6 +96,11 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
 
   const outputsRef = useRef<OutputFile[]>(outputs);
   outputsRef.current = outputs;
+  const abortRef = useRef<AbortController | null>(null);
+
+  const cancelExport = () => {
+    abortRef.current?.abort();
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -145,6 +109,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      abortRef.current?.abort();
       outputsRef.current.forEach((p) => {
         if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url);
       });
@@ -155,51 +120,14 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   // destination folder; falls back to the download links when unavailable.
   const canPickDir = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
-  const fileBytes = async (file: OutputFile): Promise<Blob> => {
-    if (file.blob) return file.blob; // WebCodecs result — already local
-    const resp = await fetch(file.url);
-    if (!resp.ok) throw new Error(`could not read ${file.name}`);
-    return resp.blob();
-  };
-
-  // Copy the freshly-encoded files into a folder the user picks. Folder-level
-  // write permission is often denied (the browser's "save changes" prompt, or
-  // Windows/OneDrive controlled-folder protection) — when that happens, fall
-  // back to a per-file "Save as" dialog, which needs no folder permission.
   const saveToFolder = async () => {
     setSaveErr('');
     setSaving(true);
     try {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const showDir = (window as any).showDirectoryPicker;
-        if (!showDir) throw new Error('showDirectoryPicker unavailable');
-        const dir = await showDir({ id: 'motion-exports', mode: 'readwrite' });
-        for (const file of outputs) {
-          const handle = await dir.getFileHandle(file.name, { create: true });
-          const writable = await handle.createWritable();
-          await writable.write(await fileBytes(file));
-          await writable.close();
-        }
-        setSavedTo(dir.name);
-        return;
-      } catch (e: any) {
-        if (e?.name === 'AbortError') return; // user cancelled the picker
-        if (e?.name !== 'NotAllowedError' && e?.name !== 'SecurityError') throw e;
-        // fall through — write access to the folder was denied
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const showSave = (window as any).showSaveFilePicker;
-      if (!showSave) throw new Error('showSaveFilePicker unavailable');
-      for (const file of outputs) {
-        const handle = await showSave({ suggestedName: file.name });
-        const writable = await handle.createWritable();
-        await writable.write(await fileBytes(file));
-        await writable.close();
-      }
-      setSavedTo(outputs.map((o) => o.name).join(', '));
+      const saved = await saveOutputsToDirectory(outputs);
+      if (saved) setSavedTo(saved);
     } catch (e: any) {
-      if (e?.name !== 'AbortError') setSaveErr(String(e?.message ?? e)); // ignore user cancel
+      if (e?.name !== 'AbortError') setSaveErr(String(e?.message ?? e));
     } finally {
       setSaving(false);
     }
@@ -249,6 +177,13 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   };
 
   const run = async () => {
+    // Clean up previous blob URLs before creating new ones
+    outputsRef.current.forEach((p) => {
+      if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url);
+    });
+    setOutputs([]);
+    outputsRef.current = [];
+
     setConfirmDemo(false);
     const s = store.getState();
     const renderer = getRendererInstance();
@@ -300,6 +235,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     };
 
     if (canEncodeInBrowser) {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const { signal } = controller;
       try {
         const stamp = Date.now().toString(36);
         const files: OutputFile[] = [];
@@ -312,6 +251,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             renderFrame: drawFrame,
             onProgress: setCaptured,
             audioUrl: s.audioUrl,
+            signal,
           }));
           files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
         }
@@ -325,9 +265,11 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               renderFrame: drawFrame,
               onProgress: setCaptured,
               audioUrl: s.audioUrl,
+              signal,
             }));
             files.push({ name: `grey0_${stamp}.mp4`, url: URL.createObjectURL(blob), blob });
           } catch (mp4Err: any) {
+            if (mp4Err?.name === 'AbortError' || signal.aborted) throw mp4Err;
             console.warn('MP4 encoding unavailable, falling back to WebM (VP9):', mp4Err);
             const blob = await capturePass(() => encodeWebmWebCodecs({
               width: target.width,
@@ -337,6 +279,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               renderFrame: drawFrame,
               onProgress: setCaptured,
               audioUrl: s.audioUrl,
+              signal,
             }));
             files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
           }
@@ -353,9 +296,11 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               audioUrl: s.audioUrl,
               codec: movCodec,
               transparent: keepAlpha,
+              signal,
             }));
             files.push({ name: `grey0_${stamp}.mov`, url: URL.createObjectURL(movBlob), blob: movBlob });
           } catch (movErr: any) {
+            if (movErr?.name === 'AbortError' || signal.aborted) throw movErr;
             console.warn('MOV encoding unavailable, falling back to WebM (VP9):', movErr);
             const blob = await capturePass(() => encodeWebmWebCodecs({
               width: target.width,
@@ -365,6 +310,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               renderFrame: drawFrame,
               onProgress: setCaptured,
               audioUrl: s.audioUrl,
+              signal,
             }));
             files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
           }
@@ -377,6 +323,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             totalFrames: totalExportFrames,
             renderFrame: drawFrame,
             onProgress: setCaptured,
+            signal,
           }));
           files.push({ name: `grey0_${stamp}.gif`, url: URL.createObjectURL(blob), blob });
         }
@@ -386,6 +333,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
           await capturePass(async () => {
             const loopFrames = Math.max(1, Math.round(s.duration * targetFps));
             for (let f = 0; f < totalExportFrames; f++) {
+              if (signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
               const baseFrame = f % loopFrames;
               await renderer.seekVideos?.(baseFrame);
               renderer.renderFrame(baseFrame);
@@ -410,11 +358,19 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         if (wasPlaying) s.setPlaying(true);
         return;
       } catch (err: any) {
+        if (err?.name === 'AbortError' || signal.aborted) {
+          setPhase('idle');
+          setErr('');
+          if (wasPlaying) s.setPlaying(true);
+          return;
+        }
         console.error('In-browser export failed:', err);
         setErr(err?.message || 'Export failed during capture or encoding');
         setPhase('error');
         if (wasPlaying) s.setPlaying(true);
         return;
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
       }
     }
 
@@ -664,7 +620,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
           {phase === 'capturing' && (
             <div className="progress">
               <div className="progress-bar"><div style={{ width: `${(captured / Math.max(1, total)) * 100}%` }} /></div>
-              <span>Capturing frames {captured}/{total}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span>Capturing frames {captured}/{total}</span>
+                <button type="button" className="btn" onClick={cancelExport}>Cancel</button>
+              </div>
             </div>
           )}
 

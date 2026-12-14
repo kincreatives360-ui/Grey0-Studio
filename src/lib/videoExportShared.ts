@@ -7,6 +7,7 @@ export interface VideoFramePumpOpts {
   totalFrames: number;
   renderFrame: (f: number) => Promise<HTMLCanvasElement>;
   onProgress?: (done: number) => void;
+  signal?: AbortSignal;
 }
 
 /**
@@ -65,13 +66,19 @@ export async function pumpFramesToCanvasSource(
   stagingCtx: CanvasRenderingContext2D,
   source: { add: (timestamp: number, duration: number, opts?: { keyFrame?: boolean }) => Promise<void> },
 ): Promise<void> {
-  const { width, height, fps, totalFrames, renderFrame, onProgress } = opts;
+  const { width, height, fps, totalFrames, renderFrame, onProgress, signal } = opts;
   const frameDuration = 1 / fps;
   const keyInt = Math.max(1, Math.round(fps * 2));
   const progressStep = Math.max(1, Math.round(fps / 6));
 
   for (let f = 0; f < totalFrames; f++) {
+    if (signal?.aborted) {
+      throw new DOMException('Export cancelled', 'AbortError');
+    }
     const src = await renderFrame(f);
+    if (signal?.aborted) {
+      throw new DOMException('Export cancelled', 'AbortError');
+    }
     // clearRect prevents transparent pixels from retaining the previous frame.
     stagingCtx.clearRect(0, 0, width, height);
     stagingCtx.drawImage(src, 0, 0, width, height);

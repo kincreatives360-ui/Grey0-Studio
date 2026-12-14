@@ -5,34 +5,27 @@
    fully square corners. Dark theme kept under [data-theme="dark"].
    ============================================================ */
 :root {
-  /* ---- Surfaces ---- */
-  --stage:      #e5e7eb;   /* canvas area behind the preview */
-  /* Grid on the stage backdrop. Without it the canvas edge vanishes
-     whenever the scene background matches --stage — which the defaults do
-     exactly, in dark mode (#0d0d0d on #0d0d0d). */
-  --stage-dot:  rgba(0,0,0,0.085);
-  /* 1px ring around the canvas, so the frame edge is stated outright rather
-     than inferred from where the dot grid stops. */
-  --stage-edge: rgba(0,0,0,0.16);
-  /* Soft lift under the canvas, so it reads as sitting above the dotted
-     backdrop rather than being cut into it. */
-  --stage-shadow: rgba(0,0,0,0.12);
-  --card:       #ffffff;   /* panels */
-  --card-inset: #f3f4f6;   /* input tracks / wells / segmented bg */
-  --card-thumb: #e5e7eb;   /* hover chips, kbd chip */
-  --card-soft:  #f9fafb;   /* template cards, easing editor bg */
-  --frame:      #e5e7eb;   /* canvas frame / thumb backdrop */
-  --line:       #e5e7eb;   /* hairline dividers, panel borders */
-  --line-soft:  rgba(0,0,0,0.12); /* vertical separators (timeline) */
+  /* ---- Surfaces (AlignCanvas + Movo hybrid, Light) ---- */
+  --stage:      #eeeef0;   /* canvas area behind the preview */
+  --stage-dot:  rgba(0,0,0,0.075);
+  --stage-edge: rgba(0,0,0,0.14);
+  --stage-shadow: rgba(20,20,30,0.12);
+  --card:       #fafafb;   /* panels */
+  --card-inset: #f0f0f2;   /* input tracks / wells / segmented bg */
+  --card-thumb: #e4e4e8;   /* hover chips, kbd chip */
+  --card-soft:  #f5f5f7;   /* template cards, easing editor bg */
+  --frame:      #e8e8ec;   /* canvas frame / thumb backdrop */
+  --line:       #e2e2e7;   /* hairline dividers, panel borders */
+  --line-soft:  rgba(0,0,0,0.10); /* vertical separators (timeline) */
   --handle:     #b9bfcb;   /* slider handle bar + fill border */
 
   /* ---- Text ---- */
-  --fg:        #111827;    /* active / selected */
-  --fg-body:   #111827;    /* primary readouts (time current, slider value) */
-  --fg-label:  #374151;    /* control labels (13px) */
-  --fg-value:  #111827;    /* slider values (12px) */
-  --fg-muted:  #6b7280;    /* eyebrows, secondary text */
-  --fg-faint:  #9ca3af;    /* inactive segments, placeholders, ruler */
+  --fg:        #121214;    /* active / selected */
+  --fg-body:   #18181b;    /* primary readouts (time current, slider value) */
+  --fg-label:  #374151;    /* control labels */
+  --fg-value:  #121214;    /* slider values */
+  --fg-muted:  #6e6e77;    /* eyebrows, secondary text */
+  --fg-faint:  #9c9ca6;    /* inactive segments, placeholders, ruler */
 
   /* ---- Segmented / pills active thumb ---- */
   --seg-active-bg: #111827;
@@ -64,13 +57,16 @@
   --gz-neg-fill:  rgba(16, 19, 26, 0.55);  /* hollow balls, readable on any wall */
   --gz-label:     #0f1319;                 /* letters on the filled balls */
 
-  /* ---- Radii — concentric (outer panel >= inner control) ---- */
-  --r-panel: 10px;    /* main workspace panels */
-  --r-card:  8px;     /* outer panel frames & cards */
-  --r-ctrl:  6px;     /* inputs, controls, buttons, fields, searchbox */
-  --r-seg:   6px;     /* tabs, segmented items, pills, badges, tags */
-  --r-chip:  6px;     /* chips, labels, indicators */
-  --r-nav:   6px;     /* rail items */
+  /* ---- Concentric Radii (Movo + AlignCanvas) ---- */
+  --r-panel: 14px;    /* main workspace panels & floating bars */
+  --r-card:  12px;    /* outer panel frames & inspector cards */
+  --r-ctrl:  10px;    /* inputs, controls, buttons, fields, searchbox */
+  --r-seg:   8px;     /* tabs, segmented items, pills, swatches */
+  --r-chip:  6px;     /* chips, labels, badges, toggles */
+  --r-nav:   8px;     /* rail items */
+
+  /* ---- Typography ---- */
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* ---- Type scale (Inter — readable hierarchy) ---- */
   --fs-label: 12px;   /* control labels, lh 17px */
@@ -104,42 +100,52 @@
   --t-smooth: 220ms;
   --t-panel: 360ms;
   --ease-slick: cubic-bezier(0.22, 1, 0.36, 1);
-  --accent: #8b7cff;
-  --accent-soft: rgba(139, 124, 255, 0.16);
-  --accent-glow: rgba(139, 124, 255, 0.32);
+  /* ---- Unified Accent & Primary Buttons (#0055ff across Light & Dark) ---- */
+  --accent: #0055ff;
+  --accent-hover: #0046d6;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(0, 85, 255, 0.14);
+  --accent-glow: rgba(0, 85, 255, 0.30);
+  --btn-primary-bg: var(--accent);
+  --btn-primary-fg: var(--accent-fg);
 }
 
 :root[data-theme="dark"] {
-  --stage:      #0d0d0d;
-  --stage-dot:  rgba(255,255,255,0.085);
-  --stage-edge: rgba(255,255,255,0.18);
-  /* Heavier than light mode: a black shadow on a near-black stage (#0d0d0d)
-     has very little room to darken before it stops reading at all. */
-  --stage-shadow: rgba(0,0,0,0.55);
-  --card:       #171717;
-  --card-inset: #232323;
-  --card-thumb: #2d2d2d;
-  --card-soft:  #1f1f1f;
-  --frame:      #0d0d0d;
-  --line:       #303030;
-  --line-soft:  rgba(255,255,255,0.14);
-  --handle:     #595959;
-  --fg:        #ffffff;
-  --fg-body:   #e8e8e8;
-  --fg-label:  #cccccc;
-  --fg-value:  #aaaaaa;
-  --fg-muted:  #a3a3a3;
-  --fg-faint:  #858585;
-  --seg-active-bg: #2d2d2d;
-  --seg-active-fg: #ffffff;
-  --inverse-bg: #ffffff;
+  --stage:      #09090a;
+  --stage-dot:  rgba(255,255,255,0.07);
+  --stage-edge: rgba(255,255,255,0.16);
+  --stage-shadow: rgba(0,0,0,0.48);
+  --card:       #151518;
+  --card-inset: #1e1e23;
+  --card-thumb: #28282f;
+  --card-soft:  #1a1a1f;
+  --frame:      #0d0d0f;
+  --line:       #26262c;
+  --line-soft:  rgba(255,255,255,0.12);
+  --handle:     #595964;
+  --fg:        #f4f5f6;
+  --fg-body:   #ececef;
+  --fg-label:  #c4c4cc;
+  --fg-value:  #d4d4dc;
+  --fg-muted:  #93969c;
+  --fg-faint:  #5c5c64;
+  --seg-active-bg: #292b2f;
+  --seg-active-fg: #f4f5f6;
+  --inverse-bg: #f2f2f4;
   --inverse-fg: #111111;
-  --chip-bg:    #cccccc;
-  --chip-fg:    #171717;
+  --chip-bg:    #c4c4cc;
+  --chip-fg:    #151518;
   --beta-bg:    #ffffff;
   --beta-fg:    #111111;
-  --tl-bar-idle:    #2d2d2d;
-  --tl-bar-idle-fg: #cccccc;
-  --tl-bar-on:      #ffffff;
-  --tl-bar-on-fg:   #111111;
+  --tl-bar-idle:    #26262c;
+  --tl-bar-idle-fg: #c4c4cc;
+  --tl-bar-on:      var(--accent);
+  --tl-bar-on-fg:   #ffffff;
+  --accent: #0055ff;
+  --accent-hover: #246bff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(0, 85, 255, 0.16);
+  --accent-glow: rgba(0, 85, 255, 0.34);
+  --btn-primary-bg: var(--accent);
+  --btn-primary-fg: var(--accent-fg);
 }

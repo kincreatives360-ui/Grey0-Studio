@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { useUIStore, type TimeFormat, type TimelineDensity } from '@/store/useUIStore';
 import TrackLane from './TrackLane';
-import AudioWaveform from './AudioWaveform';
+import { CompactTimeline } from './timeline/CompactTimeline';
 import { ExportIcon, PauseIcon, PlayIcon } from './EditorIcons';
 import { selectTracksLosingWebglFidelity } from './PreviewStage';
 import {
@@ -362,140 +362,39 @@ export default function Timeline({
      ------------------------------------------------------------- */
   if (isCompact) {
     return (
-      <div className="compact-timeline-container" ref={shellRef}>
-        {/* Floating Toast Notification */}
-        {keyframeNotification && (
-          <div className="tl-toast-notification">
-            <div className="tl-toast-dot" />
-            <span>{keyframeNotification}</span>
-          </div>
-        )}
-
-        {/* Top bar with Toggle Pill and Quick Controls */}
-        <div className="compact-tl-pill-row">
-          <div className="compact-tl-pill-group">
-            {/* Jump to previous keyframe */}
-            <button
-              type="button"
-              className="compact-tl-mini-btn"
-              onClick={() => jumpToKeyframe('prev')}
-              title="Jump to previous keyframe (J)"
-            >
-              <ChevronLeft size={12} />
-            </button>
-
-            {/* Expand Pill Button */}
-            <button
-              type="button"
-              className="compact-tl-pill-btn"
-              onClick={() => setTimelineMode('fullwidth')}
-              title="Expand to Full Keyframes Timeline (Tab)"
-            >
-              <span>Keyframes</span>
-              {totalKeyframesCount > 0 && (
-                <span className="compact-tl-count-badge">◆ {totalKeyframesCount}</span>
-              )}
-              <ChevronUp size={12} />
-            </button>
-
-            {/* Jump to next keyframe */}
-            <button
-              type="button"
-              className="compact-tl-mini-btn"
-              onClick={() => jumpToKeyframe('next')}
-              title="Jump to next keyframe (K)"
-            >
-              <ChevronRight size={12} />
-            </button>
-          </div>
-        </div>
-
-        <div className="compact-tl-row">
-          {/* Jump to start / rewind */}
-          <button
-            type="button"
-            className="tl-rewind-btn"
-            onClick={handleRewind}
-            title="Jump to Start (Frame 0 / Home)"
-          >
-            <SkipBack size={13} />
-          </button>
-
-          {/* Play / Pause */}
-          <button
-            type="button"
-            className="play-btn compact-play-btn"
-            onClick={() => setPlaying(!playing)}
-            title={playing ? 'Pause (Space)' : 'Play (Space)'}
-          >
-            {playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-          </button>
-
-          {/* Clean Scrubber with Progress */}
-          <div className="scrubber compact-scrubber" ref={scrubberRef}>
-            <div className="tl-trackbar" />
-            <div className="tl-played-progress" style={{ width: `${progress}%` }} />
-            <AudioWaveform
-              audioUrl={audioUrl}
-              progress={progress}
-              duration={duration}
-              onBeatsDetected={setBeats}
-            />
-            {beats.length > 0 && (
-              <div className="tl-beats-overlay pointer-events-none">
-                {beats.map((b, i) => (
-                  <span
-                    key={i}
-                    className="tl-beat-tick"
-                    style={{ left: `${(b / duration) * 100}%` }}
-                    title={`Beat: ${b.toFixed(2)}s`}
-                  />
-                ))}
-              </div>
-            )}
-            <div className="playhead" style={{ left: `${progress}%` }}>
-              <span className="playhead-chip">{curTime.toFixed(1)}s</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={totalFrames - 1}
-              step={1}
-              value={frame}
-              onChange={(e) => {
-                setPlaying(false);
-                setFrame(Number(e.target.value));
-              }}
-            />
-          </div>
-
-          {/* Time & Duration readout */}
-          <span className="time-readout font-mono text-xs compact-time-readout">
-            <b>{curTime.toFixed(1)}s</b> / {duration.toFixed(1)}s
-            <span className="opacity-50 text-[10px] ml-1.5 font-sans">(F{frame})</span>
-          </span>
-
-          {extra}
-
-          {showExport && (
-            <button
-              type="button"
-              className="export-btn compact-export-btn"
-              onClick={() => setShowExportDialog(true)}
-              title="Export scene"
-            >
-              <ExportIcon size={13} />
-              <span className="hidden sm:inline ml-1 text-xs">Export</span>
-            </button>
-          )}
-
-          {showExport && showExportDialog && (
+      <CompactTimeline
+        shellRef={shellRef}
+        scrubberRef={scrubberRef}
+        keyframeNotification={keyframeNotification}
+        totalKeyframesCount={totalKeyframesCount}
+        playing={playing}
+        frame={frame}
+        totalFrames={totalFrames}
+        duration={duration}
+        curTime={curTime}
+        progress={progress}
+        audioUrl={audioUrl}
+        beats={beats}
+        showExport={showExport}
+        extra={extra}
+        onJumpKeyframe={jumpToKeyframe}
+        onExpand={() => setTimelineMode('fullwidth')}
+        onRewind={handleRewind}
+        onTogglePlay={() => setPlaying(!playing)}
+        onScrub={(nextFrame) => {
+          setPlaying(false);
+          setFrame(nextFrame);
+        }}
+        onBeatsDetected={setBeats}
+        onOpenExport={() => setShowExportDialog(true)}
+        exportModal={
+          showExport && showExportDialog ? (
             <Suspense fallback={null}>
               <ExportDialog onClose={() => setShowExportDialog(false)} />
             </Suspense>
-          )}
-        </div>
-      </div>
+          ) : null
+        }
+      />
     );
   }
 

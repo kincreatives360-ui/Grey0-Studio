@@ -17,10 +17,12 @@ export interface SaveStatus {
   pending: boolean;
   /** When the last write landed, or null if nothing has been written yet. */
   savedAt: number | null;
+  /** Last persistence error (e.g. localStorage quota exceeded), or null. */
+  error: string | null;
 }
 
 // One object identity per state, so useSyncExternalStore can compare snapshots.
-let status: SaveStatus = { pending: false, savedAt: null };
+let status: SaveStatus = { pending: false, savedAt: null, error: null };
 // A counter, not a boolean: the 2D and 3D autosaves each schedule their own
 // flush, and one finishing must not clear the other's pending state.
 let queued = 0;
@@ -28,7 +30,7 @@ let queued = 0;
 const subscribers = new Set<() => void>();
 
 function set(next: SaveStatus): void {
-  if (next.pending === status.pending && next.savedAt === status.savedAt) return;
+  if (next.pending === status.pending && next.savedAt === status.savedAt && next.error === status.error) return;
   status = next;
   for (const fn of subscribers) fn();
 }
@@ -51,7 +53,13 @@ export function markPending(): void {
 /** A write landed. */
 export function markSaved(at = Date.now()): void {
   queued = Math.max(0, queued - 1);
-  set({ pending: queued > 0, savedAt: at });
+  set({ pending: queued > 0, savedAt: at, error: null });
+}
+
+/** A write failed (e.g., localStorage quota exceeded). */
+export function markSaveError(message: string): void {
+  queued = Math.max(0, queued - 1);
+  set({ ...status, pending: queued > 0, error: message });
 }
 
 /** The scheduled write ran and found nothing to write (unchanged slice). */
@@ -67,5 +75,5 @@ export function markSettled(): void {
  */
 export function resetSaveStatus(savedAt: number | null = null): void {
   queued = 0;
-  set({ pending: false, savedAt });
+  set({ pending: false, savedAt, error: null });
 }

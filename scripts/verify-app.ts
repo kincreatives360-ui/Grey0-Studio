@@ -7,7 +7,12 @@
 import * as React from 'react';
 import { useSceneStore } from '../src/store/useSceneStore';
 import { useHistoryStore } from '../src/store/useHistoryStore';
-import { buildScenePartial, setAutosaveTarget, startSceneAutosave } from '../src/lib/scenePersist';
+import { buildScenePartial, CURRENT_SCENE_SCHEMA_VERSION, migrateScenePartial, setAutosaveTarget, startSceneAutosave } from '../src/lib/scenePersist';
+import { getSaveStatus, markSaveError, resetSaveStatus } from '../src/lib/saveStatus';
+import { sanitizeHtml } from '../src/lib/sanitizeHtml';
+import { layoutKineticUnits } from '../src/lib/textLayout';
+import { evaluateEasing } from '../src/lib/keyframeInterpolation';
+import { resolveReferencePresetLayout } from '../src/templates/referenceDurations';
 import { createProject, deleteProject, duplicateProject, isAssetReferencedInOtherProjects, readProjectScene } from '../src/lib/projects';
 import { compileSource, detectKind } from '../src/lib/webCompile';
 import { applySecondaryDynamics3D, morphPose2D, morphPose3D, resolveMorphWindow } from '../src/lib/morph';
@@ -176,6 +181,30 @@ async function run() {
     { index: 0, totalUnits: 4, easedP: 0.5, localTime: 0.25, tracking: 20, skew: 0.3, waveAmp: 10, waveSpeed: 2, loopMotion: true },
   );
   assert(modOut.x !== 10 && Math.abs(modOut.skewX - 0.15) < 1e-5, 'applyKineticModifiers applies tracking, skew, and wave');
+
+  // 7. HTML sanitization (XSS protection)
+  const cleanHtml = sanitizeHtml('<div onclick="alert(1)"><script>evil()</script><img src="x" onerror="steal()"><a href="javascript:alert(2)">hi</a></div>');
+  assert(!cleanHtml.includes('<script') && !cleanHtml.includes('onerror') && !cleanHtml.includes('onclick') && !cleanHtml.includes('javascript:'), 'sanitizeHtml strips script, event handlers, and javascript: URLs');
+
+  // 8. Scene schema versioning & migration + save error reporting
+  const legacyMigrated = migrateScenePartial({ fps: 30, duration: 8, tracks: [] });
+  assert(
+    legacyMigrated?.schemaVersion === CURRENT_SCENE_SCHEMA_VERSION &&
+    legacyMigrated.safeZoneMode === 'social' &&
+    legacyMigrated.studioLighting === 'softbox',
+    'migrateScenePartial upgrades v1 payloads to current schema with defaults',
+  );
+  resetSaveStatus();
+  markSaveError('Storage full');
+  assert(getSaveStatus().error === 'Storage full', 'saveStatus surfaces storage quota errors');
+  resetSaveStatus();
+
+  // 9. O(n) textLayout word indexing, deduplicated easing, and extracted referenceDurations
+  const laid = layoutKineticUnits('Hello world test', 'char', 'Inter', '700', 48, 56, 'center');
+  assert(laid.units.length === 14 && laid.units[0].wordIndex === 0 && laid.units[5].wordIndex === 1 && laid.units[10].wordIndex === 2, 'layoutKineticUnits assigns accurate linear word indices');
+  assert(Math.abs(evaluateEasing(0, 'spring')) < 1e-5 && Math.abs(evaluateEasing(1, 'spring') - 1) < 1e-5, 'evaluateEasing delegates spring/bounce/overshoot cleanly');
+  const refOrbit = resolveReferencePresetLayout('orbit-3d-04');
+  assert(refOrbit.duration === 20 && refOrbit.aspect === '1:1' && refOrbit.autoCardShape === true, 'resolveReferencePresetLayout returns co-located duration and aspect');
 
   console.log(`\nApp verification complete: ${passed}/${passed + failed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);

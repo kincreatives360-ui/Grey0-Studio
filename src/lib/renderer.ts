@@ -28,125 +28,22 @@ import { advancedRasterSize, gradientRasterMaxEdge, gradientSignature, normalize
 import type { CardSlotBounds } from '@/lib/rendererTypes';
 import { resolveCardOverrides } from '@/lib/cardOverrides';
 import { applySecondaryDynamics2D, morphPose2D, resolveMorphWindow } from '@/lib/morph';
-
-// Reference base long-edge (px) shared with templates (carousel BASE = 340),
-// so control values read directly in on-screen pixels.
-const SPRITE_BASE = 340;
-
-// Monochrome placeholder card colour (a touch above --card-inset for contrast
-// against the --frame backdrop) and its faint index label colour.
-const PLACEHOLDER_FILL = 0x242424;
-const PLACEHOLDER_LABEL = 0x6a6a6a;
-
-interface Slot {
-  sprite: PIXI.Sprite;
-  mask: PIXI.Graphics;
-  label: PIXI.Text;
-  captionText?: PIXI.Text;
-  texW: number;
-  texH: number;
-  maskKey: string; // last-applied corner radius + clip, so the mask redraws only on change
-  bindKey: string; // guards async image/video loads from overwriting a newer slot
-  // The slot's undimmed tint (white for a real image, grey for a placeholder).
-  // Kept because the per-frame loop multiplies it by the pose's `dim`, and
-  // would otherwise erase the placeholder's own tint.
-  baseTint: number;
-  // Projective path, for poses that carry `taper` (see LayerTransform.taper).
-  // Built lazily and per slot, so a catalogue where almost nothing tapers pays
-  // nothing: the mesh only exists once a template has actually asked for one.
-  mesh?: PIXI.PerspectiveMesh;
-  meshMask?: PIXI.Graphics;
-  tapered: boolean;   // which node is currently the visible one
-  taperKey: string;   // last-applied corner set, so the geometry rebuilds only on change
-  assetId?: string;
-  assetUrl?: string;
-}
-
-// The card's four corners in texture space with `edge` shortened to `ratio` of
-// the edge opposite it, clockwise from top-left — the order PerspectiveMesh
-// takes. The un-narrowed edge keeps its full length, so it stays exactly where
-// the affine pose put it and only the far edge moves.
-function taperCorners(w: number, h: number, taper: NonNullable<LayerTransform['taper']>) {
-  const r = Math.max(0.02, Math.min(1, taper.ratio));
-  const hw = w / 2, hh = h / 2;
-  const ix = hw * (1 - r), iy = hh * (1 - r);
-  switch (taper.edge) {
-    case 'top': return [-hw + ix, -hh, hw - ix, -hh, hw, hh, -hw, hh];
-    case 'bottom': return [-hw, -hh, hw, -hh, hw - ix, hh, -hw + ix, hh];
-    case 'left': return [-hw, -hh + iy, hw, -hh, hw, hh, -hw, hh - iy];
-    default: return [-hw, -hh, hw, -hh + iy, hw, hh - iy, -hw, hh]; // 'right'
-  }
-}
-
-interface KineticUnitRT {
-  text: string;
-  charIndex: number;
-  timingIndex: number;
-  node: PIXI.Text;
-  restX: number;
-  restY: number;
-  width: number;
-  height: number;
-  blurFilter?: PIXI.BlurFilter;
-}
-
-// The GPU-side realization of one motion track. Each track owns its own sprite
-// pool and its own container, so tracks composite over each other (container
-// order = stacking order) and can carry independent alpha / blend modes.
-interface TrackRT {
-  container: PIXI.Container;
-  slots: Slot[];
-  assetSig: string;
-  countSig: number;
-  textNode?: PIXI.Text;
-  // Kinetic text state
-  kineticSig?: string;
-  kineticContainer?: PIXI.Container;
-  kineticUnits?: KineticUnitRT[];
-  kineticMask?: PIXI.Graphics;
-  kineticTextBounds?: { width: number; height: number };
-  // Per-layer painted/drawn mask
-  maskSig?: string;
-  maskSprite?: PIXI.Sprite;
-  maskBlur?: PIXI.BlurFilter;
-  maskTex?: PIXI.Texture;
-}
-
-let offscreenMeasureCanvas: HTMLCanvasElement | null = null;
-let offscreenMeasureCtx: CanvasRenderingContext2D | null = null;
-
-function getMeasureCtx(): CanvasRenderingContext2D | null {
-  if (!offscreenMeasureCtx && typeof document !== 'undefined') {
-    offscreenMeasureCanvas = document.createElement('canvas');
-    offscreenMeasureCtx = offscreenMeasureCanvas.getContext('2d');
-  }
-  return offscreenMeasureCtx;
-}
-
 import { parseHexColor, type RawKineticUnit, layoutKineticUnits } from '@/lib/textLayout';
 import { applyKineticModifiers, sampleTextCharacter } from '@/lib/textCharacterAnimations';
+import {
+  SPRITE_BASE,
+  PLACEHOLDER_FILL,
+  PLACEHOLDER_LABEL,
+  type Slot,
+  taperCorners,
+  type KineticUnitRT,
+  type TrackRT,
+  getMeasureCtx,
+  scaleTint,
+  makePlaceholderTexture,
+} from '@/lib/renderer2d/helpers';
 
-// Multiply every channel of a packed 0xRRGGBB tint, for `dim`.
-function scaleTint(tint: number, k: number): number {
-  const r = Math.round(((tint >> 16) & 0xff) * k);
-  const g = Math.round(((tint >> 8) & 0xff) * k);
-  const b = Math.round((tint & 0xff) * k);
-  return (r << 16) | (g << 8) | b;
-}
 
-// A single white rounded texture, tinted per placeholder card.
-//
-// `app.renderer` can be null, and being explicit about it matters: a browser
-// hands out a finite number of GL contexts, and when they run out `app.init()`
-// resolves with no renderer at all. This then threw "Cannot read properties of
-// null (reading 'clear')" from inside generateTexture — a message that says
-// nothing about the real cause and took the whole editor down with it.
-function makePlaceholderTexture(app: PIXI.Application): PIXI.Texture | null {
-  if (!app.renderer) return null;
-  const g = new PIXI.Graphics();
-  g.roundRect(0, 0, 480, 600, 8).fill(0xffffff);
-  return app.renderer.generateTexture(g);
-}
 
 export class SceneRenderer {
   app: PIXI.Application;

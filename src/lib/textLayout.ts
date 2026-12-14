@@ -74,14 +74,20 @@ export function layoutKineticUnits(
 
     if (mode === 'char') {
       const words = [...line.matchAll(/\S+/g)];
+      let wordCursor = 0;
       for (let c = 0; c < line.length; c++) {
         const char = line[c];
         const tIndex = timingCounter++;
         const left = measure(line.slice(0, c));
         const right = measure(line.slice(0, c + 1));
         const charW = Math.max(1, right - left);
-        const wordIndex = words.findIndex((word) => c >= word.index! && c < word.index! + word[0].length);
-        const word = wordIndex >= 0 ? words[wordIndex] : undefined;
+        while (wordCursor < words.length && c >= words[wordCursor].index! + words[wordCursor][0].length) {
+          wordCursor++;
+        }
+        const curWord = words[wordCursor];
+        const inWord = curWord && c >= curWord.index! && c < curWord.index! + curWord[0].length;
+        const wordIndex = inWord ? wordCursor : -1;
+        const word = inWord ? curWord : undefined;
         if (/\s/.test(char)) {
           // whitespace occupies timing, but do not create a rendered unit
           continue;

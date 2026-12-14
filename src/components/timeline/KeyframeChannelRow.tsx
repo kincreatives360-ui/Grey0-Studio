@@ -1,0 +1,92 @@
+'use client';
+
+import type React from 'react';
+import { Plus, Diamond } from 'lucide-react';
+import type { Keyframe } from '@/lib/tracks';
+
+interface KeyframeChannelRowProps {
+  trackId: string;
+  prop: string;
+  label: string;
+  keyframes: Keyframe[];
+  currentValue: number;
+  frame: number;
+  totalFrames: number;
+  selectedKeyframe: { trackId: string; property: string; keyframeId: string } | null;
+  onAddKeyframe: (trackId: string, prop: string, frame: number, value: number) => void;
+  onTrackClick: (e: React.MouseEvent<HTMLDivElement>) => void;
+  onKfPointerDown: (prop: string, kf: Keyframe) => (e: React.PointerEvent) => void;
+  onKfPointerMove: (e: React.PointerEvent) => void;
+  onKfPointerUp: (prop: string, kf: Keyframe) => (e: React.PointerEvent) => void;
+}
+
+export function KeyframeChannelRow({
+  trackId,
+  prop,
+  label,
+  keyframes,
+  currentValue,
+  frame,
+  totalFrames,
+  selectedKeyframe,
+  onAddKeyframe,
+  onTrackClick,
+  onKfPointerDown,
+  onKfPointerMove,
+  onKfPointerUp,
+}: KeyframeChannelRowProps) {
+  const hasKfs = keyframes.length > 0;
+
+  return (
+    <div className="tl-sublane">
+      <div className="tl-sublane-gutter">
+        <span className="tl-sublane-label" title={prop}>
+          {label}
+        </span>
+        <button
+          type="button"
+          className={`tl-sublane-add-kf ${hasKfs ? 'is-keyed' : ''}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAddKeyframe(trackId, prop, frame, currentValue);
+          }}
+          title={`Add keyframe for ${prop} at frame ${frame}`}
+        >
+          <Plus size={10} />
+        </button>
+      </div>
+
+      <div
+        className="tl-sublane-track cursor-pointer"
+        onClick={onTrackClick}
+        title="Click to move playhead to this frame"
+      >
+        <div className="tl-sublane-line pointer-events-none" />
+
+        {keyframes.map((kf) => {
+          const pct = (kf.frame / Math.max(1, totalFrames - 1)) * 100;
+          const isCurrent = Math.abs(kf.frame - frame) < 0.5;
+          const isSelected =
+            selectedKeyframe?.trackId === trackId &&
+            selectedKeyframe?.property === prop &&
+            selectedKeyframe?.keyframeId === kf.id;
+
+          return (
+            <div
+              key={kf.id}
+              className={`tl-kf-node ${isCurrent ? 'is-current' : ''} ${isSelected ? 'is-selected' : ''}`}
+              style={{ left: `${pct}%` }}
+              onPointerDown={onKfPointerDown(prop, kf)}
+              onPointerMove={onKfPointerMove}
+              onPointerUp={onKfPointerUp(prop, kf)}
+              onPointerCancel={onKfPointerUp(prop, kf)}
+              title={`Frame ${kf.frame} · Val: ${kf.value} · Ease: ${kf.easing || 'easeInOut'} · (Ctrl+C to copy, Ctrl+V to paste, Ctrl+D to duplicate, Del to delete)`}
+            >
+              <Diamond size={11} className="tl-kf-diamond" />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

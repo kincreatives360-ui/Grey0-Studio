@@ -134,7 +134,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     set(() => ({ projects: listProjects() }));
   },
 
-  remove: (id) => {
+  remove: async (id) => {
     const wasActive = id === get().activeId;
     if (wasActive) {
       setAutosaveTarget(null);       // don't let a pending tick resurrect it
@@ -147,7 +147,11 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (deletedScene?.assets) {
       for (const a of deletedScene.assets) {
         if (a.origin === 'upload' && !isAssetReferencedInOtherProjects(a.id, id)) {
-          idbDelete(a.id).catch(() => {});
+          try {
+            await idbDelete(a.id);
+          } catch (err) {
+            console.error(`Failed to delete asset ${a.id} from IndexedDB:`, err);
+          }
         }
       }
     }

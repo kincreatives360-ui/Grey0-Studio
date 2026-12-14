@@ -104,6 +104,7 @@ export interface WcExportOpts {
   renderFrame: (f: number) => Promise<HTMLCanvasElement>;
   onProgress?: (done: number) => void;
   audioUrl?: string | null;
+  signal?: AbortSignal;
 }
 
 // Encode the whole clip and return the finished MP4. Throws if WebCodecs or the
@@ -111,7 +112,7 @@ export interface WcExportOpts {
 export async function encodeMp4WebCodecs(opts: WcExportOpts): Promise<Blob> {
   const wc = getWC();
   if (!wc) throw new Error('WebCodecs unavailable');
-  const { width, height, fps, totalFrames, renderFrame, onProgress, audioUrl } = opts;
+  const { width, height, fps, totalFrames, renderFrame, onProgress, audioUrl, signal } = opts;
 
   const config = await pickConfig(wc.VideoEncoder, width, height, fps);
   if (!config) throw new Error('No supported video encoder config');
@@ -153,7 +154,7 @@ export async function encodeMp4WebCodecs(opts: WcExportOpts): Promise<Blob> {
   }
 
   await output.start();
-  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress }, stagingCtx, source);
+  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
   await output.finalize();
   const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
   if (!buffer) throw new Error('MP4 muxer produced no output');
@@ -170,7 +171,7 @@ export interface MovExportOpts extends WcExportOpts {
 export async function encodeMovWebCodecs(opts: MovExportOpts): Promise<Blob> {
   const wc = getWC();
   if (!wc) throw new Error('WebCodecs unavailable');
-  const { width, height, fps, totalFrames, renderFrame, onProgress, audioUrl, codec = 'avc', transparent = false } = opts;
+  const { width, height, fps, totalFrames, renderFrame, onProgress, audioUrl, codec = 'avc', transparent = false, signal } = opts;
 
   const { Output, MovOutputFormat, BufferTarget, CanvasSource, AudioBufferSource, canEncodeVideo } =
     await import('mediabunny');
@@ -222,7 +223,7 @@ export async function encodeMovWebCodecs(opts: MovExportOpts): Promise<Blob> {
   }
 
   await output.start();
-  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress }, stagingCtx, source);
+  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
   await output.finalize();
   const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
   if (!buffer) throw new Error('MOV muxer produced no output');

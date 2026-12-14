@@ -24,69 +24,14 @@ import { buildCrystalCenterpiece } from '@/lib/crystalGeometry';
 import { resolveCardOverrides } from '@/lib/cardOverrides';
 import { CLOTH_VERTEX_SHADER, CLOTH_FRAGMENT_SHADER, getClothPlaneGeometry } from '@/lib/clothShader';
 import { applySecondaryDynamics3D, morphPose3D, resolveMorphWindow } from '@/lib/morph';
-
-// Shared with the Pixi renderer so control values read identically in px.
-const SPRITE_BASE = 340;
-const PLACEHOLDER_FILL = '#242424';
-const PLACEHOLDER_LABEL = '#555555';
-
-export interface Slot3D {
-  // Legacy alias retained while old single-track fallback code remains
-  // unreachable below getFrameState's multicamera dispatch.
-  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  root: THREE.Group;
-  front: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  back: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  body: THREE.Mesh<RoundedBoxGeometry, THREE.MeshStandardMaterial>;
-  texW: number;
-  texH: number;
-  cornerR: number; // cached rounded-corner fraction (-1 = unset)
-  bindKey: string;
-  assetId?: string;
-  assetName?: string;
-  assetUrl?: string;
-  captionMesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  captionCanvas?: HTMLCanvasElement;
-  captionTex?: THREE.CanvasTexture;
-  captionSig?: string;
-  unwovenMesh?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  clothMesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-}
-
-interface TrackRT3D {
-  scene: THREE.Scene;
-  group: THREE.Group;
-  camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
-  target: THREE.WebGLRenderTarget;
-  slots: Slot3D[];
-  countSig: number;
-  assetSig: string;
-  active: boolean;
-  opacity: number;
-  blend: MotionTrack['blend'];
-  keyLight: THREE.DirectionalLight;
-  fillLight: THREE.DirectionalLight;
-  hemi: THREE.HemisphereLight;
-  currentLighting?: string;
-  r3fManaged: boolean;
-  r3fVersion: number;
-  textMesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  textCanvas?: HTMLCanvasElement;
-  textTexture?: THREE.CanvasTexture;
-  textSig?: string;
-  kineticUnits?: RawKineticUnit[];
-  kineticTextBounds?: { width: number; height: number };
-  textContentBounds?: { width: number; height: number };
-  centerpieceGroup?: THREE.Group;
-  centerpieceGlassMesh?: THREE.Mesh;
-  centerpieceInnerMesh?: THREE.Mesh;
-  centerpieceGlassMat?: THREE.MeshPhysicalMaterial;
-  centerpieceSig?: string;
-  centerpieceDisposer?: () => void;
-}
-
-// The card meshes and their deformations live in three3d/cardMesh, shared with
-// the catalogue thumbnail so both build the same geometry from the same code.
+import {
+  SPRITE_BASE,
+  PLACEHOLDER_FILL,
+  PLACEHOLDER_LABEL,
+  type Slot3D,
+  type TrackRT3D,
+  getLivePreviewScale,
+} from '@/lib/renderer3d/helpers';
 import {
   makeBentPlaneGeometry,
   makeCornerAlphaMap,
@@ -96,14 +41,9 @@ import {
   makeStickerRollGeometry,
 } from '@/three3d/cardMesh';
 
-function getLivePreviewScale(): number {
-  if (typeof window === 'undefined') return 1;
-  const isSafari =
-    typeof navigator !== 'undefined' &&
-    /apple/i.test(navigator.vendor || '') &&
-    !/CriOS|FxiOS|Chrome/i.test(navigator.userAgent || '');
-  return Math.min((window.devicePixelRatio || 1) * 1.5, isSafari ? 2 : 2.5);
-}
+export type { Slot3D };
+
+
 
 // Hybrid 2D/3D renderer. Every timeline track owns an isolated scene, camera,
 // depth buffer and RGBA render target; a full-screen compositor then applies
@@ -176,7 +116,8 @@ export class SceneRenderer3D implements IRenderer {
       this.ready = false;
     });
     canvas.addEventListener('webglcontextrestored', () => {
-      if (!this.destroyed) this.ready = true;
+      if (this.destroyed) return;
+      this.rebuildContextResources();
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
@@ -194,6 +135,66 @@ export class SceneRenderer3D implements IRenderer {
     this.createCompositor();
     this.ready = true;
     this.syncAssets();
+  }
+
+  /**
+   * Recreate GPU-bound resources after a browser WebGL context loss/restore
+   * (common on mobile Safari under memory pressure or tab backgrounding).
+   */
+  private rebuildContextResources() {
+    try {
+      this.pmrem?.dispose();
+      this.pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.pmrem.compileEquirectangularShader();
+
+      this.envMapCache.forEach((t) => t.dispose());
+      this.envMapCache.clear();
+
+      this.composeA?.dispose();
+      this.composeB?.dispose();
+      this.dofTarget?.dispose();
+      this.dofMaterial?.dispose();
+      this.dofMaterial = null;
+      this.composeQuad?.geometry.dispose();
+      this.composeQuad?.material.dispose();
+      this.fxQuad?.geometry.dispose();
+      this.fxQuad?.material.dispose();
+      this.outputQuad?.geometry.dispose();
+      this.outputQuad?.material.dispose();
+      this.composeScene.clear();
+      this.fxScene.clear();
+      this.outputScene.clear();
+      this.createCompositor();
+
+      const rw = Math.max(1, Math.round(this.width * this.resolution));
+      const rh = Math.max(1, Math.round(this.height * this.resolution));
+      this.trackRTs.forEach((rt) => {
+        rt.target.dispose();
+        rt.target = new THREE.WebGLRenderTarget(rw, rh, {
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          format: THREE.RGBAFormat,
+          type: THREE.UnsignedByteType,
+          depthBuffer: true,
+        });
+        rt.currentLighting = undefined;
+      });
+
+      this.textureCache.forEach((t) => { t.needsUpdate = true; });
+      this.croppedCache.forEach((t) => { t.needsUpdate = true; });
+      this.placeholders.forEach((t) => { t.needsUpdate = true; });
+      this.cornerMaps.forEach((t) => { t.needsUpdate = true; });
+      if (this.gradientTex) this.gradientTex.needsUpdate = true;
+      if (this.backgroundTex) this.backgroundTex.needsUpdate = true;
+
+      this.ready = true;
+      this.invalidateTracks();
+      this.syncAssets();
+      this.onDirty?.();
+    } catch (err) {
+      console.error('Failed to rebuild WebGL resources after context restore:', err);
+      this.ready = false;
+    }
   }
 
   resize(width: number, height: number, resolution?: number) {

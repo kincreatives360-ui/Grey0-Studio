@@ -15,7 +15,7 @@
 //  here) can't lose their work.
 // ============================================================
 
-import type { ScenePartial } from './scenePersist';
+import { migrateScenePartial, type ScenePartial } from './scenePersist';
 
 const INDEX_KEY = 'motion-projects-v1';
 export const LEGACY_SCENE_KEY = 'motion-scene-v1';
@@ -23,6 +23,8 @@ export const LEGACY_SCENE_KEY = 'motion-scene-v1';
 const sceneKeyFor = (id: string) => `motion-project-${id}`;
 
 export type ProjectMode = '2d';
+
+export const CURRENT_PROJECTS_INDEX_VERSION = 1;
 
 export interface ProjectMeta {
   id: string;
@@ -39,6 +41,7 @@ export interface ProjectMeta {
 }
 
 interface ProjectsIndex {
+  schemaVersion: number;
   activeId: string | null;
   projects: ProjectMeta[];
 }
@@ -47,7 +50,7 @@ interface ProjectsIndex {
 // (createProject pushes into `.projects`), so handing out one frozen-in-place
 // object would let an empty read accumulate state and resurrect phantom
 // projects after the index is cleared or corrupted.
-const emptyIndex = (): ProjectsIndex => ({ activeId: null, projects: [] });
+const emptyIndex = (): ProjectsIndex => ({ schemaVersion: CURRENT_PROJECTS_INDEX_VERSION, activeId: null, projects: [] });
 
 // Ids only need to be unique within one browser. A counter alongside the clock
 // keeps two projects created in the same millisecond apart.
@@ -60,6 +63,7 @@ function readIndex(): ProjectsIndex {
     const raw = localStorage.getItem(INDEX_KEY);
     if (!raw) return emptyIndex();
     const parsed = JSON.parse(raw) as ProjectsIndex;
+    const version = typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 1;
     if (!Array.isArray(parsed.projects)) return emptyIndex();
     // Drop malformed entries rather than letting them crash the panel later.
     const projects = parsed.projects
@@ -68,7 +72,7 @@ function readIndex(): ProjectsIndex {
         ...p,
         mode: '2d' as const,
       }));
-    return { activeId: typeof parsed.activeId === 'string' ? parsed.activeId : null, projects };
+    return { schemaVersion: CURRENT_PROJECTS_INDEX_VERSION, activeId: typeof parsed.activeId === 'string' ? parsed.activeId : null, projects };
   } catch {
     return emptyIndex();
   }
@@ -92,8 +96,9 @@ export function activeProjectId(): string | null {
 export function readProjectScene(id: string): ScenePartial | null {
   try {
     const raw = localStorage.getItem(sceneKeyFor(id));
-    return raw ? (JSON.parse(raw) as ScenePartial) : null;
-  } catch {
+    return raw ? migrateScenePartial(JSON.parse(raw)) : null;
+  } catch (err) {
+    console.warn(`Failed to parse saved scene for project ${id}:`, err);
     return null;
   }
 }
@@ -103,15 +108,23 @@ export function projectMode(id: string): ProjectMode | null {
 }
 
 // Persist a project's scene and stamp it as the most recently touched.
-export function writeProjectScene(id: string, partial: ScenePartial): void {
+// Returns true if the write succeeded, false on quota/storage failure.
+export function writeProjectScene(id: string, partial: ScenePartial): boolean {
   // Defence in depth: only a 2D project may own a scene key.
-  if (projectMode(id) !== '2d') return;
-  try { localStorage.setItem(sceneKeyFor(id), JSON.stringify(partial)); } catch { return; }
+  if (projectMode(id) !== '2d') return false;
+  try {
+    localStorage.setItem(sceneKeyFor(id), JSON.stringify(partial));
+  } catch (err) {
+    console.warn(`Failed to write project scene ${id} (storage quota?):`, err);
+    return false;
+  }
   const ix = readIndex();
   const i = ix.projects.findIndex((p) => p.id === id);
-  if (i < 0) return;
-  ix.projects[i] = { ...ix.projects[i], updatedAt: Date.now() };
-  writeIndex(ix);
+  if (i >= 0) {
+    ix.projects[i] = { ...ix.projects[i], updatedAt: Date.now() };
+    writeIndex(ix);
+  }
+  return true;
 }
 
 /**
@@ -190,7 +203,7 @@ export function deleteProject(id: string): void {
     const next = projects.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
     activeId = next ? next.id : null;
   }
-  writeIndex({ activeId, projects });
+  writeIndex({ ...ix, activeId, projects });
   try { localStorage.removeItem(sceneKeyFor(id)); } catch { /* noop */ }
 }
 

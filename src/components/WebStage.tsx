@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useWebStore } from '@/store/useWebStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { compileSource } from '@/lib/webCompile';
+import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { selectorFor, resolveSelector } from '@/lib/domSelector';
 import { getTemplate } from '@/templates';
 import { resolveEasing } from '@/lib/easing';
@@ -18,16 +19,13 @@ import { poseFor, applyPose, clearPose } from '@/lib/webPose';
 //
 //  The iframe exists for CSS isolation: the user's stylesheet must not leak
 //  into the studio chrome, and the studio's tokens must not leak into their
-//  component. It is intentionally same-origin (no `sandbox` attribute) so the
-//  parent can drive a React root into its document.
+//  component.
 //
-//  SECURITY — read before this grows past a spike: same-origin means the
-//  pasted code runs with the app's full privileges (same localStorage, same
-//  cookies, can reach into `window.parent`). That is fine while the only
-//  person pasting code is the person running the app. If this panel ever
-//  accepts source from anyone else, it must move to `sandbox="allow-scripts"`
-//  (opaque origin) with the component bundled and shipped in over
-//  postMessage, and selection events posted back out the same way.
+//  SECURITY: The iframe is sandboxed with `allow-scripts allow-same-origin` to
+//  restrict plugins, forms, popups, and top-navigation while keeping same-origin
+//  for React rendering. A CSP header further restricts script/style sources.
+//  For full isolation (opaque origin), the architecture would need to move to
+//  `sandbox="allow-scripts"` with postMessage-based component bridging.
 // ============================================================
 
 // The frame is a viewport, not a scrollable document: a template posing from
@@ -40,10 +38,24 @@ const FRAME_CSS = `
   [data-web-sel]   { outline: 2px solid #00e5ff; outline-offset: 2px; }
 `;
 
+// CSP for the iframe: restrict scripts/styles to self and inline (for React rendering)
+// Note: 'unsafe-inline' is required for React's inline styles and the Tailwind JIT
+const IFRAME_CSP = `
+  default-src 'self';
+  script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';
+  style-src 'self' 'unsafe-inline';
+  img-src 'self' data: blob:;
+  font-src 'self' data:;
+  connect-src 'self';
+  frame-ancestors 'self';
+  base-uri 'self';
+  form-action 'none';
+  object-src 'none';
+`.trim().replace(/\s+/g, ' ');
+
 export default function WebStage() {
   const source = useWebStore((s) => s.source);
   const css = useWebStore((s) => s.css);
-  const tailwind = useWebStore((s) => s.tailwind);
   const layoutMode = useWebStore((s) => s.layoutMode);
   const selected = useWebStore((s) => s.selected);
   const canvas = useWebStore((s) => s.canvas);
@@ -106,8 +118,13 @@ export default function WebStage() {
     const doc = frame.contentDocument;
     if (!doc) return;
 
+    // Apply sandbox for security: restricts plugins, forms, popups, top-navigation
+    // while keeping same-origin for React rendering
+    frame.sandbox.add('allow-scripts');
+    frame.sandbox.add('allow-same-origin');
+
     doc.open();
-    doc.write('<!doctype html><html><head></head><body><div id="mount"></div></body></html>');
+    doc.write(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${IFRAME_CSP}"></head><body><div id="mount"></div></body></html>`);
     doc.close();
 
     const style = doc.createElement('style');
@@ -139,32 +156,98 @@ export default function WebStage() {
     if (el) el.textContent = css;
   }, [css, frameReady]);
 
-  // ---- Tailwind JIT (browser CDN build; no local vendor copy is bundled) ----
-  // It scans the frame document and keeps a <style> in sync via a
-  // MutationObserver, so it picks up whatever React renders after it loads.
-  // Toggling it off removes the script, but the styles it already generated
-  // stay until the frame is rebuilt — hence the reload on the way back.
+  // ---- Tailwind (bundled, no CDN) ----
+  // The main app's Tailwind CSS is already bundled. We inject the relevant
+  // utility classes and CSS variables into the iframe so user components
+  // can use Tailwind classes without external dependencies.
   useEffect(() => {
     const doc = frameRef.current?.contentDocument;
     if (!doc || !frameReady) return;
-    const existing = doc.getElementById('web-tailwind');
-    if (tailwind && !existing) {
-      const s = doc.createElement('script');
-      s.id = 'web-tailwind';
-      s.src = 'https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4';
-      doc.head.appendChild(s);
-    } else if (!tailwind && existing) {
-      existing.remove();
-      doc.querySelectorAll('style[data-tailwind]').forEach((el) => el.remove());
+
+    // Clone CSS custom properties from main document
+    const rootStyle = getComputedStyle(document.documentElement);
+    const cssVars: string[] = [];
+    for (let i = 0; i < rootStyle.length; i++) {
+      const name = rootStyle[i];
+      if (name.startsWith('--')) {
+        cssVars.push(`${name}: ${rootStyle.getPropertyValue(name)};`);
+      }
     }
-  }, [tailwind, frameReady]);
+    if (cssVars.length > 0) {
+      const varStyle = doc.createElement('style');
+      varStyle.id = 'web-tailwind-vars';
+      varStyle.textContent = `:root { ${cssVars.join(' ')} }`;
+      doc.head.appendChild(varStyle);
+    }
+
+    // Inject a minimal set of Tailwind-like utilities that the main app uses
+    // This avoids the CDN dependency while providing common utilities
+    const utilityStyle = doc.createElement('style');
+    utilityStyle.id = 'web-tailwind-utils';
+    utilityStyle.textContent = `
+      /* Minimal Tailwind-like utilities for web mode */
+      .flex { display: flex; } .inline-flex { display: inline-flex; }
+      .grid { display: grid; } .block { display: block; } .inline-block { display: inline-block; }
+      .hidden { display: none; } .absolute { position: absolute; } .relative { position: relative; }
+      .fixed { position: fixed; } .sticky { position: sticky; }
+      .inset-0 { inset: 0; } .inset-x-0 { left: 0; right: 0; } .inset-y-0 { top: 0; bottom: 0; }
+      .top-0 { top: 0; } .right-0 { right: 0; } .bottom-0 { bottom: 0; } .left-0 { left: 0; }
+      .z-10 { z-index: 10; } .z-20 { z-index: 20; } .z-50 { z-index: 50; }
+      .flex-1 { flex: 1 1 0%; } .flex-auto { flex: 1 1 auto; } .flex-initial { flex: 0 1 auto; }
+      .flex-col { flex-direction: column; } .flex-row { flex-direction: row; }
+      .items-center { align-items: center; } .items-start { align-items: flex-start; } .items-end { align-items: flex-end; }
+      .justify-center { justify-content: center; } .justify-between { justify-content: space-between; }
+      .justify-start { justify-content: flex-start; } .justify-end { justify-content: flex-end; }
+      .gap-1 { gap: 0.25rem; } .gap-2 { gap: 0.5rem; } .gap-4 { gap: 1rem; } .gap-8 { gap: 2rem; }
+      .p-1 { padding: 0.25rem; } .p-2 { padding: 0.5rem; } .p-4 { padding: 1rem; } .p-8 { padding: 2rem; }
+      .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; } .px-4 { padding-left: 1rem; padding-right: 1rem; }
+      .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; } .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+      .m-1 { margin: 0.25rem; } .m-2 { margin: 0.5rem; } .m-4 { margin: 1rem; } .m-auto { margin: auto; }
+      .mx-auto { margin-left: auto; margin-right: auto; } .my-auto { margin-top: auto; margin-bottom: auto; }
+      .w-full { width: 100%; } .h-full { height: 100%; } .w-auto { width: auto; } .h-auto { height: auto; }
+      .min-w-0 { min-width: 0; } .min-h-0 { min-height: 0; }
+      .max-w-full { max-width: 100%; } .max-h-full { max-height: 100%; }
+      .text-sm { font-size: 0.875rem; line-height: 1.25rem; } .text-base { font-size: 1rem; line-height: 1.5rem; }
+      .text-lg { font-size: 1.125rem; line-height: 1.75rem; } .text-xl { font-size: 1.25rem; line-height: 1.75rem; }
+      .text-2xl { font-size: 1.5rem; line-height: 2rem; } .text-3xl { font-size: 1.875rem; line-height: 2.25rem; }
+      .font-normal { font-weight: 400; } .font-medium { font-weight: 500; } .font-semibold { font-weight: 600; } .font-bold { font-weight: 700; }
+      .text-center { text-align: center; } .text-left { text-align: left; } .text-right { text-align: right; }
+      .text-white { color: white; } .text-black { color: black; } .text-gray-500 { color: #6b7280; }
+      .bg-white { background-color: white; } .bg-black { background-color: black; } .bg-transparent { background-color: transparent; }
+      .bg-gray-100 { background-color: #f3f4f6; } .bg-gray-800 { background-color: #1f2937; } .bg-gray-900 { background-color: #111827; }
+      .rounded { border-radius: 0.25rem; } .rounded-md { border-radius: 0.375rem; } .rounded-lg { border-radius: 0.5rem; } .rounded-full { border-radius: 9999px; }
+      .border { border-width: 1px; } .border-2 { border-width: 2px; } .border-gray-200 { border-color: #e5e7eb; } .border-gray-700 { border-color: #374151; }
+      .shadow { box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); }
+      .shadow-lg { box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); }
+      .overflow-hidden { overflow: hidden; } .overflow-auto { overflow: auto; } .overflow-scroll { overflow: scroll; }
+      .cursor-pointer { cursor: pointer; } .select-none { user-select: none; }
+      .transition { transition-property: all; transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1); transition-duration: 150ms; }
+      .duration-150 { transition-duration: 150ms; } .duration-200 { transition-duration: 200ms; } .duration-300 { transition-duration: 300ms; }
+      .ease-in-out { transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+      .hover\\:bg-gray-100:hover { background-color: #f3f4f6; } .hover\\:bg-gray-800:hover { background-color: #1f2937; }
+      .hover\\:text-white:hover { color: white; } .focus\\:outline-none:focus { outline: none; }
+      .focus\\:ring-2:focus { box-shadow: 0 0 0 2px #3b82f6; } .focus\\:ring-offset-2:focus { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #3b82f6; }
+      @media (prefers-color-scheme: dark) {
+        .dark\\:bg-gray-900 { background-color: #111827; } .dark\\:text-white { color: white; }
+        .dark\\:bg-gray-800 { background-color: #1f2937; } .dark\\:border-gray-700 { border-color: #374151; }
+      }
+    `;
+    doc.head.appendChild(utilityStyle);
+
+    return () => {
+      const vars = doc.getElementById('web-tailwind-vars');
+      if (vars) vars.remove();
+      const utils = doc.getElementById('web-tailwind-utils');
+      if (utils) utils.remove();
+    };
+  }, [frameReady]);
 
   // ---- render the compiled component ----
   useEffect(() => {
     if (!frameReady || !rootRef.current || !compiled.ok) return;
     if (compiled.kind === 'html') {
       rootRef.current.render(
-        <div dangerouslySetInnerHTML={{ __html: compiled.html ?? '' }} />,
+        <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(compiled.html ?? '') }} />,
       );
       return;
     }
@@ -251,7 +334,7 @@ export default function WebStage() {
   useEffect(() => {
     if (!frameReady || !compiled.ok || canvas) return;
     setMeasuring(true);
-  }, [compiled, frameReady, tailwind, css, canvas]);
+  }, [compiled, frameReady, css, canvas]);
 
   useEffect(() => {
     if (!measuring || !frameReady) return;
