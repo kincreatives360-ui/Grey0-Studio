@@ -3,6 +3,7 @@
 import type { FillSpec } from '@/store/use3DStore';
 import { createGradientSpec, type GradientSpec } from '@/lib/gradient';
 import { ColorPickerTrigger } from './color-picker';
+import AppDropdown from './AppDropdown';
 
 // One colour/fill row — the single shared pattern for BOTH model parts and the
 // background. Type (Original / Solid / Linear / Radial) + start/centre colour +
@@ -34,13 +35,20 @@ export default function FillRow({ label, fill, allowNone, allowTransparent, onTy
       onMouseLeave={onLeave}
     >
       <span className="mc-color-name" title={label}>{label}</span>
-      <select className="mc-fill-type" value={type} onChange={(e) => onType(e.target.value as any)}>
-        {allowNone && <option value="none">Original</option>}
-        {allowTransparent && <option value="transparent">Transparent</option>}
-        <option value="solid">Solid</option>
-        <option value="linear">Linear</option>
-        <option value="radial">Radial</option>
-      </select>
+      <AppDropdown
+        compact
+        className="mc-fill-type"
+        ariaLabel={`${label} fill type`}
+        value={type}
+        options={[
+          ...(allowNone ? [{ value: 'none', label: 'Original' }] : []),
+          ...(allowTransparent ? [{ value: 'transparent', label: 'Transparent' }] : []),
+          { value: 'solid', label: 'Solid' },
+          { value: 'linear', label: 'Linear' },
+          { value: 'radial', label: 'Radial' },
+        ]}
+        onChange={(val) => onType(val as any)}
+      />
       {type !== 'none' && type !== 'transparent' && (
         <ColorPickerTrigger
           value={c1}

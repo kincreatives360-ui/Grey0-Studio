@@ -27,6 +27,7 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
   const tracks = useSceneStore((s) => s.tracks);
   const patchTrack = useSceneStore((s) => s.patchTrack);
   const renameTrack = useSceneStore((s) => s.renameTrack);
+  const removeTrack = useSceneStore((s) => s.removeTrack);
   const reorderTracks = useSceneStore((s) => s.reorderTracks);
   const duration = useSceneStore((s) => s.duration);
   const fps = useSceneStore((s) => s.fps);
@@ -271,6 +272,14 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
         <div className="ctl-hint">
           Window {(inFrame / fps).toFixed(1)}s → {(outFrame / fps).toFixed(1)}s ({length} frames)
         </div>
+        <button
+          type="button"
+          className="btn full"
+          style={{ color: '#ef4444', marginTop: 4 }}
+          onClick={() => removeTrack(track.id)}
+        >
+          Remove Heading Layer
+        </button>
       </CollapsibleSection>
     </>
   );

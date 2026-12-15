@@ -37,6 +37,7 @@ export interface ProjectState {
   projects: ProjectMeta[];
   activeId: string | null;
   booted: boolean;
+  lastError: string | null;
 
   // Mount-time: resolve/create the project to open and hydrate its scene.
   bootstrap: (mode?: ProjectMode) => void;
@@ -47,6 +48,7 @@ export interface ProjectState {
   duplicate: (id: string) => void;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
+  clearError: () => void;
 }
 
 const DEFAULT_NAME = 'Default project';
@@ -73,6 +75,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   projects: [],
   activeId: null,
   booted: false,
+  lastError: null,
 
   refresh: () => set(() => ({ projects: listProjects(), activeId: activeProjectId() })),
 
@@ -81,7 +84,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const { meta } = openInitialProject(DEFAULT_NAME, mode);
     loadProject(meta);
     resetSaveStatus(meta.updatedAt);
-    set(() => ({ projects: listProjects(), activeId: meta.id, booted: true }));
+    set(() => ({ projects: listProjects(), activeId: meta.id, booted: true, lastError: null }));
   },
 
   open: (id) => {
@@ -98,7 +101,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     resetHistory();
     const list = listProjects();
     resetSaveStatus(list.find((p) => p.id === id)?.updatedAt ?? Date.now());
-    set(() => ({ projects: list, activeId: id }));
+    set(() => ({ projects: list, activeId: id, lastError: null }));
   },
 
   create: (name, mode = '2d') => {
@@ -114,7 +117,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     flushScene();
     resetHistory();
     resetSaveStatus(Date.now());
-    set(() => ({ projects: listProjects(), activeId: meta.id }));
+    set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
   },
 
   duplicate: (id) => {
@@ -126,7 +129,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     setAutosaveTarget(meta.id, readProjectScene(meta.id));
     resetHistory();
     resetSaveStatus(Date.now());
-    set(() => ({ projects: listProjects(), activeId: meta.id }));
+    set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
   },
 
   rename: (id, name) => {
@@ -134,16 +137,18 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     set(() => ({ projects: listProjects() }));
   },
 
+  clearError: () => set({ lastError: null }),
+
   remove: (id) => {
     const wasActive = id === get().activeId;
     if (wasActive) {
-      setAutosaveTarget(null);       // don't let a pending tick resurrect it
+      setAutosaveTarget(null);
       setThreeDSaveTarget(null);
     }
     const deletedScene = readProjectScene(id);
     deleteProject(id);
     deleteProjectThreeD(id);
-    deletePoster(id);            // nothing else would ever collect it
+    deletePoster(id);
 
     const nextActive = activeProjectId();
     if (wasActive) {
@@ -151,14 +156,22 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         const next = listProjects().find((p) => p.id === nextActive);
         if (next) loadProject(next);
       } else {
-        // Deleted the last project — start a fresh one rather than leaving the
-        // app with nowhere to save. Blank, like any created project.
         useSceneStore.getState().blankScene();
         reset3DMemory();
-        const meta = createProject(DEFAULT_NAME, '2d');
-        setAutosaveTarget(meta.id, null);
-        setThreeDSaveTarget(null);
-        flushScene();
+        try {
+          const meta = createProject(DEFAULT_NAME, '2d');
+          setAutosaveTarget(meta.id, null);
+          setThreeDSaveTarget(null);
+          flushScene();
+          set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
+        } catch (err) {
+          console.error('Failed to create fallback project:', err);
+          set(() => ({ 
+            projects: [], 
+            activeId: null, 
+            lastError: 'Storage full — could not create project. Free up space and retry.' 
+          }));
+        }
       }
     }
     resetHistory();
@@ -168,11 +181,15 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (deletedScene?.assets?.length) {
       void (async () => {
         for (const a of deletedScene.assets!) {
-          if (a.origin === 'upload' && !isAssetReferencedInOtherProjects(a.id, id)) {
-            try {
-              await idbDelete(a.id);
-            } catch (err) {
-              console.error(`Failed to delete asset ${a.id} from IndexedDB:`, err);
+          if (a.origin === 'upload') {
+            const referencedElsewhere = isAssetReferencedInOtherProjects(a.id, id);
+            if (!referencedElsewhere) {
+              // NOTE: We intentionally do NOT auto-delete the asset from IndexedDB here.
+              // There is a race condition: another tab/window could create a new project
+              // referencing this asset between the check and the delete. Instead, we leave
+              // orphaned blobs (they're small) and rely on a manual "Clean up unused uploads"
+              // action or a future reference-counting system.
+              console.debug(`Asset ${a.id} orphaned after project delete; not auto-deleted to avoid race.`);
             }
           }
         }

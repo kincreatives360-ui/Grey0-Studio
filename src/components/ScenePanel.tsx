@@ -12,6 +12,7 @@ import TransitionsInspector from './TransitionsInspector';
 import CollapsibleSection from './CollapsibleSection';
 import RotationBall from './RotationBall';
 import SurfaceMaterialSection from './SurfaceMaterialSection';
+import AppDropdown from './AppDropdown';
 
 function resolveSection(def: ControlDef): 'Layout' | 'Motion' | 'Depth' | 'Finish' {
   if (def.section) return def.section;
@@ -152,17 +153,19 @@ export default function ScenePanel() {
       <CollapsibleSection
         title="Scene"
         headerAction={
-          <select
-            className="badge"
+          <AppDropdown
+            compact
+            align="right"
+            ariaLabel="Template"
             value={activeTemplateId}
-            onChange={(e) => setActiveTemplate(e.target.value)}
-            style={{ paddingRight: 22 }}
-          >
-            {template.meta.catalogHidden && (
-              <option value={template.meta.id}>{template.meta.name} (hidden)</option>
-            )}
-            {catalogTemplateList.map((t) => <option key={t.meta.id} value={t.meta.id}>{t.meta.name}</option>)}
-          </select>
+            options={[
+              ...(template.meta.catalogHidden
+                ? [{ value: template.meta.id, label: `${template.meta.name} (hidden)` }]
+                : []),
+              ...catalogTemplateList.map((t) => ({ value: t.meta.id, label: t.meta.name })),
+            ]}
+            onChange={setActiveTemplate}
+          />
         }
       >
         {/* With more than one layer, make it explicit that these controls edit

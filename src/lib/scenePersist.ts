@@ -91,12 +91,20 @@ export function loadScene(): ScenePartial | null {
 // stamping a scene onto the wrong project.
 let autosaveTarget: string | null = null;
 let lastSig = '';
+let cancelPendingAutosave: (() => void) | null = null;
 
 export function setAutosaveTarget(projectId: string | null, seedSig?: ScenePartial | null): void {
+  // If the target is changing, cancel any pending throttled write from the
+  // previous project and reset the signature so the first write after a switch
+  // never races with the old target or skips due to a stale signature.
+  if (autosaveTarget !== projectId) {
+    cancelPendingAutosave?.();
+    lastSig = '';
+  }
   autosaveTarget = projectId;
   // Seed the change signature with what was just loaded, so merely opening a
   // project doesn't immediately rewrite it (and bump its updatedAt).
-  lastSig = seedSig ? JSON.stringify(seedSig) : '';
+  if (seedSig) lastSig = JSON.stringify(seedSig);
 }
 
 /**
@@ -131,30 +139,50 @@ export function flushScene(): boolean {
 export function startSceneAutosave(): () => void {
   let scheduled = false;
   let announced = false;
+  let scheduledTarget: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const flush = () => {
+  const cancelPending = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
     scheduled = false;
+    scheduledTarget = null;
+    if (announced) {
+      announced = false;
+      markSettled();
+    }
+  };
+  cancelPendingAutosave = cancelPending;
+  const flush = () => {
+    const expectedTarget = scheduledTarget;
+    scheduled = false;
+    scheduledTarget = null;
     timer = null;
+    if (!expectedTarget || expectedTarget !== autosaveTarget) {
+      if (announced) markSettled();
+      announced = false;
+      return;
+    }
     const wrote = flushScene();          // reports markSaved itself
     if (announced && !wrote) markSettled();
     announced = false;
   };
   const unsub = useSceneStore.subscribe((state, prev) => {
-    if (!documentTouched(state, prev)) return;
+    if (!autosaveTarget || !documentTouched(state, prev)) return;
     if (!announced) {
       announced = true;
       markPending();
     }
     if (scheduled) return;
     scheduled = true;
+    scheduledTarget = autosaveTarget;
     timer = setTimeout(flush, 500);
   });
   return () => {
     unsub();
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    cancelPending();
+    if (cancelPendingAutosave === cancelPending) cancelPendingAutosave = null;
   };
 }
 

@@ -75,6 +75,8 @@ export class SceneRenderer3D implements IRenderer {
   private texturePromises = new Map<string, Promise<THREE.Texture | null>>();
   private croppedCache = new Map<string, THREE.Texture>(); // cover-crop clones (repeat/offset) of cached bases
   private videoEls = new Map<string, HTMLVideoElement>();   // live <video> per url, for playback + cleanup
+  private videoAccessOrder: string[] = []; // LRU tracking for video elements
+  private readonly MAX_VIDEO_ELEMENTS = 12; // cap to avoid GPU memory pressure
   private exportVideoFrames = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture }>();
   private placeholders = new Map<number, THREE.CanvasTexture>();
   private cornerMaps = new Map<string, THREE.CanvasTexture>();
@@ -758,6 +760,30 @@ export class SceneRenderer3D implements IRenderer {
     return { tex, fw: fw || iw, fh: fh || ih };
   }
 
+  private markVideoAccessed(url: string): void {
+    // Move to end (most recently used)
+    const idx = this.videoAccessOrder.indexOf(url);
+    if (idx >= 0) this.videoAccessOrder.splice(idx, 1);
+    this.videoAccessOrder.push(url);
+    
+    // Evict LRU if over capacity
+    while (this.videoAccessOrder.length > this.MAX_VIDEO_ELEMENTS) {
+      const lruUrl = this.videoAccessOrder.shift()!;
+      const video = this.videoEls.get(lruUrl);
+      if (video) {
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch { /* noop */ }
+        this.videoEls.delete(lruUrl);
+      }
+      // Also clean up any cropped cache entries for this URL
+      for (const [key, tex] of this.croppedCache.entries()) {
+        if (key.startsWith(lruUrl + '|')) {
+          tex.dispose();
+          this.croppedCache.delete(key);
+        }
+      }
+    }
+  }
+
   private loadTexture(url: string): Promise<THREE.Texture | null> {
     const cached = this.textureCache.get(url);
     if (cached) return Promise.resolve(cached);
@@ -787,6 +813,17 @@ export class SceneRenderer3D implements IRenderer {
       .finally(() => { this.texturePromises.delete(url); });
     this.texturePromises.set(url, promise);
     return promise;
+  }
+
+  private getOrCreateVideo(url: string): HTMLVideoElement {
+    let video = this.videoEls.get(url);
+    if (!video) {
+      video = createCardVideo(url);
+      this.videoEls.set(url, video);
+      video.play().catch(() => { /* autoplay blocked — first frame only */ });
+    }
+    this.markVideoAccessed(url);
+    return video;
   }
 
   syncAssets() {
@@ -1040,12 +1077,7 @@ export class SceneRenderer3D implements IRenderer {
         // Live video card: cover-crop via a per-(url,crop) VideoTexture that
         // wraps a shared <video>. A dedicated VideoTexture (not a clone) keeps
         // three's auto-update (requestVideoFrameCallback) working per slot.
-        let video = this.videoEls.get(url);
-        if (!video) {
-          video = createCardVideo(url);
-          this.videoEls.set(url, video);
-          video.play().catch(() => { /* autoplay blocked — first frame only */ });
-        }
+        const video = this.getOrCreateVideo(url);
         const applyVid = (v: HTMLVideoElement) => {
           if (slot.bindKey !== binding) return;
           const vw = v.videoWidth, vh = v.videoHeight;
@@ -3306,6 +3338,7 @@ export class SceneRenderer3D implements IRenderer {
   }
 
   destroy() {
+    if (!this.ready && !this.renderer) return; // already destroyed
     this.ready = false;
     this.destroyed = true;
     this.texturePromises.clear();
@@ -3333,21 +3366,31 @@ export class SceneRenderer3D implements IRenderer {
     this.cornerMaps.forEach((t) => t.dispose());
     this.cornerMaps.clear();
     this.gradientTex?.dispose();
+    this.gradientTex = null;
     this.backgroundTex?.dispose();
+    this.backgroundTex = null;
     this.backgroundGeneration++;
     this.composeA?.dispose();
+    this.composeA = null;
     this.composeB?.dispose();
+    this.composeB = null;
     this.dofTarget?.dispose();
+    this.dofTarget = null;
     this.paperShadowPass?.dispose();
+    this.paperShadowPass = undefined;
     this.paperSamplers.clear();
     unsubscribePaperBake(this.onPaperBakeReady);
     this.dofMaterial?.dispose();
+    this.dofMaterial = null;
     this.composeQuad?.geometry.dispose();
     this.composeQuad?.material.dispose();
+    this.composeQuad = null as any;
     this.fxQuad?.geometry.dispose();
     this.fxQuad?.material.dispose();
+    this.fxQuad = null as any;
     this.outputQuad?.geometry.dispose();
     this.outputQuad?.material.dispose();
+    this.outputQuad = null as any;
     disposeThreeMaterials();
     this.cardPlaneGeometry.dispose();
     this.cardBodyGeometry.dispose();
@@ -3357,12 +3400,13 @@ export class SceneRenderer3D implements IRenderer {
     this.envMapCache.clear();
     this.pmrem?.dispose();
     this.pmrem = null;
-    if (this.logoMesh) { this.logoMesh.geometry.dispose(); this.logoMesh.material.map?.dispose(); this.logoMesh.material.dispose(); }
-    if (this.safeLine) { this.safeLine.geometry.dispose(); (this.safeLine.material as THREE.Material).dispose(); }
-    if (this.selectionLine) { this.selectionLine.geometry.dispose(); (this.selectionLine.material as THREE.Material).dispose(); }
-    if (this.selectionHandles) { this.selectionHandles.geometry.dispose(); (this.selectionHandles.material as THREE.Material).dispose(); }
-    try {
-      this.renderer.dispose();
-    } catch { /* already lost */ }
+    if (this.logoMesh) { this.logoMesh.geometry.dispose(); this.logoMesh.material.map?.dispose(); this.logoMesh.material.dispose(); this.logoMesh = null; }
+    if (this.safeLine) { this.safeLine.geometry.dispose(); (this.safeLine.material as THREE.Material).dispose(); this.safeLine = null; }
+    if (this.selectionLine) { this.selectionLine.geometry.dispose(); (this.selectionLine.material as THREE.Material).dispose(); this.selectionLine = null; }
+    if (this.selectionHandles) { this.selectionHandles.geometry.dispose(); (this.selectionHandles.material as THREE.Material).dispose(); this.selectionHandles = null; }
+    if (this.renderer) {
+      try { this.renderer.dispose(); } catch { /* already lost */ }
+      this.renderer = null as any;
+    }
   }
 }

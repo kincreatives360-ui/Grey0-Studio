@@ -63,6 +63,8 @@ export class SceneRenderer {
   private texturePromises = new Map<string, Promise<PIXI.Texture | null>>();
   private croppedCache = new Map<string, PIXI.Texture>(); // cover-crop views over cached base textures
   private videoEls = new Map<string, HTMLVideoElement>();  // live <video> per url, for playback + cleanup
+  private videoAccessOrder: string[] = []; // LRU tracking for video elements
+  private readonly MAX_VIDEO_ELEMENTS = 12; // cap to avoid GPU memory pressure
   private exportVideoFrames = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: PIXI.Texture }>();
   private liveVideoTextures = new Map<string, PIXI.Texture>();
   // One runtime per motion track, keyed by track id. `motion` holds their
@@ -78,9 +80,24 @@ export class SceneRenderer {
   private gradientCanvas: HTMLCanvasElement | null = null;
   private gradientTexture: PIXI.Texture | null = null;
   private gradientKey = '';
+  private syncAssetsTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.app = new PIXI.Application();
+  }
+
+  // Debounced syncAssets to batch rapid asset changes (e.g., drag-drop multiple files)
+  private scheduleSyncAssets(): void {
+    if (this.syncAssetsTimer) return;
+    this.syncAssetsTimer = setTimeout(() => {
+      this.syncAssetsTimer = null;
+      if (this.ready && !this.destroyed) this.syncAssets();
+    }, 0);
+  }
+
+  // Public method to trigger debounced sync
+  requestSyncAssets(): void {
+    this.scheduleSyncAssets();
   }
 
   async init(canvas: HTMLCanvasElement) {
@@ -155,13 +172,36 @@ export class SceneRenderer {
     return promise;
   }
 
+  private markVideoAccessed(url: string): void {
+    // Move to end (most recently used)
+    const idx = this.videoAccessOrder.indexOf(url);
+    if (idx >= 0) this.videoAccessOrder.splice(idx, 1);
+    this.videoAccessOrder.push(url);
+    
+    // Evict LRU if over capacity
+    while (this.videoAccessOrder.length > this.MAX_VIDEO_ELEMENTS) {
+      const lruUrl = this.videoAccessOrder.shift()!;
+      const video = this.videoEls.get(lruUrl);
+      if (video) {
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch { /* noop */ }
+        this.videoEls.delete(lruUrl);
+      }
+      this.liveVideoTextures.get(lruUrl)?.destroy(true);
+      this.liveVideoTextures.delete(lruUrl);
+    }
+  }
+
   private async decodeTexture(url: string, kind?: string): Promise<PIXI.Texture | null> {
     const cached = this.textureCache.get(url);
-    if (cached) return cached;
+    if (cached) {
+      this.markVideoAccessed(url);
+      return cached;
+    }
     try {
       if (isVideoSource(url, kind)) {
         const video = this.videoEls.get(url) ?? createCardVideo(url);
         this.videoEls.set(url, video);
+        this.markVideoAccessed(url);
         await whenVideoReady(video); // videoWidth/height valid past here
         if (!this.ready) return null;
         // updateFPS:0 → re-upload the frame on every render (Ticker-driven).
@@ -1910,6 +1950,7 @@ export class SceneRenderer {
   }
 
   destroy() {
+    if (!this.ready && !this.app) return; // already destroyed
     this.ready = false;
     this.destroyed = true;
     this.texturePromises.clear();
@@ -1922,11 +1963,16 @@ export class SceneRenderer {
     this.gradientTexture?.destroy(true);
     this.gradientTexture = null;
     this.placeholder?.destroy(true);
+    this.placeholder = null as any;
     this.bgBlur?.destroy();
+    this.bgBlur = null as any;
     this.exportVideoFrames.forEach((t) => t.texture.destroy(true));
     this.exportVideoFrames.clear();
     this.liveVideoTextures.forEach((t) => t.destroy(true));
     this.liveVideoTextures.clear();
-    try { this.app.destroy(true, { children: true, texture: false }); } catch { /* noop */ }
+    if (this.app) {
+      try { this.app.destroy(true, { children: true, texture: false }); } catch { /* noop */ }
+      this.app = null as any;
+    }
   }
 }

@@ -5,6 +5,7 @@ import { X, ChevronLeft, ChevronRight, Trash2, ChevronDown, Upload, Image as Ima
 import { useSceneStore, type AssetItem } from '@/store/useSceneStore';
 import { BLEND_MODE_GROUPS, type BlendMode } from '@/lib/tracks';
 import { swapBlobUrl } from '@/lib/blobUrl';
+import AppDropdown from './AppDropdown';
 
 export default function AdjustMediaPanel({ presentation = 'overlay' }: { presentation?: 'overlay' | 'inline' }) {
   const selectedCardId = useSceneStore((s) => s.selectedCardId);
@@ -357,21 +358,16 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
                   {/* Blend Mode */}
                   <div className="adjust-field-row">
                     <span className="adjust-field-label">Blend Mode</span>
-                    <select
+                    <AppDropdown
+                      ariaLabel="Blend Mode"
                       className="adjust-select"
                       value={currentBlend}
-                      onChange={(e) => handleUpdate({ blendMode: e.target.value as BlendMode })}
-                    >
-                      {BLEND_MODE_GROUPS.map((g) => (
-                        <optgroup key={g.group} label={g.group}>
-                          {g.options.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
+                      groups={BLEND_MODE_GROUPS.map((g) => ({
+                        label: g.group,
+                        options: g.options.map((opt) => ({ value: opt.value, label: opt.label })),
+                      }))}
+                      onChange={(val) => handleUpdate({ blendMode: val as BlendMode })}
+                    />
                   </div>
 
                   {/* Opacity */}

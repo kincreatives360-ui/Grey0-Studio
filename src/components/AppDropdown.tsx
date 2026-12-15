@@ -1,0 +1,203 @@
+'use client';
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown } from 'lucide-react';
+
+export interface AppDropdownOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+export interface AppDropdownGroup {
+  label: string;
+  options: AppDropdownOption[];
+}
+
+export interface AppDropdownProps {
+  value: string;
+  onChange: (value: string) => void;
+  options?: AppDropdownOption[];
+  groups?: AppDropdownGroup[];
+  placeholder?: string;
+  ariaLabel?: string;
+  className?: string;
+  compact?: boolean;
+  disabled?: boolean;
+  align?: 'left' | 'right';
+}
+
+export default function AppDropdown({
+  value,
+  onChange,
+  options,
+  groups,
+  placeholder = 'Select…',
+  ariaLabel,
+  className = '',
+  compact = false,
+  disabled = false,
+  align = 'left',
+}: AppDropdownProps) {
+  const [open, setOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; flipUp: boolean } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const flatOptions = useMemo(() => {
+    const out: AppDropdownOption[] = [];
+    if (options) out.push(...options);
+    if (groups) {
+      for (const g of groups) out.push(...g.options);
+    }
+    return out;
+  }, [options, groups]);
+
+  const selectedOption = flatOptions.find((o) => o.value === value);
+  const displayLabel = selectedOption?.label ?? (value || placeholder);
+
+  const updatePosition = () => {
+    const el = triggerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const minW = Math.max(rect.width, compact ? 148 : 168);
+    const width = Math.min(minW, window.innerWidth - 24);
+    const estH = Math.min(300, Math.max(48, flatOptions.length * 36 + (groups?.length ?? 0) * 24 + 12));
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const flipUp = spaceBelow < estH && spaceAbove > spaceBelow;
+    const rawLeft = align === 'right' ? rect.right - width : rect.left;
+    const left = Math.max(12, Math.min(rawLeft, window.innerWidth - width - 12));
+    const top = flipUp ? Math.max(12, rect.top - 6) : Math.min(window.innerHeight - 48, rect.bottom + 6);
+    setMenuPos({ top, left, width, flipUp });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const onResize = () => updatePosition();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onResize, true);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onResize, true);
+    };
+  }, [open, flatOptions.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (triggerRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const enabled = flatOptions.filter((o) => !o.disabled);
+        if (enabled.length === 0) return;
+        const idx = enabled.findIndex((o) => o.value === value);
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        const next = enabled[(idx + delta + enabled.length) % enabled.length];
+        if (next) onChange(next.value);
+      } else if (e.key === 'Enter') {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, flatOptions, value, onChange]);
+
+  // Scroll the selected item into view when menu opens
+  useEffect(() => {
+    if (!open || !menuRef.current) return;
+    const activeEl = menuRef.current.querySelector<HTMLElement>('.app-dd-item.is-selected');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [open, menuPos]);
+
+  const handleSelect = (opt: AppDropdownOption) => {
+    if (opt.disabled) return;
+    onChange(opt.value);
+    setOpen(false);
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        className={`app-dd-trigger ${compact ? 'is-compact' : ''} ${open ? 'is-open' : ''} ${className}`.trim()}
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!disabled) setOpen((v) => !v);
+        }}
+      >
+        <span className="app-dd-label">{displayLabel}</span>
+        <ChevronDown size={compact ? 12 : 14} className="app-dd-chevron" aria-hidden="true" />
+      </button>
+
+      {open && menuPos && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={menuRef}
+          className={`app-dd-menu ${menuPos.flipUp ? 'is-flipped' : ''}`}
+          role="listbox"
+          aria-label={ariaLabel}
+          style={{
+            position: 'fixed',
+            top: menuPos.top,
+            left: menuPos.left,
+            width: menuPos.width,
+            transform: menuPos.flipUp ? 'translateY(-100%)' : undefined,
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {options && options.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              role="option"
+              aria-selected={opt.value === value}
+              disabled={opt.disabled}
+              className={`app-dd-item ${opt.value === value ? 'is-selected' : ''}`}
+              onClick={() => handleSelect(opt)}
+            >
+              {opt.label}
+            </button>
+          ))}
+          {groups && groups.map((group) => (
+            <div key={group.label} className="app-dd-group">
+              <div className="app-dd-group-label">{group.label}</div>
+              {group.options.map((opt) => (
+                <button
+                  key={`${group.label}:${opt.value}`}
+                  type="button"
+                  role="option"
+                  aria-selected={opt.value === value}
+                  disabled={opt.disabled}
+                  className={`app-dd-item ${opt.value === value ? 'is-selected' : ''}`}
+                  onClick={() => handleSelect(opt)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}

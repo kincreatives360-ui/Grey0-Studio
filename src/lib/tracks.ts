@@ -489,7 +489,9 @@ export function resolveTrackTime(track: MotionTrack, frame: number, totalFrames:
   if (frame < inFrame || frame >= outFrame) return INACTIVE;
 
   const rel = frame - inFrame;
-  const linearProgress = length > 0 ? clamp(rel / length, 0, 1) : 0;
+  // linearProgress reaches 1.0 on the last frame (rel === length - 1)
+  // so entrance/exit transitions that depend on progress === 1 complete correctly.
+  const linearProgress = length > 1 ? clamp(rel / (length - 1), 0, 1) : (length === 1 ? 1 : 0);
 
   // Slip the phase, then wrap into the window. The wrap is seam-free because
   // the template's own pose at local frame 0 equals its pose at `length`.

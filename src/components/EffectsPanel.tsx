@@ -9,6 +9,7 @@ import { effectList, getEffect, effectDefaults } from '@/effects';
 import { ControlRow, controlVisible } from './Controls';
 import { useMobileInteractions } from './MobileInteractions';
 import CollapsibleSection from './CollapsibleSection';
+import AppDropdown from './AppDropdown';
 import { ALIGN_LOOKS } from '@/lib/alignLooks';
 
 function MobileEffectCard({
@@ -100,9 +101,12 @@ export default function EffectsPanel() {
         })}
       </div>
       <div className="effect-add">
-        <select className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-          {effectList.map((e) => <option key={e.meta.id} value={e.meta.id}>{e.meta.name}</option>)}
-        </select>
+        <AppDropdown
+          ariaLabel="Add effect"
+          value={pick}
+          options={effectList.map((e) => ({ value: e.meta.id, label: e.meta.name }))}
+          onChange={setPick}
+        />
         <button className="btn" onClick={() => pick && addEffect(pick, effectDefaults(pick))}>Add</button>
       </div>
 

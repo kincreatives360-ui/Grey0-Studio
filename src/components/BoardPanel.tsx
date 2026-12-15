@@ -10,6 +10,7 @@ import { ControlRow } from './Controls';
 import { DimInput } from './CanvasPanel';
 import EasingPanel from './EasingPanel';
 import CollapsibleSection from './CollapsibleSection';
+import AppDropdown from './AppDropdown';
 
 // Quick frame presets (label → w×h). 1440×720 is the default artboard.
 const FRAME_PRESETS: { label: string; w: number; h: number }[] = [
@@ -98,14 +99,20 @@ export default function BoardPanel() {
             <DimInput value={frameH} onCommit={(v) => setFrameSize(frameW, v)} />
           </div>
         </div>
-        <div className="pills">
-          {FRAME_PRESETS.map((p) => (
-            <button
-              key={p.label}
-              className={`pill ${frameW === p.w && frameH === p.h ? 'active' : ''}`}
-              onClick={() => setFrameSize(p.w, p.h)}
-            >{p.label}</button>
-          ))}
+        <div className="ctl-row">
+          <label className="ctl-label">Preset</label>
+          <AppDropdown
+            ariaLabel="Frame size preset"
+            value={FRAME_PRESETS.find((p) => p.w === frameW && p.h === frameH)?.label ?? 'custom'}
+            options={[
+              { value: 'custom', label: `Custom (${frameW}×${frameH})`, disabled: true },
+              ...FRAME_PRESETS.map((p) => ({ value: p.label, label: `${p.label} (${p.w}×${p.h})` })),
+            ]}
+            onChange={(val) => {
+              const p = FRAME_PRESETS.find((item) => item.label === val);
+              if (p) setFrameSize(p.w, p.h);
+            }}
+          />
         </div>
       </CollapsibleSection>
 

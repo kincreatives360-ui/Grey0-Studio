@@ -1,12 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
 import { useWebStore } from '@/store/useWebStore';
 
 // Web mode (SPIKE) — the source editor, fullscreen.
 // It opens on first entry (there is nothing to do without source) and closes
 // once the user is done, handing the whole window back to the stage. Code is
 // entered rarely and tweaked constantly, so it earns a modal, not a column.
+//
+// SECURITY WARNING: This is a LOCAL-ONLY SPIKE. The iframe is same-origin and
+// the evaluated code runs with FULL ACCESS to localStorage, IndexedDB, and cookies.
+// NEVER paste untrusted code here. For production use, this would need an opaque-
+// origin iframe with postMessage bridging.
 
 export default function WebCodeModal() {
   const [tab, setTab] = useState<'source' | 'css'>('source');
@@ -16,6 +22,7 @@ export default function WebCodeModal() {
   const setCss = useWebStore((s) => s.setCss);
   const setCodeOpen = useWebStore((s) => s.setCodeOpen);
   const compileError = useWebStore((s) => s.compileError);
+  const [showWarning, setShowWarning] = useState(true);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -52,6 +59,20 @@ export default function WebCodeModal() {
           </div>
           <button type="button" className="btn primary" onClick={() => setCodeOpen(false)}>Done</button>
         </header>
+
+        {showWarning && (
+          <div className="web-security-warning" role="alert">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <div>
+              <strong>⚠️ Security Warning — Local-Only Spike</strong>
+              <p>This Web mode runs pasted code in a same-origin iframe with FULL ACCESS to your projects, uploads, and browser storage. 
+              <strong>NEVER paste untrusted code here.</strong> For production, this requires an opaque-origin iframe with postMessage bridging.</p>
+            </div>
+            <button type="button" className="web-warning-dismiss" onClick={() => setShowWarning(false)} aria-label="Dismiss warning">
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         <div className="web-modal-body">
           {tab === 'source' ? (

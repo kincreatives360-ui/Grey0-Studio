@@ -10,6 +10,7 @@ import { isVideoSource } from '@/lib/videoTexture';
 import { useMobileInteractions } from './MobileInteractions';
 import { swapBlobUrl } from '@/lib/blobUrl';
 import CollapsibleSection from './CollapsibleSection';
+import AppDropdown from './AppDropdown';
 import { CropIcon, EyeIcon, GripIcon, XIcon } from './assets/AssetIcons';
 import { CropPopover } from './assets/CropPopover';
 import { MobileCropSheet } from './assets/MobileCropSheet';
@@ -249,22 +250,20 @@ export default function AssetsPanel() {
         </div>}
 
         {/* card shape — the cover-crop aspect every card adapts to */}
-        {realAssetCount > 0 && <div className="asset-meta">
-          <span>Card shape</span>
-        </div>}
         {fullBleed ? (
           realAssetCount > 0 && <div className="asset-meta"><span className="asset-name-empty">Full-bleed template — cards match the canvas</span></div>
         ) : realAssetCount > 0 ? (
-          <div className="pills shape-pills card-shape-pills">
-            {SHAPE_OPTIONS.map((opt) => (
-              <button
-                key={opt}
-                className={`pill ${opt === 'auto' ? 'pill-span-2 ' : ''}${cardShape === opt ? 'active' : ''}`}
-                onClick={() => setCardShape(opt)}
-              >
-                {opt === 'auto' ? 'Auto' : opt}
-              </button>
-            ))}
+          <div className="ctl-row">
+            <label className="ctl-label">Card shape</label>
+            <AppDropdown
+              ariaLabel="Card shape"
+              value={cardShape}
+              options={SHAPE_OPTIONS.map((opt) => ({
+                value: opt,
+                label: opt === 'auto' ? 'Auto (Template default)' : opt,
+              }))}
+              onChange={setCardShape}
+            />
           </div>
         ) : null}
 

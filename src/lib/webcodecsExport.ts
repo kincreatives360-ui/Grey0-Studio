@@ -26,8 +26,14 @@ const getWC = () => {
   return w.VideoEncoder && w.VideoFrame ? { VideoEncoder: w.VideoEncoder, VideoFrame: w.VideoFrame } : null;
 };
 
+let cachedWebCodecsSupport: boolean | null = null;
+
 export function supportsWebCodecs(): boolean {
-  return getWC() !== null;
+  if (typeof window === 'undefined') return false;
+  if (cachedWebCodecsSupport === null) {
+    cachedWebCodecsSupport = getWC() !== null;
+  }
+  return cachedWebCodecsSupport;
 }
 
 // H.264 / VP9 / AV1 profiles in descending preference. Hardware first; encoders

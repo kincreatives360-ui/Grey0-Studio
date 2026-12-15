@@ -11,6 +11,8 @@ import { startSceneAutosave } from '@/lib/scenePersist';
 import { useHistoryStore } from '@/store/useHistoryStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
+import { MOBILE_QUERY, type ViewportMode } from '@/lib/viewport';
+import { useMultiTabSync } from '@/lib/multiTabSync';
 
 // The desktop shell is a five-column grid whose four fixed columns need
 // 64 + 296 + 280 + 280 = 920px before the stage — minmax(0, 1fr) — gets ANY
@@ -19,11 +21,9 @@ import { useUIStore } from '@/store/useUIStore';
 // So the phone layout has to own everything up to the width where the desktop
 // grid actually fits. Keep this in step with the same breakpoint in
 // app/globals.css and components/ExportDialog.tsx.
-const MOBILE_QUERY = '(max-width: 919px)';
-type ViewportMode = 'pending' | 'mobile' | 'desktop';
 
-function useViewportMode(): ViewportMode {
-  const [mode, setMode] = useState<ViewportMode>(() => {
+function useViewportMode(): ViewportMode | 'pending' {
+  const [mode, setMode] = useState<ViewportMode | 'pending'>(() => {
     if (typeof window === 'undefined') return 'pending';
     return window.matchMedia(MOBILE_QUERY).matches ? 'mobile' : 'desktop';
   });
@@ -49,6 +49,7 @@ function useViewportMode(): ViewportMode {
  */
 export default function EditorShell({ children }: { children?: React.ReactNode }) {
   const mode = useViewportMode();
+  useMultiTabSync();
 
   // Sync URL pathname -> store on mount and browser back/forward (popstate).
   useEffect(() => {

@@ -10,6 +10,7 @@ import {
 } from '@/lib/tracks';
 import { EASING_PRESETS } from '@/lib/easing';
 import { ControlRow } from './Controls';
+import AppDropdown from './AppDropdown';
 import { ColorPickerTrigger } from './color-picker';
 
 interface KineticControlsSectionProps {
@@ -36,16 +37,17 @@ export default function KineticControlsSection({ kinetic, onChange }: KineticCon
       <div className="ctl-row">
         <label className="ctl-label">Mode</label>
         <div className="ctl-input">
-          <select
-            className="field"
+          <AppDropdown
+            ariaLabel="Kinetic text mode"
             value={merged.mode}
-            onChange={(e) => onChange({ mode: e.target.value as KineticMode })}
-          >
-            <option value="none">None</option>
-            <option value="char">Characters</option>
-            <option value="word">Words</option>
-            <option value="line">Lines</option>
-          </select>
+            options={[
+              { value: 'none', label: 'None' },
+              { value: 'char', label: 'Characters' },
+              { value: 'word', label: 'Words' },
+              { value: 'line', label: 'Lines' },
+            ]}
+            onChange={(val) => onChange({ mode: val as KineticMode })}
+          />
         </div>
       </div>
 
@@ -54,17 +56,18 @@ export default function KineticControlsSection({ kinetic, onChange }: KineticCon
           <div className="ctl-row">
             <label className="ctl-label">Order</label>
             <div className="ctl-input">
-              <select
-                className="field"
+              <AppDropdown
+                ariaLabel="Kinetic animation order"
                 value={merged.order ?? 'ltr'}
-                onChange={(e) => onChange({ order: e.target.value as KineticOrder })}
-              >
-                <option value="ltr">Left to right</option>
-                <option value="rtl">Right to left</option>
-                <option value="outwards">Outwards (center out)</option>
-                <option value="inwards">Inwards (edges in)</option>
-                <option value="random">Random</option>
-              </select>
+                options={[
+                  { value: 'ltr', label: 'Left to right' },
+                  { value: 'rtl', label: 'Right to left' },
+                  { value: 'outwards', label: 'Outwards (center out)' },
+                  { value: 'inwards', label: 'Inwards (edges in)' },
+                  { value: 'random', label: 'Random' },
+                ]}
+                onChange={(val) => onChange({ order: val as KineticOrder })}
+              />
             </div>
           </div>
 

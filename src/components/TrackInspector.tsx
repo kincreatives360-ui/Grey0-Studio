@@ -24,6 +24,7 @@ export default function TrackInspector() {
   const activeTrackId = useSceneStore((s) => s.activeTrackId);
   const patchTrack = useSceneStore((s) => s.patchTrack);
   const renameTrack = useSceneStore((s) => s.renameTrack);
+  const removeTrack = useSceneStore((s) => s.removeTrack);
   const toggleTrackAsset = useSceneStore((s) => s.toggleTrackAsset);
   const addSideBySideTrack = useSceneStore((s) => s.addSideBySideTrack);
   const assets = useSceneStore((s) => s.assets);
@@ -109,6 +110,14 @@ export default function TrackInspector() {
         <div className="ctl-hint">
           Window {(inFrame / fps).toFixed(1)}s → {(outFrame / fps).toFixed(1)}s ({length} frames)
         </div>
+        <button
+          type="button"
+          className="btn full"
+          style={{ color: '#ef4444', marginTop: 4 }}
+          onClick={() => removeTrack(track.id)}
+        >
+          Remove Layer
+        </button>
       </CollapsibleSection>
 
       <div className="hairline" />

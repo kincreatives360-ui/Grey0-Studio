@@ -102,12 +102,19 @@ export function deleteProjectThreeD(projectId: string): void {
 // stamping 3D state onto whichever project happens to be open next.
 let target: string | null = null;
 let lastSaved = '';
+let cancelPendingThreeD: (() => void) | null = null;
 
 export function setThreeDSaveTarget(projectId: string | null, seed?: ThreeDPartial | null): void {
+  // If the target is changing, cancel any pending throttled write and reset the
+  // signature so a stale timer can never write into the wrong project.
+  if (target !== projectId) {
+    cancelPendingThreeD?.();
+    lastSaved = '';
+  }
   target = projectId;
   // Seed with what was just loaded so `isThreeDDirty` starts out false: opening
   // a project is not an edit.
-  lastSaved = seed ? JSON.stringify(seed) : '';
+  if (seed) lastSaved = JSON.stringify(seed);
 }
 
 /** Write the current 3D state into the open project. Returns false if it could not. */
@@ -141,24 +148,39 @@ export function flushThreeD(): boolean {
  */
 export function startThreeDAutosave(): () => void {
   let scheduled = false;
+  let scheduledTarget: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const flush = () => {
+  const cancelPending = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
     scheduled = false;
+    scheduledTarget = null;
+  };
+  cancelPendingThreeD = cancelPending;
+  const flush = () => {
+    const expectedTarget = scheduledTarget;
+    scheduled = false;
+    scheduledTarget = null;
     timer = null;
+    if (!expectedTarget || expectedTarget !== target) {
+      markSettled();
+      return;
+    }
     if (!flushThreeD()) markSettled();
   };
   const unsub = use3DStore.subscribe(() => {
-    if (scheduled) return;
+    if (!target || scheduled) return;
     scheduled = true;
+    scheduledTarget = target;
     markPending();
     timer = setTimeout(flush, 600);
   });
   return () => {
     unsub();
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    cancelPending();
+    if (cancelPendingThreeD === cancelPending) cancelPendingThreeD = null;
   };
 }
 

@@ -5,6 +5,7 @@ import { SceneRenderer } from '@/lib/renderer';
 import type { CardSlotBounds, IRenderer } from '@/lib/rendererTypes';
 import { setRendererInstance } from '@/lib/rendererInstance';
 import { useSceneStore } from '@/store/useSceneStore';
+import { useUIStore } from '@/store/useUIStore';
 import { getTemplate } from '@/templates';
 import type { MotionTrack } from '@/lib/tracks';
 import SafeZoneOverlay from './SafeZoneOverlay';
@@ -99,14 +100,17 @@ export default function PreviewStage() {
   const engine = useSceneStore((s) => resolveStageEngine(s.tracks));
 
   const [isInitializing, setIsInitializing] = useState<boolean>(true);
+  const [rendererError, setRendererError] = useState<string | null>(null);
 
   useEffect(() => {
     const initGeneration = ++initGenerationRef.current;
     let mounted = true;
     let renderer: IRenderer | null = null;
     setIsInitializing(true);
+    setRendererError(null);
     const canvas = document.createElement('canvas');
     canvas.className = 'stage-canvas';
+    canvas.setAttribute('aria-label', 'Motion preview canvas');
     // The canvas belongs to this exact renderer generation. Keeping it in a
     // local variable prevents an obsolete async Pixi init/cleanup from ever
     // claiming the canvas created for Three (or vice versa).
@@ -218,7 +222,12 @@ export default function PreviewStage() {
         rafRef.current = requestAnimationFrame(loop);
       } catch (err) {
         console.error('Failed to initialize stage renderer:', err);
-        if (mounted) setIsInitializing(false);
+        if (mounted) {
+          setIsInitializing(false);
+          setRendererError(engine === 'webgl' 
+            ? 'WebGL context unavailable — your browser/device cannot run 3D content. Switching to 2D mode.' 
+            : 'Failed to initialize 2D renderer.');
+        }
       }
     })();
 
@@ -280,7 +289,15 @@ export default function PreviewStage() {
     if (!stageEl) return;
 
     const handleWheelNative = (e: WheelEvent) => {
-      // Prevent browser zoom / page scroll when interacting with stage
+      // Only prevent default when the stage is being actively used
+      // (pointer is over stage, or modifier key pressed) to avoid blocking
+      // page scroll on iOS Safari when stage is just in view.
+      const target = e.target as HTMLElement;
+      const isOverStage = stageEl.contains(target);
+      const hasModifier = e.shiftKey || e.ctrlKey || e.metaKey || e.altKey;
+      
+      if (!isOverStage && !hasModifier) return; // Let page scroll normally
+      
       e.preventDefault();
 
       const st = useSceneStore.getState();
@@ -570,6 +587,7 @@ export default function PreviewStage() {
     <div
       ref={stageRef}
       className="stage-wrap"
+      style={{ touchAction: 'none' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -580,7 +598,31 @@ export default function PreviewStage() {
       <div ref={canvasHostRef} className="stage-canvas-host" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
         <div ref={canvasMountRef} className="stage-canvas-mount" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }} />
         <SafeZoneOverlay canvasElement={activeCanvas} />
-        {trackCount === 0 && !isInitializing && (
+        {rendererError && (
+          <div className="pointer-events-auto absolute inset-0 flex items-center justify-center p-6">
+            <div className="rounded-xl border border-red-500/30 dark:border-red-500/30 bg-red-500/10 dark:bg-red-500/10 backdrop-blur-md px-5 py-4 text-center shadow-sm max-w-[320px]">
+              <div className="text-[12px] font-medium text-red-500 dark:text-red-400">Renderer Unavailable</div>
+              <div className="mt-1 text-[11px] leading-relaxed text-red-400 dark:text-red-300">
+                {rendererError}
+              </div>
+              {engine === 'webgl' && (
+                <button
+                  type="button"
+                  className="btn primary mt-3"
+                  onClick={() => {
+                    useUIStore.getState().setNav('library');
+                    if (typeof window !== 'undefined') {
+                      window.history.pushState(null, '', '/library');
+                    }
+                  }}
+                >
+                  Switch to 2D Mode
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {trackCount === 0 && !isInitializing && !rendererError && (
           <div className="pointer-events-auto absolute inset-0 flex items-center justify-center p-6">
             <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md px-5 py-4 text-center shadow-sm max-w-[260px]">
               <div className="text-[12px] font-medium text-zinc-900 dark:text-zinc-100">Empty Scene</div>

@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { GradientShape } from '@/lib/gradient';
+import AppDropdown from '../AppDropdown';
 import { clamp, gradientStopsCss, interpolateHexAt, normalizeGradientStops } from './colorMath';
 import type { GradientStopItem, GradientValue } from './types';
 
@@ -88,17 +89,15 @@ export function GradientEditor({
 
   return (
     <>
-      <div className="cp-shape-pills" role="group" aria-label="Gradient shape">
-        {GRADIENT_SHAPES.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className={activeShape === s.id ? 'on' : ''}
-            onClick={() => onChangeShape(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
+      <div className="cp-shape-row">
+        <span className="lbl">Shape</span>
+        <AppDropdown
+          className="cp-shape-select"
+          ariaLabel="Gradient shape"
+          value={activeShape}
+          options={GRADIENT_SHAPES.map((s) => ({ value: s.id, label: s.label }))}
+          onChange={(val) => onChangeShape(val as GradientShape)}
+        />
       </div>
 
       <div

@@ -97,8 +97,8 @@ export function ColorPickerPopover({
     });
   };
 
-  const popW = 248;
-  const popH = tab === 'gradient' ? 496 : onChangeNoise ? 332 : 302;
+  const popW = Math.min(248, Math.max(200, window.innerWidth - 24));
+  const popH = Math.min(tab === 'gradient' ? 468 : onChangeNoise ? 332 : 302, window.innerHeight - 24);
   const left = clamp(anchorRect.left - popW / 2 + anchorRect.width / 2, 12, window.innerWidth - popW - 12);
   const top =
     anchorRect.bottom + 8 + popH <= window.innerHeight - 12
@@ -111,6 +111,7 @@ export function ColorPickerPopover({
       className="cp-pop"
       style={{ position: 'fixed', left, top, width: popW, zIndex: 9999 }}
       role="dialog"
+      aria-modal="true"
       aria-label="Colour picker"
     >
       {allowGradient && (
@@ -150,6 +151,7 @@ export function ColorPickerPopover({
           <span className="lbl">Noise</span>
           <input
             type="range"
+            aria-label="Noise"
             min={0}
             max={100}
             step={1}

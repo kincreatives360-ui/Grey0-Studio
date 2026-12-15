@@ -49,6 +49,8 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
   const duplicate = useProjectStore((s) => s.duplicate);
   const rename = useProjectStore((s) => s.rename);
   const remove = useProjectStore((s) => s.remove);
+  const lastError = useProjectStore((s) => s.lastError);
+  const clearError = useProjectStore((s) => s.clearError);
 
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'recent' | 'name'>('recent');
@@ -163,6 +165,42 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
             )}
           </div>
         </header>
+
+        {lastError && (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: '10px 14px',
+              marginBottom: 14,
+              borderRadius: 10,
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              background: 'rgba(239, 68, 68, 0.12)',
+              color: 'var(--fg)',
+              fontSize: 12,
+            }}
+          >
+            <span>{lastError}</span>
+            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="btn solid"
+                onClick={() => {
+                  clearError();
+                  try { create(`Project ${projects.length + 1}`); onProjectOpen?.(); } catch { /* handled by store */ }
+                }}
+              >
+                Retry
+              </button>
+              <button type="button" className="btn" onClick={clearError} aria-label="Dismiss error">
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {query.trim() && filtered.length === 0 ? (
           <div className="pj-empty">Nothing matches &ldquo;{query.trim()}&rdquo;.</div>

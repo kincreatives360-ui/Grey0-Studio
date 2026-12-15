@@ -35,7 +35,13 @@ export interface EasingPreset {
 // ---------- cubic-bezier evaluator (CSS timing-function maths) ----------
 // Given the two control points (endpoints fixed at 0,0 and 1,1), returns a
 // function x→y solving for the parametric t via Newton-Raphson + bisection.
+const bezierCache = new Map<string, (x: number) => number>();
+
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (x: number) => number {
+  const key = `${x1},${y1},${x2},${y2}`;
+  const cached = bezierCache.get(key);
+  if (cached) return cached;
+
   const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
   const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
 
@@ -64,7 +70,13 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (x:
     return t;
   };
 
-  return (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : sampleY(solveX(x)));
+  const fn = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : sampleY(solveX(x)));
+  if (bezierCache.size >= 256) {
+    const oldest = bezierCache.keys().next().value;
+    if (oldest) bezierCache.delete(oldest);
+  }
+  bezierCache.set(key, fn);
+  return fn;
 }
 
 // ---------- physics curves ----------

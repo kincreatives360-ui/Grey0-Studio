@@ -6,6 +6,7 @@ import { useUIStore } from '@/store/useUIStore';
 import { ControlRow, controlVisible } from './Controls';
 import { swapBlobUrl } from '@/lib/blobUrl';
 import CollapsibleSection from './CollapsibleSection';
+import AppDropdown from './AppDropdown';
 import { ColorPickerTrigger } from './color-picker';
 import { createGradientSpec } from '@/lib/gradient';
 import { reactBitsEffectList } from '@/effects/reactbits';
@@ -81,47 +82,38 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
       <CollapsibleSection title="Canvas">
         <div className="ctl-row">
           <label className="ctl-label">Aspect</label>
-          <div className="pills aspect-pills">
-            {Object.keys(ASPECTS).map((a) => (
-              <button key={a} className={`pill ${aspect === a ? 'active' : ''}`} onClick={() => setAspect(a)}>{a}</button>
-            ))}
-            <button className={`pill pill-span-2 ${aspect === 'custom' ? 'active' : ''}`} onClick={() => setCustomDims(customW, customH)}>Custom</button>
-          </div>
-        </div>
-
-        {/* Social Format Presets */}
-        <div className="ctl-row">
-          <label className="ctl-label">Social</label>
-          <div className="pills social-pills">
-            <button
-              className={`pill ${aspect === '9:16' ? 'active' : ''}`}
-              onClick={() => { setAspect('9:16'); setSafeZoneMode('social'); }}
-              title="TikTok, Instagram Reels, YouTube Shorts (1080×1920)"
-            >
-              9:16 Reels
-            </button>
-            <button
-              className={`pill ${aspect === '1:1' ? 'active' : ''}`}
-              onClick={() => setAspect('1:1')}
-              title="Instagram Square Post (1080×1080)"
-            >
-              1:1 Post
-            </button>
-            <button
-              className={`pill ${aspect === '4:5' ? 'active' : ''}`}
-              onClick={() => setAspect('4:5')}
-              title="Instagram Portrait Feed (1080×1350)"
-            >
-              4:5 Feed
-            </button>
-            <button
-              className={`pill ${aspect === '16:9' ? 'active' : ''}`}
-              onClick={() => setAspect('16:9')}
-              title="YouTube Landscape (1920×1080)"
-            >
-              16:9 YT
-            </button>
-          </div>
+          <AppDropdown
+            ariaLabel="Canvas aspect ratio"
+            value={aspect}
+            groups={[
+              {
+                label: 'Standard',
+                options: [
+                  ...Object.keys(ASPECTS).map((a) => ({ value: a, label: a })),
+                  { value: 'custom', label: 'Custom…' },
+                ],
+              },
+              {
+                label: 'Social Presets',
+                options: [
+                  { value: 'social:9:16', label: '9:16 Reels / TikTok (1080×1920)' },
+                  { value: '1:1', label: '1:1 Square Post (1080×1080)' },
+                  { value: '4:5', label: '4:5 Portrait Feed (1080×1350)' },
+                  { value: '16:9', label: '16:9 YouTube (1920×1080)' },
+                ],
+              },
+            ]}
+            onChange={(val) => {
+              if (val === 'custom') {
+                setCustomDims(customW, customH);
+              } else if (val === 'social:9:16') {
+                setAspect('9:16');
+                setSafeZoneMode('social');
+              } else {
+                setAspect(val);
+              }
+            }}
+          />
         </div>
 
         {aspect === 'custom' && (
@@ -214,11 +206,12 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
           )}
           <div className="ctl-row">
             <label className="ctl-label">Source</label>
-            <div className="pills">
-              {BG_SOURCES.map((src) => (
-                <button key={src.id} className={`pill ${background.source === src.id ? 'active' : ''}`} onClick={() => setBackground({ source: src.id })}>{src.label}</button>
-              ))}
-            </div>
+            <AppDropdown
+              ariaLabel="Background source"
+              value={background.source}
+              options={BG_SOURCES.map((src) => ({ value: src.id, label: src.label }))}
+              onChange={(val) => setBackground({ source: val as typeof background.source })}
+            />
           </div>
 
           {background.source === 'color' && (
@@ -336,15 +329,15 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
                 <div className="ctl-row">
                   <label className="ctl-label">Shader</label>
                   <div className="ctl-input">
-                    <select
-                      className="field"
+                    <AppDropdown
+                      ariaLabel="Background shader"
                       value={shaderDef.meta.id}
-                      onChange={(e) => setBackground({ shaderId: e.target.value, shaderValues: effectDefaults(e.target.value) })}
-                    >
-                      {reactBitsEffectList.map((fx) => (
-                        <option key={fx.meta.id} value={fx.meta.id}>{fx.meta.name.replace('RB · ', '')}</option>
-                      ))}
-                    </select>
+                      options={reactBitsEffectList.map((fx) => ({
+                        value: fx.meta.id,
+                        label: fx.meta.name.replace('RB · ', ''),
+                      }))}
+                      onChange={(val) => setBackground({ shaderId: val, shaderValues: effectDefaults(val) })}
+                    />
                   </div>
                 </div>
                 {shaderDef.controls
@@ -402,11 +395,17 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
           </div>
           <div className="ctl-row">
             <label className="ctl-label">Corner</label>
-            <div className="pills">
-              {(['tl', 'tr', 'bl', 'br'] as const).map((p) => (
-                <button type="button" key={p} className={`pill ${logo.position === p ? 'active' : ''}`} onClick={() => setLogo({ position: p })}>{p.toUpperCase()}</button>
-              ))}
-            </div>
+            <AppDropdown
+              ariaLabel="Logo corner position"
+              value={logo.position}
+              options={[
+                { value: 'tl', label: 'Top Left' },
+                { value: 'tr', label: 'Top Right' },
+                { value: 'bl', label: 'Bottom Left' },
+                { value: 'br', label: 'Bottom Right' },
+              ]}
+              onChange={(val) => setLogo({ position: val as 'tl' | 'tr' | 'bl' | 'br' })}
+            />
           </div>
           <div className="ctl-hint">Upload PNG or SVG. In 3D Tube templates, this also forms the refractive 3D glass crystal centerpiece.</div>
       </CollapsibleSection>

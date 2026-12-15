@@ -13,6 +13,7 @@ import {
   type EasingSpec,
 } from '@/lib/easing';
 import CollapsibleSection from './CollapsibleSection';
+import AppDropdown from './AppDropdown';
 
 // SVG unit square is 0..100; the viewBox adds padding so overshoot/spring
 // curves that leave [0,1] stay visible.
@@ -248,20 +249,24 @@ export default function EasingPanel() {
                 <span className="text-xs font-mono w-10 text-right">{springParams.duration.toFixed(2)}s</span>
               </div>
             </div>
-            <div className="pills" style={{ flexWrap: 'wrap' }}>
-              {SPRING_PRESETS.map((sp) => (
-                <button
-                  key={sp.id}
-                  type="button"
-                  className={`pill ${springParams.preset === sp.id ? 'active' : ''}`}
-                  onClick={() => setEasing({
+            <div className="ctl-row">
+              <label className="ctl-label">Preset</label>
+              <AppDropdown
+                ariaLabel="Spring preset"
+                value={springParams.preset ?? 'custom'}
+                options={[
+                  { value: 'custom', label: 'Custom', disabled: true },
+                  ...SPRING_PRESETS.map((sp) => ({ value: sp.id, label: sp.label })),
+                ]}
+                onChange={(val) => {
+                  const sp = SPRING_PRESETS.find((item) => item.id === val);
+                  if (!sp) return;
+                  setEasing({
                     id: 'spring-physics',
                     spring: { preset: sp.id, bounce: sp.bounce, duration: sp.duration },
-                  })}
-                >
-                  {sp.label}
-                </button>
-              ))}
+                  });
+                }}
+              />
             </div>
           </>
         ) : (

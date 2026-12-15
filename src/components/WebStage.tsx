@@ -561,7 +561,8 @@ export default function WebStage() {
       <iframe
         ref={frameRef}
         className="web-frame"
-        title="Component preview"
+        title="Component preview — click elements to select them for motion"
+        aria-label="Component preview iframe"
         style={
           sized && box
             ? { width: Math.ceil(box.w * scale), height: Math.ceil(box.h * scale) }
@@ -570,27 +571,31 @@ export default function WebStage() {
       />
 
       {sized && box && (
-        <div className="web-zoom">
-          <span className="web-zoom-dims">
+        <div className="web-zoom" role="group" aria-label="Preview zoom controls">
+          <span className="web-zoom-dims" aria-live="polite">
             {box.w} × {box.h}{canvas && <em> canvas</em>}
           </span>
           <button
             className={`web-zoom-btn ${zoom === 'fit' ? 'active' : ''}`}
             onClick={() => setZoom('fit')}
+            aria-pressed={zoom === 'fit'}
+            aria-label="Fit preview to stage"
           >
             Fit
           </button>
           <button
             className={`web-zoom-btn ${zoom === 1 ? 'active' : ''}`}
             onClick={() => setZoom(1)}
+            aria-pressed={zoom === 1}
+            aria-label="Show preview at 100% scale"
           >
             100%
           </button>
-          <span className="web-zoom-pct">{Math.round(scale * 100)}%</span>
+          <span className="web-zoom-pct" aria-label={`Current zoom: ${Math.round(scale * 100)}%`}>{Math.round(scale * 100)}%</span>
         </div>
       )}
 
-      {!compiled.ok && <div className="web-error">{(compiled as any).error}</div>}
+      {!compiled.ok && <div className="web-error" role="alert">{(compiled as any).error}</div>}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
   type ExportRes as Res,
   type OutputFile,
 } from '@/lib/exportSave';
+import { MOBILE_QUERY } from '@/lib/viewport';
 
 type Fmt = 'mp4' | 'webm' | 'mov' | 'png' | 'gif';
 type Phase = 'idle' | 'preparing' | 'capturing' | 'encoding' | 'done' | 'error';
@@ -73,7 +74,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   // a second Pixi/Three instance. Desktop hides this canvas completely.
   useEffect(() => {
     // same bound as MOBILE_QUERY in app/page.tsx — see the note there
-    if (!window.matchMedia('(max-width: 919px)').matches) return;
+    if (!window.matchMedia(MOBILE_QUERY).matches) return;
     let raf = 0;
     const draw = () => {
       const target = previewCanvasRef.current;
@@ -97,10 +98,65 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   const outputsRef = useRef<OutputFile[]>(outputs);
   outputsRef.current = outputs;
   const abortRef = useRef<AbortController | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const previousActiveElement = useRef<HTMLElement | null>(null);
 
   const cancelExport = () => {
     abortRef.current?.abort();
   };
+
+  // Focus trap for modal accessibility
+  useEffect(() => {
+    const modal = modalRef.current;
+    if (!modal) return;
+
+    // Save the previously focused element
+    previousActiveElement.current = document.activeElement as HTMLElement;
+
+    // Focus the first focusable element in the modal
+    const focusableElements = modal.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    );
+    focusableElements[0]?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const firstElement = focusableElements[0];
+        const lastElement = focusableElements[focusableElements.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === firstElement) {
+            e.preventDefault();
+            lastElement?.focus();
+          }
+        } else {
+          if (document.activeElement === lastElement) {
+            e.preventDefault();
+            firstElement?.focus();
+          }
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden && phase === 'capturing') {
+        // Pause export when tab goes to background
+        cancelExport();
+      }
+    };
+
+    modal.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      modal.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      // Restore focus to the element that had it before the modal opened
+      previousActiveElement.current?.focus();
+    };
+  }, [onClose, phase, cancelExport]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -239,9 +295,21 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
       const controller = new AbortController();
       abortRef.current = controller;
       const { signal } = controller;
+      // Track all blob URLs created during this run for guaranteed cleanup on error/cancel
+      const createdBlobUrls: string[] = [];
+      let succeeded = false;
+      const revokeCreatedBlobs = () => {
+        createdBlobUrls.forEach((url) => URL.revokeObjectURL(url));
+        createdBlobUrls.length = 0;
+      };
       try {
         const stamp = Date.now().toString(36);
         const files: OutputFile[] = [];
+        const pushFile = (name: string, blob: Blob) => {
+          const url = URL.createObjectURL(blob);
+          createdBlobUrls.push(url);
+          files.push({ name, url, blob });
+        };
         if (wantsWebm) {
           const blob = await capturePass(() => encodeWebmWebCodecs({
             width: target.width,
@@ -253,7 +321,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             audioUrl: s.audioUrl,
             signal,
           }));
-          files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
+          pushFile(`grey0_${stamp}.webm`, blob);
         }
         if (wantsMp4) {
           try {
@@ -267,7 +335,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               audioUrl: s.audioUrl,
               signal,
             }));
-            files.push({ name: `grey0_${stamp}.mp4`, url: URL.createObjectURL(blob), blob });
+            pushFile(`grey0_${stamp}.mp4`, blob);
           } catch (mp4Err: any) {
             if (mp4Err?.name === 'AbortError' || signal.aborted) throw mp4Err;
             console.warn('MP4 encoding unavailable, falling back to WebM (VP9):', mp4Err);
@@ -281,7 +349,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               audioUrl: s.audioUrl,
               signal,
             }));
-            files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
+            pushFile(`grey0_${stamp}.webm`, blob);
           }
         }
         if (wantsMov) {
@@ -298,7 +366,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               transparent: keepAlpha,
               signal,
             }));
-            files.push({ name: `grey0_${stamp}.mov`, url: URL.createObjectURL(movBlob), blob: movBlob });
+            pushFile(`grey0_${stamp}.mov`, movBlob);
           } catch (movErr: any) {
             if (movErr?.name === 'AbortError' || signal.aborted) throw movErr;
             console.warn('MOV encoding unavailable, falling back to WebM (VP9):', movErr);
@@ -312,7 +380,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               audioUrl: s.audioUrl,
               signal,
             }));
-            files.push({ name: `grey0_${stamp}.webm`, url: URL.createObjectURL(blob), blob });
+            pushFile(`grey0_${stamp}.webm`, blob);
           }
         }
         if (wantsGif) {
@@ -325,7 +393,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             onProgress: setCaptured,
             signal,
           }));
-          files.push({ name: `grey0_${stamp}.gif`, url: URL.createObjectURL(blob), blob });
+          pushFile(`grey0_${stamp}.gif`, blob);
         }
         if (wantsPng) {
           const JSZip = (await import('jszip')).default;
@@ -348,8 +416,9 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
           });
           setPhase('encoding');
           const blob = await zip.generateAsync({ type: 'blob' });
-          files.push({ name: `grey0_sequence_${stamp}.zip`, url: URL.createObjectURL(blob), blob });
+          pushFile(`grey0_sequence_${stamp}.zip`, blob);
         }
+        succeeded = true;
         setOutputs((prev) => {
           prev.forEach((p) => { if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url); });
           return files;
@@ -370,6 +439,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         if (wasPlaying) s.setPlaying(true);
         return;
       } finally {
+        if (!succeeded) revokeCreatedBlobs();
         if (abortRef.current === controller) abortRef.current = null;
       }
     }
@@ -385,10 +455,17 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="modal-backdrop export-backdrop" onClick={onClose}>
-      <div className="modal export-modal" role="dialog" aria-modal="true" aria-label="Export" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={modalRef}
+        className="modal export-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="export-dialog-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-head">
           <button type="button" className="icon-btn export-mobile-back" onClick={onClose} aria-label="Back to editor"><BackIcon /></button>
-          <span>Export</span>
+          <span id="export-dialog-title">Export</span>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close export dialog">✕</button>
         </div>
 
