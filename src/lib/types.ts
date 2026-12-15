@@ -1,4 +1,6 @@
 import type { EasingSpec } from './easing';
+import type { PaperRenderConfig } from './paper/types';
+import type { CardMaterialConfig } from './materials/types';
 
 // ----- Control vocabulary. Templates may ONLY use these types. -----
 export type ControlType =
@@ -100,6 +102,8 @@ export interface LayerTransform3D {
   stickerPeelFront?: number;
   stickerCurlRadius?: number;
   backfaceColor?: string;    // optional solid reverse side (used by rolling stickers)
+  material?: CardMaterialConfig;         // optional modular surface material shader
+  backfaceMaterial?: CardMaterialConfig; // optional modular reverse-side material shader
   // Unwoven ribbon loom deformation (threads unravel at viewport edges)
   unwoven?: boolean;
   unwovenThreads?: number;
@@ -127,6 +131,8 @@ export interface LayerTransform3D {
     velocityX?: number;
     velocityY?: number;
   };
+  // PBD crumpled paper mesh (Paper Ball & Paper Carousel templates).
+  paper?: PaperRenderConfig;
   velocity?: { x: number; y: number; z: number }; // px/s, used by finish passes
   pivot?: { x: number; y: number; z?: number };   // normalized anchor offset: 0,0 is center, -0.5 is left edge (spine)
   scale: number;
@@ -202,6 +208,16 @@ export interface Template {
     catalogHidden?: boolean;                  // keep loading old scenes while hiding an unfinished preset from pickers
     cardAspect?: number | 'canvas';           // cover-crop shape: w/h ratio (default 4/5) or the canvas aspect (full-bleed)
     animationMode?: 'loop' | 'oneshot' | 'intro-outro' | 'transition'; // lifecycle mode; default 'loop'
+
+    // Template intelligence metadata (for intent-based search)
+    motionSignature?: MotionSignature;         // primary motion archetype
+    energy?: 'calm' | 'dynamic' | 'chaotic';  // perceived energy level
+    assetAffinity?: 'few' | 'many' | 'any';   // optimal asset count
+    preferredAspect?: 'portrait' | 'landscape' | 'square' | 'any';
+    typicalDuration?: 'short' | 'medium' | 'long'; // seconds: <5, 5-15, >15
+    complexity?: 'simple' | 'moderate' | 'complex'; // parameter count / learning curve
+    tags?: string[];                          // free-form tags for filtering
+    remixOf?: string;                         // template id this was derived from
   };
   controls: ControlDef[];                     // its FULL own set
   // How many layers this template wants, when that is a consequence of the
@@ -272,6 +288,46 @@ export interface EffectShader {
   uniformTypes?: Record<string, 'float' | 'vec2' | 'vec3' | 'vec4'>;
   // Control values -> uniform values, once per frame.
   uniforms: (values: Record<string, any>, ctx: EffectContext) => Record<string, number | number[]>;
+}
+
+// ============================================================
+//  TEMPLATE INTELLIGENCE — metadata for intent-based discovery
+// ============================================================
+
+export type MotionSignature =
+  | 'orbit'
+  | 'scroll'
+  | 'grid'
+  | 'carousel'
+  | '3d'
+  | 'transition'
+  | 'wave'
+  | 'spiral'
+  | 'flip'
+  | 'particle'
+  | 'morph'
+  | 'text';
+
+export type EnergyLevel = 'calm' | 'dynamic' | 'chaotic';
+export type AssetAffinity = 'few' | 'many' | 'any';
+export type AspectPreference = 'portrait' | 'landscape' | 'square' | 'any';
+export type DurationClass = 'short' | 'medium' | 'long';
+export type ComplexityLevel = 'simple' | 'moderate' | 'complex';
+
+export interface TemplateIntent {
+  motionSignature?: MotionSignature;
+  energy?: EnergyLevel;
+  assetAffinity?: AssetAffinity;
+  preferredAspect?: AspectPreference;
+  typicalDuration?: DurationClass;
+  complexity?: ComplexityLevel;
+  tags?: string[];
+}
+
+export interface ParsedIntent extends TemplateIntent {
+  rawQuery: string;
+  confidence: number;
+  matchedTokens: string[];
 }
 
 export type EffectScope = 'scene' | 'artwork' | `track:${string}`;

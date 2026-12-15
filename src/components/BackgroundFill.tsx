@@ -49,6 +49,7 @@ export default function BackgroundFill({ hideTexture }: { hideTexture?: boolean 
           allowTransparent={true}
           onType={(t) => setBgFill({ type: t === 'none' ? 'solid' : t })}
           onColor={(which, hex) => setBgFill({ [which]: hex })}
+          onGradient={(gradient) => setBgFill({ gradient })}
         />
         {!hideTexture && <ControlRow def={amtDef} value={bgTexAmount} onChange={(v) => setBgTexAmount(v)} />}
         {!hideTexture && <ControlRow def={scaleDef} value={bgTexScale} onChange={(v) => setBgTexScale(v)} />}

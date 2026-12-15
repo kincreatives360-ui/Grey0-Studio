@@ -6,6 +6,8 @@ import { useUIStore } from '@/store/useUIStore';
 import { ControlRow, controlVisible } from './Controls';
 import { swapBlobUrl } from '@/lib/blobUrl';
 import CollapsibleSection from './CollapsibleSection';
+import { ColorPickerTrigger } from './color-picker';
+import { createGradientSpec } from '@/lib/gradient';
 import { reactBitsEffectList } from '@/effects/reactbits';
 import { getEffect, effectDefaults } from '@/effects';
 
@@ -220,19 +222,70 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
           </div>
 
           {background.source === 'color' && (
-            <>
-              <ControlRow def={{ key: 'bgc', label: 'Colour', type: 'color', default: '' }} value={background.color} onChange={(v) => setBackground({ color: v })} />
-              <div className="ctl-row">
-                <label className="ctl-label">Gradient</label>
-                <div className="segmented">
-                  <button className={`seg ${!background.gradient ? 'active' : ''}`} onClick={() => setBackground({ gradient: false })}>Off</button>
-                  <button className={`seg ${background.gradient ? 'active' : ''}`} onClick={() => setBackground({ gradient: true })}>On</button>
+            <div className="ctl-row">
+              <label className="ctl-label">Colour</label>
+              <div className="ctl-input">
+                <div className="color">
+                  <ColorPickerTrigger
+                    value={background.color || '#ffffff'}
+                    gradient={
+                      background.gradient
+                        ? {
+                            g: true,
+                            c1: background.color || '#ffffff',
+                            c2: background.color2 || '#1a1a1e',
+                            ang: background.gradientSpec?.angle ?? 90,
+                            shape: background.gradientSpec?.shape ?? 'linear',
+                            noise: background.gradientSpec?.noise ?? 0,
+                            stops: background.gradientSpec?.stops?.map((s) => ({
+                              id: s.id,
+                              color: s.color,
+                              position: s.position,
+                              opacity: s.opacity ?? 1,
+                            })),
+                          }
+                        : null
+                    }
+                    allowGradient
+                    noise={background.noise ?? 0}
+                    title="Pick solid colour or gradient"
+                    onChangeSolid={(hex) => setBackground({ color: hex, gradient: false })}
+                    onChangeNoise={(noise) => setBackground({ noise, gradient: false })}
+                    onChangeGradient={(grad) => {
+                      const base = background.gradientSpec ?? createGradientSpec(grad.c1, grad.c2);
+                      const nextStops = grad.stops && grad.stops.length >= 2
+                        ? grad.stops.map((s) => ({ id: s.id, color: s.color, position: s.position, opacity: s.opacity ?? 1 }))
+                        : [
+                            { ...(base.stops[0] ?? { id: 'stop-0', position: 0, opacity: 1 }), color: grad.c1 },
+                            { ...(base.stops[1] ?? { id: 'stop-1', position: 1, opacity: 1 }), color: grad.c2 },
+                          ];
+                      setBackground({
+                        gradientSpec: {
+                          ...base,
+                          shape: grad.shape ?? base.shape,
+                          noise: grad.noise ?? base.noise ?? 0,
+                          angle: grad.ang,
+                          stops: nextStops,
+                        },
+                      });
+                    }}
+                  />
+                  {background.gradient ? (
+                    <span className="field" style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: 'var(--fg-muted)', textTransform: 'capitalize' }}>
+                      {background.gradientSpec?.shape ?? 'linear'} · {background.gradientSpec?.stops?.length ?? 2} stops
+                    </span>
+                  ) : (
+                    <input
+                      className="field"
+                      type="text"
+                      value={background.color ?? ''}
+                      placeholder="#ffffff"
+                      onChange={(e) => setBackground({ color: e.target.value })}
+                    />
+                  )}
                 </div>
               </div>
-              {background.gradient && (
-                <ControlRow def={{ key: 'bgc2', label: 'Colour 2', type: 'color', default: '' }} value={background.color2} onChange={(v) => setBackground({ color2: v })} />
-              )}
-            </>
+            </div>
           )}
 
           {background.source === 'image' && (

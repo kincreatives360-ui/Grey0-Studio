@@ -46,6 +46,7 @@ export default function ModelColors() {
                 onLeave={() => selected === key && selectPart(null)}
                 onType={(t) => (t === 'none' ? clearPartFill(key) : setPartFill(key, { type: t }))}
                 onColor={(which, hex) => setPartFill(key, { [which]: hex })}
+                onGradient={(gradient) => setPartFill(key, { gradient })}
               />
           ))}
         </>

@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import CollapsibleSection from './CollapsibleSection';
+import { ColorPickerTrigger } from './color-picker';
 
 function normalizeHex(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -124,15 +125,14 @@ export default function SceneColorsPanel() {
       <div className="flex flex-col gap-1.5">
         {colorEntries.map(({ hex, count }) => (
           <div key={hex} className="ctl-row">
-            <label className="color flex-1">
-              <input
-                type="color"
+            <div className="color flex-1">
+              <ColorPickerTrigger
                 value={hex}
-                onChange={(e) => replaceColor(hex, e.target.value)}
-                aria-label={`Replace ${hex} across scene`}
+                onChangeSolid={(nextHex) => replaceColor(hex, nextHex)}
+                title={`Replace ${hex} across scene`}
               />
               <span className="text-xs font-mono uppercase">{hex}</span>
-            </label>
+            </div>
             <span className="text-[11px] opacity-60 tabular-nums">
               {count} {count === 1 ? 'use' : 'uses'}
             </span>

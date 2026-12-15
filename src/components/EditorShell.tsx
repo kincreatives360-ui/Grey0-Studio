@@ -5,6 +5,7 @@ import MobileEditor from '@/components/MobileEditor';
 import DesktopEditor from '@/components/DesktopEditor';
 import EditorLoadingSkeleton from '@/components/EditorLoadingSkeleton';
 import AudioSyncManager from '@/components/AudioSyncManager';
+import EditorErrorBoundary from '@/components/EditorErrorBoundary';
 import { sectionFromPathname } from '@/lib/navSections';
 import { startSceneAutosave } from '@/lib/scenePersist';
 import { useHistoryStore } from '@/store/useHistoryStore';
@@ -97,10 +98,10 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
   }
 
   return (
-    <>
+    <EditorErrorBoundary>
       <AudioSyncManager />
       {mode === 'mobile' ? <MobileEditor /> : <DesktopEditor />}
       {children}
-    </>
+    </EditorErrorBoundary>
   );
 }

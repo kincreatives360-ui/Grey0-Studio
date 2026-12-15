@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getThreeEffect, threeDefaults, threeEffects } from '@/three3d';
 import { use3DStore, defaultModelFor } from '@/store/use3DStore';
+import { gradientCss } from '@/lib/gradient';
 import { useSceneStore } from '@/store/useSceneStore';
 import { isOn } from '@/three3d/asciiControls';
 import type { CameraRig } from '@/three3d/cameraRig';
@@ -153,6 +154,8 @@ export default function ThreeStage3D() {
   const bgFill = use3DStore((s) => s.bgFill);
   const background =
     bgFill.type === 'transparent' ? undefined
+    : bgFill.type === 'solid' ? bgFill.c1
+    : bgFill.gradient ? gradientCss(bgFill.gradient)
     : bgFill.type === 'linear' ? `linear-gradient(to top, ${bgFill.c1} 0%, ${bgFill.c2} 100%)`
     : bgFill.type === 'radial' ? `radial-gradient(130% 130% at 50% 50%, ${bgFill.c1} 0%, ${bgFill.c2} 100%)`
     : bgFill.c1;

@@ -55,6 +55,25 @@ export const REF_3D_DURATION: Record<string, number> = {
   'deck-r01': 7, 'deck-r02': 7, 'deck-r03': 7, 'deck-r04': 7, 'deck-r05': 10,
   'deck-r06': 7, 'deck-r07': 7, 'deck-r08': 7, 'deck-r09': 10, 'deck-r10': 10,
   'deck-r11': 10, 'deck-r12': 10,
+  'stack-arc-01': 13.5, 'stack-stairs-01': 13.5, 'stack-radial-01': 2.5,
+  'stack-infinite-01': 12.5, 'stack-infinite-02': 12.5, 'stack-infinite-03': 12.5, 'stack-infinite-04': 12.5,
+  'perspective-01': 45, 'perspective-02': 45, 'perspective-03': 45, 'perspective-04': 25.5, 'perspective-05': 14.25,
+  'organic-01': 11.75, 'organic-02': 11.75, 'organic-03': 11.75, 'organic-04': 11.75, 'organic-05': 11.75,
+  'organic-06': 11.75, 'organic-07': 30.25, 'organic-08': 22.75, 'organic-09': 22.75, 'organic-10': 22.75,
+  'organic-11': 45, 'organic-12': 45, 'organic-13': 14.25,
+  'paper-ball-01': 18, 'paper-ball-02': 18, 'paper-ball-03': 18,
+  'paper-carousel-01': 13.5, 'paper-carousel-02': 13.5, 'paper-carousel-03': 13.5, 'paper-carousel-04': 13.5,
+  'paper-carousel-05': 13.5, 'paper-carousel-06': 13.5, 'paper-carousel-07': 13.5,
+  'sphere-brace-01': 30, 'sphere-brace-02': 30, 'sphere-brace-03': 30,
+  'sphere-gen-01': 15, 'sphere-gen-02': 9, 'sphere-gen-03': 15, 'sphere-gen-04': 10,
+  'twist-01': 14, 'twist-02': 14, 'twist-03': 10, 'twist-04': 10, 'twist-05': 10, 'twist-06': 10,
+  'movo-showcase-01': 9.45, 'movo-showcase-02': 6.25, 'movo-showcase-03': 7.8,
+  'movo-showcase-04': 7.8, 'movo-showcase-05': 7.8, 'movo-showcase-06': 7.8,
+  'slider-pure-01': 13, 'slider-pure-02': 13, 'slider-pure-03': 13, 'slider-pure-04': 13,
+  'slider-pure-05': 13, 'slider-pure-06': 13, 'slider-pure-07': 13, 'slider-pure-08': 13,
+  'slider-pure-09': 13, 'slider-pure-10': 13, 'slider-pure-11': 13.41, 'slider-pure-12': 13.41,
+  'slider-scale-01': 23.4, 'slider-scale-02': 23.4, 'slider-scale-03': 23.4, 'slider-scale-04': 23.4,
+  'slider-scale-05': 23.4, 'slider-scale-06': 23.4, 'slider-scale-07': 23.4,
 };
 
 export function resolveReferencePresetLayout(id: string): {
@@ -81,7 +100,28 @@ export function resolveReferencePresetLayout(id: string): {
     return { duration: GLOBE_R_DURATION[id], aspect: '3:4', autoCardShape: false };
   }
   if (REF_3D_DURATION[id] !== undefined) {
-    return { duration: REF_3D_DURATION[id], aspect: '3:4', autoCardShape: false };
+    const isSquare =
+      id === 'stack-arc-01' ||
+      id.startsWith('stack-infinite-') ||
+      id.startsWith('perspective-') ||
+      id.startsWith('organic-') ||
+      id.startsWith('slider-scale-') ||
+      (id.startsWith('slider-pure-') && id !== 'slider-pure-11' && id !== 'slider-pure-12');
+    const isFourFive =
+      id === 'stack-stairs-01' ||
+      id === 'stack-radial-01' ||
+      id.startsWith('paper-') ||
+      id.startsWith('sphere-brace-') ||
+      id.startsWith('sphere-gen-') ||
+      id.startsWith('twist-') ||
+      id.startsWith('movo-showcase-') ||
+      id === 'slider-pure-11' ||
+      id === 'slider-pure-12';
+    return {
+      duration: REF_3D_DURATION[id],
+      aspect: isSquare ? '1:1' : isFourFive ? '4:5' : '3:4',
+      autoCardShape: isSquare || isFourFive,
+    };
   }
   return { duration: undefined, aspect: null, autoCardShape: false };
 }

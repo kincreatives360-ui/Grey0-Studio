@@ -11,6 +11,7 @@ import CaptionsPanel from './CaptionsPanel';
 import HeadingPanel from './HeadingPanel';
 import TemplatesCard from './TemplatesCard';
 import HistoryControls from './HistoryControls';
+import SaveStatusIndicator from './SaveStatusIndicator';
 import MobileTransport from './MobileTransport';
 import AdjustMediaPanel from './AdjustMediaPanel';
 import { useUIStore } from '@/store/useUIStore';
@@ -72,6 +73,7 @@ export default function MobileEditor() {
           <ChevronDownIcon size={12} />
         </button>
         <div className="mobile-top-actions">
+          <SaveStatusIndicator />
           <HistoryControls />
           <details className="mobile-more-menu">
             <summary className="mobile-icon-button" aria-label="More project options"><MoreHorizontal size={19} /></summary>
@@ -107,7 +109,7 @@ export default function MobileEditor() {
           {tab === 'media' && <AssetsPanel />}
           {tab === 'adjust' && (
             <div className="mobile-composed-panel">
-              {trackCount > 1 && <div className="mobile-desktop-hint">This project has {trackCount} layers. Manage layers and their timeline on desktop.</div>}
+              {trackCount > 1 && <div className="mobile-desktop-hint">This project has {trackCount} layers. Fine tune their timing on desktop.</div>}
               {selectedCardId && !selectedCardId.startsWith('text_') ? (
                 <AdjustMediaPanel presentation="inline" />
               ) : (

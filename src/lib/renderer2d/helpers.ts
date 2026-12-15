@@ -64,16 +64,7 @@ export interface TrackRT {
   maskTex?: PIXI.Texture;
 }
 
-let offscreenMeasureCanvas: HTMLCanvasElement | null = null;
-let offscreenMeasureCtx: CanvasRenderingContext2D | null = null;
-
-export function getMeasureCtx(): CanvasRenderingContext2D | null {
-  if (!offscreenMeasureCtx && typeof document !== 'undefined') {
-    offscreenMeasureCanvas = document.createElement('canvas');
-    offscreenMeasureCtx = offscreenMeasureCanvas.getContext('2d');
-  }
-  return offscreenMeasureCtx;
-}
+export { getMeasureCtx } from '@/lib/textLayout';
 
 export function scaleTint(tint: number, k: number): number {
   const r = Math.round(((tint >> 16) & 0xff) * k);

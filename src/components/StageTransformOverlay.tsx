@@ -214,15 +214,13 @@ export default function StageTransformOverlay() {
           <button type="button" className="ctx-menu-item" onClick={() => { void copyPng(); setMenu(null); }}>
             Copy Frame as PNG
           </button>
-          {tracks.length > 1 && (
-            <button
-              type="button"
-              className="ctx-menu-item danger"
-              onClick={() => { removeTrack(track.id); setMenu(null); }}
-            >
-              Delete Layer
-            </button>
-          )}
+          <button
+            type="button"
+            className="ctx-menu-item danger"
+            onClick={() => { removeTrack(track.id); setMenu(null); }}
+          >
+            Delete Layer
+          </button>
         </div>
       )}
     </div>

@@ -134,7 +134,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     set(() => ({ projects: listProjects() }));
   },
 
-  remove: async (id) => {
+  remove: (id) => {
     const wasActive = id === get().activeId;
     if (wasActive) {
       setAutosaveTarget(null);       // don't let a pending tick resurrect it
@@ -144,17 +144,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     deleteProject(id);
     deleteProjectThreeD(id);
     deletePoster(id);            // nothing else would ever collect it
-    if (deletedScene?.assets) {
-      for (const a of deletedScene.assets) {
-        if (a.origin === 'upload' && !isAssetReferencedInOtherProjects(a.id, id)) {
-          try {
-            await idbDelete(a.id);
-          } catch (err) {
-            console.error(`Failed to delete asset ${a.id} from IndexedDB:`, err);
-          }
-        }
-      }
-    }
+
     const nextActive = activeProjectId();
     if (wasActive) {
       if (nextActive) {
@@ -174,5 +164,19 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     resetHistory();
     if (wasActive) resetSaveStatus(Date.now());
     set(() => ({ projects: listProjects(), activeId: activeProjectId() }));
+
+    if (deletedScene?.assets?.length) {
+      void (async () => {
+        for (const a of deletedScene.assets!) {
+          if (a.origin === 'upload' && !isAssetReferencedInOtherProjects(a.id, id)) {
+            try {
+              await idbDelete(a.id);
+            } catch (err) {
+              console.error(`Failed to delete asset ${a.id} from IndexedDB:`, err);
+            }
+          }
+        }
+      })();
+    }
   },
 }));

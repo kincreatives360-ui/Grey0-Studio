@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
-import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal } from 'lucide-react';
+import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type } from 'lucide-react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import AssetsPanel from '@/components/AssetsPanel';
+
+type LeftPanelTab = 'library' | 'canvas' | 'text';
 
 const PANEL_SPRING: Transition = {
   type: 'spring',
@@ -34,6 +36,7 @@ import PreviewStage from '@/components/PreviewStage';
 import AdjustMediaPanel from '@/components/AdjustMediaPanel';
 import CaptionsPanel from '@/components/CaptionsPanel';
 import HeadingPanel from '@/components/HeadingPanel';
+import HeadingInspector from '@/components/HeadingInspector';
 import MaskControls from '@/components/MaskControls';
 import SceneColorsPanel from '@/components/SceneColorsPanel';
 import { ExportIcon } from '@/components/EditorIcons';
@@ -44,6 +47,7 @@ import { useWebStore } from '@/store/useWebStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { DESKTOP_LAYOUT_VERSION, resolveDesktopPanelState, resolveInspectorTab, type InspectorTab } from '@/lib/editorWorkspace';
 import AppTour from '@/components/AppTour';
+import SaveStatusIndicator from '@/components/SaveStatusIndicator';
 
 const ExportDialog = lazy(() => import('@/components/ExportDialog'));
 const ThreeStage3D = lazy(() => import('@/components/ThreeStage3D'));
@@ -128,6 +132,7 @@ export default function DesktopEditor() {
     });
   }, []);
 
+  const [leftTab, setLeftTab] = useState<LeftPanelTab>('library');
   const [rightTab, setRightTab] = useState<InspectorTab>('motion');
   const [tourRequest, setTourRequest] = useState(0);
   const tourWorkspace = useRef<{ panels: Record<string, boolean>; nav: string; path: string } | null>(null);
@@ -153,6 +158,14 @@ export default function DesktopEditor() {
       return { ...prev, [id]: collapsed };
     });
   }, []);
+
+  const openLeftPanel = useCallback(
+    (tab: LeftPanelTab) => {
+      setLeftTab(tab);
+      setPanelCollapsed('templates', false);
+    },
+    [setPanelCollapsed]
+  );
 
   const selectRightTab = useCallback(
     (tab: InspectorTab) => {
@@ -211,6 +224,7 @@ export default function DesktopEditor() {
 
     setCollapsedPanels(resolveDesktopPanelState(DESKTOP_LAYOUT_VERSION));
     try { localStorage.setItem('canvas-first-layout-version', DESKTOP_LAYOUT_VERSION); } catch { /* storage blocked */ }
+    setLeftTab('library');
     setRightTab('motion');
     setResetKey(Date.now());
   }, []);
@@ -310,6 +324,7 @@ export default function DesktopEditor() {
           )}
         </div>
         <div className="workspace-topbar-group">
+          <SaveStatusIndicator />
           <HistoryControls className="topbar-history" />
           <IconRail variant="topbar" />
         </div>
@@ -317,10 +332,10 @@ export default function DesktopEditor() {
 
       {/* Main Workspace Grid */}
       <div className="docked-workspace">
-        {/* 1. Docked Library / Templates */}
+        {/* 1. Docked Left Panel (Library / Canvas Settings / Text) */}
         <DockedPanel
           id="templates"
-          title={is3D ? 'Effects 3D' : 'Library'}
+          title={leftTab === 'canvas' ? 'Canvas Settings' : leftTab === 'text' ? 'Text' : is3D ? 'Effects 3D' : 'Library'}
           isCollapsed={collapsedPanels.templates}
           onToggleCollapse={() => togglePanel('templates')}
           resizeDirection="right"
@@ -329,11 +344,53 @@ export default function DesktopEditor() {
           maxSize={480}
           resetKey={resetKey}
         >
-          {is3D ? (
-            <Effects3DPanel />
-          ) : (
-            <TemplatesCard controlsInline={isBoard} onSelect={() => setPanelCollapsed('templates', true)} />
-          )}
+          <div className="inspector-tabs-wrap">
+            <div className="tabs" role="tablist" aria-label="Left panel sections">
+              {([
+                ['library', is3D ? '3D' : 'Library'],
+                ['canvas', 'Canvas'],
+                ['text', 'Text'],
+              ] as [LeftPanelTab, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === id}
+                  className={`tab ${leftTab === id ? 'active' : ''}`}
+                  onClick={() => openLeftPanel(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            {leftTab === 'canvas' ? (
+              <>
+                <CanvasPanel is3DMode={is3D} />
+                {is3D && (
+                  <>
+                    <div className="hairline" />
+                    <BackgroundFill />
+                  </>
+                )}
+              </>
+            ) : leftTab === 'text' ? (
+              <>
+                <HeadingPanel defaultOpen />
+                {activeTrack?.kind === 'text' && (
+                  <>
+                    <div className="hairline" />
+                    <HeadingInspector track={activeTrack} />
+                  </>
+                )}
+              </>
+            ) : is3D ? (
+              <Effects3DPanel />
+            ) : (
+              <TemplatesCard controlsInline={isBoard} onSelect={() => setPanelCollapsed('templates', true)} />
+            )}
+          </div>
         </DockedPanel>
 
         {/* Center Column: Stage + Bottom Timeline */}
@@ -354,7 +411,7 @@ export default function DesktopEditor() {
                 aria-label="Expand Library panel"
               >
                 <ChevronRight size={13} />
-                <span>{isProjects ? 'Projects' : is3D ? 'Effects 3D' : 'Library'}</span>
+                <span>{leftTab === 'canvas' ? 'Canvas' : leftTab === 'text' ? 'Text' : isProjects ? 'Projects' : is3D ? 'Effects 3D' : 'Library'}</span>
               </motion.button>
             )}
             {collapsedPanels.right && (
@@ -370,7 +427,7 @@ export default function DesktopEditor() {
                 title="Expand Inspector"
                 aria-label="Expand Inspector panel"
               >
-                <span>{rightTab === 'motion' ? 'Motion' : rightTab === 'style' ? 'Style' : rightTab === 'media' ? 'Media' : 'Canvas'}</span>
+                <span>{rightTab === 'motion' ? 'Motion' : rightTab === 'style' ? 'Style' : rightTab === 'media' || is3D || isWeb || isBoard ? 'Media' : 'Motion'}</span>
                 <ChevronLeft size={13} />
               </motion.button>
             )}
@@ -416,6 +473,28 @@ export default function DesktopEditor() {
                 </button>
               </div>
             )}
+            {!isProjects && (
+              <div className="stage-hover-actions" role="toolbar" aria-label="Canvas quick actions">
+                <button
+                  type="button"
+                  className={`stage-hover-btn ${!collapsedPanels.templates && leftTab === 'canvas' ? 'is-active' : ''}`}
+                  onClick={() => openLeftPanel('canvas')}
+                  title="Open Canvas Settings in left panel"
+                >
+                  <SlidersHorizontal size={13} />
+                  <span>Canvas</span>
+                </button>
+                <button
+                  type="button"
+                  className={`stage-hover-btn ${!collapsedPanels.templates && leftTab === 'text' ? 'is-active' : ''}`}
+                  onClick={() => openLeftPanel('text')}
+                  title="Open Add Text in left panel"
+                >
+                  <Type size={13} />
+                  <span>Add Text</span>
+                </button>
+              </div>
+            )}
             <StageTransformOverlay />
             <MaskPaintOverlay />
           </div>
@@ -439,13 +518,11 @@ export default function DesktopEditor() {
                 ? (rightTab === 'motion' || rightTab === 'style' ? 'Board Controls' : 'Board Settings')
                 : isWeb
                   ? (rightTab === 'motion' || rightTab === 'style' ? 'Web Selection' : 'Web Scene')
-                  : rightTab === 'motion'
-                    ? 'Motion & Layer'
-                    : rightTab === 'style'
-                      ? 'Style & Effects'
-                      : rightTab === 'media'
-                        ? 'Media & Text'
-                        : 'Canvas & Stage'
+                  : rightTab === 'style'
+                    ? 'Style'
+                    : rightTab === 'media'
+                      ? 'Media'
+                      : 'Motion'
           }
           isCollapsed={collapsedPanels.right}
           onToggleCollapse={() => togglePanel('right')}
@@ -495,14 +572,13 @@ export default function DesktopEditor() {
                   ['motion', 'Motion'],
                   ['style', 'Style'],
                   ['media', 'Media'],
-                  ['canvas', 'Canvas'],
                 ] as [InspectorTab, string][]).map(([id, label]) => (
                   <button
                     key={id}
                     type="button"
                     role="tab"
-                    aria-selected={rightTab === id}
-                    className={`tab ${rightTab === id ? 'active' : ''}`}
+                    aria-selected={(rightTab === 'canvas' ? 'motion' : rightTab) === id}
+                    className={`tab ${(rightTab === 'canvas' ? 'motion' : rightTab) === id ? 'active' : ''}`}
                     onClick={() => selectRightTab(id)}
                   >
                     {label}
@@ -525,13 +601,13 @@ export default function DesktopEditor() {
                 </>
               ) : (
                 <>
-                  <CanvasPanel is3DMode />
-                  <div className="hairline" />
                   <CaptionsPanel />
-                  <div className="hairline" />
-                  <HeadingPanel />
-                  <div className="hairline" />
-                  <BackgroundFill />
+                  {activeTrack?.kind === 'text' && (
+                    <>
+                      <div className="hairline" />
+                      <HeadingInspector track={activeTrack} />
+                    </>
+                  )}
                   <div className="hairline" />
                   <AssetsPanel />
                 </>
@@ -540,8 +616,6 @@ export default function DesktopEditor() {
               rightTab === 'motion' || rightTab === 'style' ? <WebSelectionPanel /> : <WebScenePanel />
             ) : isBoard ? (
               rightTab === 'motion' || rightTab === 'style' ? <ScenePanel /> : <BoardPanel />
-            ) : rightTab === 'motion' ? (
-              <ScenePanel />
             ) : rightTab === 'style' ? (
               <>
                 <EffectsPanel />
@@ -559,12 +633,10 @@ export default function DesktopEditor() {
                 {selectedCardId && !selectedCardId.startsWith('text_') && <AdjustMediaPanel presentation="inline" />}
                 <AssetsPanel />
                 <div className="hairline" />
-                <HeadingPanel />
-                <div className="hairline" />
                 <CaptionsPanel />
               </>
             ) : (
-              <CanvasPanel />
+              <ScenePanel />
             )}
           </div>
         </DockedPanel>

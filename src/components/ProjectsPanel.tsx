@@ -4,19 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Copy, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { loadPoster, subscribePosters } from '@/lib/projectPoster';
-
-// Relative time, coarse on purpose — an exact timestamp is noise in a list you
-// scan to find "the one I was just working on".
-function ago(ms: number): string {
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (s < 60) return 'just now';
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h} h ago`;
-  const d = Math.floor(h / 24);
-  return d === 1 ? 'yesterday' : `${d} days ago`;
-}
+import { ago } from '@/lib/relativeTime';
 
 function ProjectPoster({ projectId, name }: { projectId: string; name: string }) {
   const [posterUrl, setPosterUrl] = useState<string | null>(null);
@@ -89,11 +77,6 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
     onProjectOpen?.();
   };
 
-  const handleQuickNew = () => {
-    create(`Project ${projects.length + 1}`);
-    onProjectOpen?.();
-  };
-
   const commitRename = (id: string) => {
     if (editName.trim()) rename(id, editName.trim());
     setEditingId(null);
@@ -143,14 +126,29 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
               </div>
             )}
 
-            <button
-              type="button"
-              className="btn solid pj-new-cta"
-              onClick={handleQuickNew}
-            >
-              <Plus size={14} />
-              <span>New project</span>
-            </button>
+            {naming ? (
+              <div className="pj-new-actions">
+                <input
+                  className="field pj-rename"
+                  autoFocus
+                  aria-label="New project name"
+                  placeholder={`Project ${projects.length + 1}`}
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitNew();
+                    if (e.key === 'Escape') { setNaming(false); setNewName(''); }
+                  }}
+                />
+                <button type="button" className="btn solid" onClick={commitNew}>Create</button>
+                <button type="button" className="btn" onClick={() => { setNaming(false); setNewName(''); }}>Cancel</button>
+              </div>
+            ) : (
+              <button type="button" className="btn solid pj-new-cta" onClick={() => setNaming(true)}>
+                <Plus size={14} />
+                <span>New project</span>
+              </button>
+            )}
 
             {onProjectOpen && (
               <button
@@ -293,42 +291,6 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
               );
             })}
 
-            {naming ? (
-              <div className="pj-new pj-new-naming">
-                <input
-                  className="field"
-                  autoFocus
-                  placeholder={`Project ${projects.length + 1}`}
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitNew();
-                    if (e.key === 'Escape') {
-                      setNaming(false);
-                      setNewName('');
-                    }
-                  }}
-                />
-                <div className="pj-new-actions">
-                  <button type="button" className="btn" onClick={() => { setNaming(false); setNewName(''); }}>
-                    Cancel
-                  </button>
-                  <button type="button" className="btn solid" onClick={commitNew}>
-                    Create
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="pj-new"
-                onClick={() => setNaming(true)}
-              >
-                <Plus size={18} />
-                <span className="pj-new-label">New project</span>
-                <span className="pj-new-hint">Starts empty · pick a template</span>
-              </button>
-            )}
           </div>
         )}
       </div>

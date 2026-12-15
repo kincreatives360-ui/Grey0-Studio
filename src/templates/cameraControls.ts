@@ -195,17 +195,49 @@ export const CAMERA_CONTROL_DEFS: ControlDef[] = [
   },
 ];
 
+export const DISPLACEMENT_CONTROL_DEF: ControlDef = {
+  key: 'displacementMode',
+  label: 'Mode',
+  type: 'toggle',
+  options: ['normal', 'organic'],
+  optionLabels: { normal: 'Normal', organic: 'Organic' },
+  default: 'normal',
+  section: 'Motion',
+  description: 'Organic adds subtle floating displacement to each card',
+};
+
+export const SHADOW_CONTROL_DEF: ControlDef = {
+  key: 'shadow',
+  label: 'Shadow',
+  type: 'toggle',
+  options: ['off', 'on'],
+  default: 'off',
+  section: 'Depth',
+  description: 'Enable soft 3D cast and receive shadows',
+};
+
 export function enrichTemplateWithCameraControls(template: Template): Template {
   const is3D = template.meta.engine === 'webgl';
-  if (!is3D) return template;
-
   const existingKeys = new Set(template.controls.map((c) => c.key));
-  const newControls = CAMERA_CONTROL_DEFS.filter((c) => !existingKeys.has(c.key));
+  const extraControls: ControlDef[] = [];
 
-  if (newControls.length === 0) return template;
+  if (!existingKeys.has(DISPLACEMENT_CONTROL_DEF.key)) {
+    extraControls.push(DISPLACEMENT_CONTROL_DEF);
+  }
+
+  if (is3D) {
+    for (const c of CAMERA_CONTROL_DEFS) {
+      if (!existingKeys.has(c.key)) extraControls.push(c);
+    }
+    if (!existingKeys.has(SHADOW_CONTROL_DEF.key)) {
+      extraControls.push(SHADOW_CONTROL_DEF);
+    }
+  }
+
+  if (extraControls.length === 0) return template;
 
   return {
     ...template,
-    controls: [...template.controls, ...newControls],
+    controls: [...template.controls, ...extraControls],
   };
 }

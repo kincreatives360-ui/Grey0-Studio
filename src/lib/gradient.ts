@@ -7,7 +7,7 @@ export const MIN_GRADIENT_STOPS = 2;
 export const MAX_GRADIENT_STOPS = 8;
 
 export type GradientMode = 'basic' | 'advanced';
-export type GradientShape = 'linear' | 'radial' | 'conic' | 'mesh' | 'warped-field' | 'twin-radial';
+export type GradientShape = 'linear' | 'radial' | 'reflected' | 'diamond' | 'conic' | 'mesh' | 'warped-field' | 'twin-radial';
 export type GradientMapping3D = 'uv' | 'object' | 'screen';
 
 export interface GradientStop {
@@ -31,6 +31,7 @@ export interface GradientSpec {
   shape: GradientShape;
   stops: GradientStop[];
   softness: number; // 0..1; spatially blurs rendered fields (point samples use a 1-D approximation)
+  noise?: number;   // 0..1; subtle film-grain dithering across the gradient
   angle: number; // 0deg = left to right; clockwise in screen space
   center: { x: number; y: number };
   radius: number;
@@ -46,7 +47,7 @@ export const DEFAULT_GRADIENT_ADVANCED: GradientAdvanced = {
   contrast: 1.1,
 };
 
-const SHAPES: GradientShape[] = ['linear', 'radial', 'conic', 'mesh', 'warped-field', 'twin-radial'];
+const SHAPES: GradientShape[] = ['linear', 'radial', 'reflected', 'diamond', 'conic', 'mesh', 'warped-field', 'twin-radial'];
 const MODES: GradientMode[] = ['basic', 'advanced'];
 const MAPPINGS: GradientMapping3D[] = ['uv', 'object', 'screen'];
 
@@ -75,6 +76,7 @@ export function createGradientSpec(
       { id: 'stop-1', color: cleanHex(c2, '#7597de'), position: 1, opacity: 1 },
     ],
     softness: 0,
+    noise: 0,
     angle: 90,
     center: { x: 0.5, y: 0.5 },
     radius: 0.72,
@@ -113,6 +115,7 @@ export function normalizeGradientSpec(
     shape: SHAPES.includes(input?.shape as GradientShape) ? input!.shape! : legacyShape,
     stops,
     softness: clamp(finite(input?.softness, base.softness)),
+    noise: clamp(finite(input?.noise, base.noise ?? 0)),
     angle: ((finite(input?.angle, base.angle) % 360) + 360) % 360,
     center: {
       x: clamp(finite(input?.center?.x, base.center.x)),
@@ -185,6 +188,18 @@ export function gradientCss(specInput: GradientSpec): string {
   const cx = Math.round(spec.center.x * 1000) / 10;
   const cy = Math.round(spec.center.y * 1000) / 10;
   if (spec.shape === 'radial') return `radial-gradient(circle at ${cx}% ${cy}%, ${stops})`;
+  if (spec.shape === 'diamond') return `radial-gradient(closest-side at ${cx}% ${cy}%, ${stops})`;
+  if (spec.shape === 'reflected') {
+    const rev = sortedStops(spec).slice().reverse().map((s) => {
+      const color = s.opacity == null || s.opacity >= 1 ? s.color : `${s.color}${Math.round(s.opacity * 255).toString(16).padStart(2, '0')}`;
+      return `${color} ${Math.round((1 - s.position) * 500) / 10}%`;
+    });
+    const fwd = sortedStops(spec).map((s) => {
+      const color = s.opacity == null || s.opacity >= 1 ? s.color : `${s.color}${Math.round(s.opacity * 255).toString(16).padStart(2, '0')}`;
+      return `${color} ${Math.round((50 + s.position * 50) * 10) / 10}%`;
+    });
+    return `linear-gradient(${spec.angle + 90}deg, ${[...rev, ...fwd].join(', ')})`;
+  }
   if (spec.shape === 'conic') return `conic-gradient(from ${spec.angle}deg at ${cx}% ${cy}%, ${stops})`;
   if (spec.shape === 'twin-radial') {
     const rx = Math.round((1 - spec.center.x) * 1000) / 10;
@@ -348,6 +363,17 @@ function samplePreparedGradientPoint(
   const dx = px - spec.center.x, dy = py - spec.center.y;
   if (spec.shape === 'radial') {
     t = Math.hypot(dx, dy) / Math.max(0.05, spec.radius);
+  } else if (spec.shape === 'diamond') {
+    const rad = spec.angle * Math.PI / 180;
+    const c = Math.cos(rad), s = Math.sin(rad);
+    const rx = dx * c + dy * s;
+    const ry = -dx * s + dy * c;
+    t = (Math.abs(rx) + Math.abs(ry)) / Math.max(0.05, spec.radius);
+  } else if (spec.shape === 'reflected') {
+    const rad = spec.angle * Math.PI / 180;
+    const vx = Math.cos(rad), vy = Math.sin(rad);
+    const cover = Math.max(1e-5, Math.abs(vx) + Math.abs(vy));
+    t = Math.abs((px - 0.5) * vx + (py - 0.5) * vy) / (cover * 0.5);
   } else if (spec.shape === 'twin-radial') {
     const d1 = Math.hypot(px - spec.center.x, py - spec.center.y);
     const d2 = Math.hypot(px - (1 - spec.center.x), py - spec.center.y);
@@ -456,6 +482,27 @@ function applyGradientBlur(canvas: HTMLCanvasElement, spec: GradientSpec): void 
   ctx.restore();
 }
 
+function applyGradientNoise(canvas: HTMLCanvasElement, noise: number): void {
+  if (noise <= 0.001) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width, h = canvas.height;
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const amp = noise * 48;
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      const i = (py * w + px) * 4;
+      if (d[i + 3] === 0) continue;
+      const n = (hash2(px * 0.73 + 1.3, py * 0.91 + 2.7) - 0.5) * amp;
+      d[i] = clamp(d[i] + n, 0, 255);
+      d[i + 1] = clamp(d[i + 1] + n, 0, 255);
+      d[i + 2] = clamp(d[i + 2] + n, 0, 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
 export function paintGradientCanvas(
   canvas: HTMLCanvasElement,
   specInput: GradientSpec,
@@ -494,6 +541,7 @@ export function paintGradientCanvas(
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, w, h);
     applyGradientBlur(canvas, spec);
+    applyGradientNoise(canvas, spec.noise ?? 0);
     return;
   }
 
@@ -514,6 +562,7 @@ export function paintGradientCanvas(
   }
   ctx.putImageData(image, 0, 0);
   applyGradientBlur(canvas, spec);
+  applyGradientNoise(canvas, spec.noise ?? 0);
 }
 
 export function advancedRasterSize(width: number, height: number, maxEdge = 384): [number, number] {
@@ -524,6 +573,7 @@ export function advancedRasterSize(width: number, height: number, maxEdge = 384)
 export function gradientRasterMaxEdge(specInput: GradientSpec): number {
   const spec = normalizeGradientSpec(specInput);
   if (spec.mode === 'basic' && (spec.shape === 'linear' || spec.shape === 'radial')) return 1080;
+  if (spec.advanced.flow <= 0 && (spec.shape === 'reflected' || spec.shape === 'diamond')) return 384;
   // Animated procedural fields are deliberately lower resolution: they are
   // smooth colour fields, so canvas interpolation hides the difference while
   // the 7–8× lower pixel count keeps timeline playback and sliders responsive.

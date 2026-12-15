@@ -494,12 +494,22 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             </label>
             <div className="ctl-input">
               <div className="pills pills-fit">
-                {(['mp4', 'webm', 'mov', 'gif', 'png'] as Fmt[]).map((f) => (
+                {(['mp4', 'gif', 'png'] as Fmt[]).map((f) => (
                   <button key={f} className={`pill ${format === f ? 'active' : ''}`} onClick={() => setFormat(f)}>
                     {f.toUpperCase()}
                   </button>
                 ))}
               </div>
+              <details className="export-format-options">
+                <summary>{format === 'mov' || format === 'webm' ? format.toUpperCase() : 'Other formats'}</summary>
+                <div className="pills pills-fit">
+                  {(['webm', 'mov'] as Fmt[]).map((f) => (
+                    <button key={f} type="button" className={`pill ${format === f ? 'active' : ''}`} onClick={() => setFormat(f)}>
+                      {f.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </details>
             </div>
           </div>
 

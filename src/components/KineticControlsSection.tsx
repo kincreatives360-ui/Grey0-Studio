@@ -10,6 +10,7 @@ import {
 } from '@/lib/tracks';
 import { EASING_PRESETS } from '@/lib/easing';
 import { ControlRow } from './Controls';
+import { ColorPickerTrigger } from './color-picker';
 
 interface KineticControlsSectionProps {
   kinetic: KineticSettings;
@@ -252,10 +253,9 @@ export default function KineticControlsSection({ kinetic, onChange }: KineticCon
               <label className="ctl-label">Accent Color</label>
               <div className="ctl-input">
                 <div className="color">
-                  <input
-                    type="color"
+                  <ColorPickerTrigger
                     value={`#${(merged.sweepColor || '00e5ff').replace(/^#/, '')}`}
-                    onChange={(e) => onChange({ sweepColor: e.target.value.replace(/^#/, '') })}
+                    onChangeSolid={(hex) => onChange({ sweepColor: hex.replace(/^#/, '') })}
                   />
                   <input
                     className="field"

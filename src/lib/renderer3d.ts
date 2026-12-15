@@ -23,6 +23,23 @@ import { UNWOVEN_VERTEX_SHADER, UNWOVEN_FRAGMENT_SHADER } from '@/lib/unwovenSha
 import { buildCrystalCenterpiece } from '@/lib/crystalGeometry';
 import { resolveCardOverrides } from '@/lib/cardOverrides';
 import { CLOTH_VERTEX_SHADER, CLOTH_FRAGMENT_SHADER, getClothPlaneGeometry } from '@/lib/clothShader';
+import {
+  CrumpleSampler,
+  PaperShadowPass,
+  createPaperMaterial,
+  crumpleKeyIntensity,
+  crumpleRoughness,
+  paperBackMaterialCode,
+  requestPaperBake,
+  unsubscribePaperBake,
+} from '@/lib/paper';
+import {
+  createCardShaderMaterial,
+  getCardMaterialDef,
+  getSubdividedCardGeometry,
+  isCardMaterialId,
+  updateCardShaderUniforms,
+} from '@/lib/materials';
 import { applySecondaryDynamics3D, morphPose3D, resolveMorphWindow } from '@/lib/morph';
 import {
   SPRITE_BASE,
@@ -80,6 +97,10 @@ export class SceneRenderer3D implements IRenderer {
   private composeB!: THREE.WebGLRenderTarget;
   private dofTarget!: THREE.WebGLRenderTarget;
   private dofMaterial: THREE.ShaderMaterial | null = null;
+  private paperSamplers = new Map<string, CrumpleSampler>();
+  private paperShadowPass?: PaperShadowPass;
+  private onPaperBakeReady = () => { this.onDirty?.(); };
+  private tmpMatTint = new THREE.Color();
   private composeScene = new THREE.Scene();
   private composeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
   private composeQuad!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
@@ -153,6 +174,9 @@ export class SceneRenderer3D implements IRenderer {
       this.composeA?.dispose();
       this.composeB?.dispose();
       this.dofTarget?.dispose();
+    this.paperShadowPass?.dispose();
+    this.paperSamplers.clear();
+    unsubscribePaperBake(this.onPaperBakeReady);
       this.dofMaterial?.dispose();
       this.dofMaterial = null;
       this.composeQuad?.geometry.dispose();
@@ -831,7 +855,7 @@ export class SceneRenderer3D implements IRenderer {
             }
             this.disposeSlotCaption(slot);
             this.disposeSlotUnwoven(slot);
-            this.disposeSlotCloth(slot);
+            this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
           });
           rt.slots = [];
           rt.countSig = -1;
@@ -874,7 +898,7 @@ export class SceneRenderer3D implements IRenderer {
         slot.body.material.dispose();
         this.disposeSlotCaption(slot);
         this.disposeSlotUnwoven(slot);
-        this.disposeSlotCloth(slot);
+        this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
       });
       rt.slots = [];
       rt.countSig = -1;
@@ -961,7 +985,7 @@ export class SceneRenderer3D implements IRenderer {
       slot.body.material.dispose();
       this.disposeSlotCaption(slot);
       this.disposeSlotUnwoven(slot);
-      this.disposeSlotCloth(slot);
+      this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
     }
 
     const placeholderLongEdge = 600;
@@ -1083,7 +1107,7 @@ export class SceneRenderer3D implements IRenderer {
       }
       this.disposeSlotCaption(slot);
       this.disposeSlotUnwoven(slot);
-      this.disposeSlotCloth(slot);
+      this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
     });
     rt.slots = [];
     rt.target.dispose();
@@ -1216,8 +1240,18 @@ export class SceneRenderer3D implements IRenderer {
     if (isTransparent || bgAlpha === 0) {
       this.scene.background = null;
       this.renderer.setClearColor(0x000000, 0);
-    } else if (s.background.source === 'color' && s.background.gradient) {
-      const spec = normalizeGradientSpec(s.background.gradientSpec, s.background.color, s.background.color2);
+    } else if (s.background.source === 'color' && (s.background.gradient || (s.background.noise ?? 0) > 0)) {
+      const spec = s.background.gradient
+        ? normalizeGradientSpec(s.background.gradientSpec, s.background.color, s.background.color2)
+        : normalizeGradientSpec(
+            {
+              mode: 'basic',
+              shape: 'linear',
+              noise: s.background.noise ?? 0,
+            },
+            s.background.color,
+            s.background.color,
+          );
       const phase = ((s.frame / Math.max(1, s.duration * s.fps)) % 1 + 1) % 1;
       const [rw, rh] = advancedRasterSize(this.width, this.height, gradientRasterMaxEdge(spec));
       const sig = `${rw}x${rh}|${gradientSignature(spec, phase)}`;
@@ -1353,6 +1387,30 @@ export class SceneRenderer3D implements IRenderer {
       slot.clothMesh.material.dispose();
       slot.root.remove(slot.clothMesh);
       slot.clothMesh = undefined;
+    }
+  }
+
+  private disposeSlotPaper(slot: Slot3D) {
+    if (slot.paperMesh) {
+      slot.paperMesh.geometry.dispose();
+      slot.paperMesh.material.dispose();
+      slot.root.remove(slot.paperMesh);
+      slot.paperMesh = undefined;
+    }
+  }
+
+  private disposeSlotMaterials(slot: Slot3D) {
+    if (slot.frontMatMesh) {
+      slot.frontMatMesh.material.dispose();
+      slot.root.remove(slot.frontMatMesh);
+      slot.frontMatMesh = undefined;
+      slot.frontMatId = undefined;
+    }
+    if (slot.backMatMesh) {
+      slot.backMatMesh.material.dispose();
+      slot.root.remove(slot.backMatMesh);
+      slot.backMatMesh = undefined;
+      slot.backMatId = undefined;
     }
   }
 
@@ -1592,7 +1650,10 @@ export class SceneRenderer3D implements IRenderer {
     const physical = thickness > 0.05 && !bent && !curled && !peeling && !stickerRolling;
     const exposure = clamp(t.materialExposure ?? 1, 0.25, 2.5);
     const shadow = (t.shadowStrength ?? 0) > 0.02;
-    const customBackface = typeof t.backfaceColor === 'string' && t.backfaceColor.length > 0;
+    const customBackfaceColor = typeof t.backfaceColor === 'string' && t.backfaceColor.length > 0;
+    const backMatId = t.backfaceMaterial?.id && t.backfaceMaterial.id !== 'none' ? t.backfaceMaterial.id : undefined;
+    const frontMatId = t.material?.id && t.material.id !== 'none' ? t.material.id : undefined;
+    const customBackface = customBackfaceColor || Boolean(backMatId);
 
     const pivotX = t.pivot?.x ?? 0;
     const pivotY = t.pivot?.y ?? 0;
@@ -1614,7 +1675,7 @@ export class SceneRenderer3D implements IRenderer {
     slot.root.scale.set(
       cardWidth,
       cardHeight,
-      t.cloth?.enabled ? cardWidth : (bent || curled || peeling || stickerRolling) ? cardWidth : physical ? thickness : 1,
+      t.paper?.enabled ? cardWidth : t.cloth?.enabled ? cardWidth : (bent || curled || peeling || stickerRolling) ? cardWidth : physical ? thickness : 1,
     );
 
     if (t.unwoven) {
@@ -1677,6 +1738,8 @@ export class SceneRenderer3D implements IRenderer {
       slot.front.visible = false;
       slot.back.visible = false;
       slot.body.visible = false;
+      if (slot.frontMatMesh) slot.frontMatMesh.visible = false;
+      if (slot.backMatMesh) slot.backMatMesh.visible = false;
       slot.root.visible = alpha > 0.001 && t.scale > 0.0001;
       return;
     }
@@ -1719,10 +1782,73 @@ export class SceneRenderer3D implements IRenderer {
       u.uOpacity.value = alpha; u.uDim.value = t.dim ?? 0;
       slot.clothMesh.visible = alpha > 0.001;
       slot.front.visible = false; slot.back.visible = false; slot.body.visible = false;
+      if (slot.frontMatMesh) slot.frontMatMesh.visible = false;
+      if (slot.backMatMesh) slot.backMatMesh.visible = false;
       slot.root.visible = alpha > 0.001 && t.scale > 0.0001;
       return;
     }
     if (slot.clothMesh) slot.clothMesh.visible = false;
+    if (t.paper?.enabled) {
+      const pCfg = t.paper;
+      const sheetAspect = Math.max(0.35, Math.min(3.0, cardHeight / Math.max(1, cardWidth)));
+      const bake = requestPaperBake(sheetAspect, pCfg.density, pCfg.sharpness, pCfg.variants, this.onPaperBakeReady);
+      if (bake) {
+        let sampler = this.paperSamplers.get(bake.key);
+        if (!sampler) {
+          sampler = new CrumpleSampler(bake);
+          this.paperSamplers.set(bake.key, sampler);
+          if (this.paperSamplers.size > 8) {
+            const firstKey = this.paperSamplers.keys().next().value;
+            if (firstKey) this.paperSamplers.delete(firstKey);
+          }
+        }
+        if (!slot.paperMesh) {
+          slot.paperMesh = new THREE.Mesh(new THREE.BufferGeometry(), createPaperMaterial());
+          slot.paperMesh.frustumCulled = false;
+          slot.root.add(slot.paperMesh);
+        }
+        const lightRad = ((pCfg.shadow?.lightAngle ?? -30) * Math.PI) / 180;
+        const lightDir = new THREE.Vector3(Math.sin(lightRad) * 0.35, Math.cos(lightRad) * 0.35, 0.87).normalize();
+        const keyInt = crumpleKeyIntensity(pCfg.texture);
+        const meanIrr = sampler.sampleIntoGeometry(
+          slot.paperMesh.geometry,
+          pCfg.variantIndex,
+          pCfg.amount,
+          pCfg.memory,
+          pCfg.sharpness,
+          lightDir,
+          keyInt,
+        );
+        const u = slot.paperMesh.material.uniforms;
+        const map = slot.front.material.map;
+        u.uMap.value = map;
+        if (map) { map.updateMatrix(); u.uMapTransform.value.copy(map.matrix); }
+        u.uHasMap2.value = 0;
+        u.uSwap.value = pCfg.swapProgress ?? 0;
+        u.uPrintedBack.value = pCfg.faces === 'double' ? 1 : 0;
+        u.uBackMat.value = pCfg.faces === 'material' ? paperBackMaterialCode(pCfg.backfaceMaterial) : 0;
+        u.uTime.value = localFrame / Math.max(1, fps);
+        u.uBackface.value.set(pCfg.backfaceColor || '#ffffff');
+        u.uLightDir.value.copy(lightDir);
+        u.uKeyIntensity.value = keyInt;
+        u.uRoughness.value = crumpleRoughness(pCfg.texture);
+        const lightingMask = clamp((pCfg.amount + pCfg.memory) / 0.35, 0, 1);
+        const smoothLight = lightingMask * lightingMask * (3 - 2 * lightingMask);
+        u.uPaperLighting.value = smoothLight;
+        u.uPaperGain.value = 1 + (Math.PI / Math.max(0.05, meanIrr) - 1) * (1 - clamp(pCfg.amount, 0, 1));
+        u.uRadius.value = clamp((pCfg.cornerRadius / 100) * 0.5, 0, 0.48);
+        u.uSquircle.value = pCfg.squircle ? 1 : 0;
+        u.uOpacity.value = alpha;
+        u.uDim.value = t.dim ?? 0;
+        slot.paperMesh.visible = alpha > 0.001;
+        slot.front.visible = false; slot.back.visible = false; slot.body.visible = false;
+        if (slot.frontMatMesh) slot.frontMatMesh.visible = false;
+        if (slot.backMatMesh) slot.backMatMesh.visible = false;
+        slot.root.visible = alpha > 0.001 && t.scale > 0.0001;
+        return;
+      }
+    }
+    if (slot.paperMesh) slot.paperMesh.visible = false;
     if (stickerRolling) {
       const quantizedFront = Math.round((t.stickerPeelFront ?? 0) * 180) / 180;
       const quantizedRadius = Math.round((t.stickerCurlRadius ?? 0.15) * 180) / 180;
@@ -1803,6 +1929,59 @@ export class SceneRenderer3D implements IRenderer {
     slot.front.castShadow = shadow;
     slot.front.receiveShadow = shadow;
 
+    const cardAspect = cardWidth / Math.max(1, cardHeight);
+    const matTime = localFrame / Math.max(1, fps);
+    const matCornerR = slot.cornerR > 0 ? slot.cornerR : 0;
+    const isDeformedGeom = bent || curled || peeling || stickerRolling;
+
+    if (frontMatId) {
+      const def = getCardMaterialDef(frontMatId);
+      const frontSide = customBackface ? THREE.FrontSide : THREE.DoubleSide;
+      if (!slot.frontMatMesh || slot.frontMatId !== frontMatId) {
+        if (slot.frontMatMesh) {
+          slot.frontMatMesh.material.dispose();
+          slot.root.remove(slot.frontMatMesh);
+        }
+        const shaderMat = createCardShaderMaterial(frontMatId, frontSide);
+        const geo = isDeformedGeom
+          ? slot.front.geometry
+          : def?.needsSubdivision
+            ? getSubdividedCardGeometry()
+            : this.cardPlaneGeometry;
+        slot.frontMatMesh = new THREE.Mesh(geo, shaderMat);
+        slot.frontMatMesh.frustumCulled = false;
+        slot.root.add(slot.frontMatMesh);
+        slot.frontMatId = frontMatId;
+      }
+      const targetGeo = isDeformedGeom
+        ? slot.front.geometry
+        : def?.needsSubdivision
+          ? getSubdividedCardGeometry()
+          : this.cardPlaneGeometry;
+      if (slot.frontMatMesh.geometry !== targetGeo) slot.frontMatMesh.geometry = targetGeo;
+      slot.frontMatMesh.material.side = frontSide;
+      slot.frontMatMesh.position.copy(slot.front.position);
+      this.tmpMatTint.set(t.material?.tint || '#d8dde6');
+      updateCardShaderUniforms(slot.frontMatMesh.material, {
+        map: slot.front.material.map,
+        useMap: true,
+        time: matTime,
+        opacity: alpha,
+        dim: t.dim ?? 0,
+        intensity: clamp(t.material?.intensity ?? 0.75, 0, 1),
+        scale: clamp(t.material?.scale ?? 0.5, 0, 1),
+        tint: this.tmpMatTint,
+        cornerRadius: matCornerR,
+        aspect: cardAspect,
+        isBackface: false,
+      });
+      slot.frontMatMesh.visible = alpha > 0.001;
+      slot.front.visible = false;
+    } else {
+      if (slot.frontMatMesh) slot.frontMatMesh.visible = false;
+      slot.front.visible = true;
+    }
+
     // A physical card is THREE transparent meshes — front at +T/2, body, back at
     // -T/2. They only stack correctly while the card writes depth, and depth
     // writing is gated on alpha > 0.995 just above. Below that the three blend in
@@ -1818,7 +1997,6 @@ export class SceneRenderer3D implements IRenderer {
     const solid = physical && alpha > 0.995;
     slot.body.position.set(-pivotX, pivotY, 0);
     slot.body.visible = solid;
-    slot.back.visible = solid || (customBackface && alpha > 0.001);
     // A peeled reverse is the underside of the same sheet. Keep it flush with
     // the deformed front; the generic -0.02 plane offset is multiplied by the
     // card width on this path and visibly detached the colour as a second card.
@@ -1827,7 +2005,52 @@ export class SceneRenderer3D implements IRenderer {
       pivotY,
       physical ? -0.501 : (bent || curled || peeling || stickerRolling) ? -0.0005 : -0.02,
     );
-    if (customBackface) slot.back.material.color.set(t.backfaceColor!);
+    if (backMatId) {
+      const bDef = getCardMaterialDef(backMatId);
+      if (!slot.backMatMesh || slot.backMatId !== backMatId) {
+        if (slot.backMatMesh) {
+          slot.backMatMesh.material.dispose();
+          slot.root.remove(slot.backMatMesh);
+        }
+        const backMat = createCardShaderMaterial(backMatId, THREE.BackSide);
+        const bGeo = isDeformedGeom
+          ? slot.back.geometry
+          : bDef?.needsSubdivision
+            ? getSubdividedCardGeometry()
+            : this.cardPlaneGeometry;
+        slot.backMatMesh = new THREE.Mesh(bGeo, backMat);
+        slot.backMatMesh.frustumCulled = false;
+        slot.root.add(slot.backMatMesh);
+        slot.backMatId = backMatId;
+      }
+      const bTargetGeo = isDeformedGeom
+        ? slot.back.geometry
+        : bDef?.needsSubdivision
+          ? getSubdividedCardGeometry()
+          : this.cardPlaneGeometry;
+      if (slot.backMatMesh.geometry !== bTargetGeo) slot.backMatMesh.geometry = bTargetGeo;
+      slot.backMatMesh.position.copy(slot.back.position);
+      this.tmpMatTint.set(t.backfaceMaterial?.tint || '#d8dde6');
+      updateCardShaderUniforms(slot.backMatMesh.material, {
+        map: null,
+        useMap: false,
+        time: matTime,
+        opacity: alpha,
+        dim: t.dim ?? 0,
+        intensity: clamp(t.backfaceMaterial?.intensity ?? 0.85, 0, 1),
+        scale: clamp(t.backfaceMaterial?.scale ?? 0.5, 0, 1),
+        tint: this.tmpMatTint,
+        cornerRadius: matCornerR,
+        aspect: cardAspect,
+        isBackface: true,
+      });
+      slot.backMatMesh.visible = solid || alpha > 0.001;
+      slot.back.visible = false;
+    } else {
+      if (slot.backMatMesh) slot.backMatMesh.visible = false;
+      slot.back.visible = solid || (customBackfaceColor && alpha > 0.001);
+      if (customBackfaceColor) slot.back.material.color.set(t.backfaceColor!);
+    }
     slot.body.material.opacity = alpha;
     slot.back.material.opacity = alpha;
     slot.back.material.depthWrite = alpha > 0.995;
@@ -1980,14 +2203,58 @@ export class SceneRenderer3D implements IRenderer {
         if (track.exit && track.exit.preset !== 'none') {
           modifiedT = applyExit3D(modifiedT, track.exit, i, count, trackLinearSec, trackDurationSec);
         }
+        if (kfState.values.displacementMode === 'organic') {
+          const tSec = trackLinearSec;
+          const seed = i * 1.731;
+          modifiedT.x += Math.sin(tSec * 1.15 + seed) * 14 + Math.cos(tSec * 0.65 + seed * 2.1) * 8;
+          modifiedT.y += Math.cos(tSec * 0.95 + seed * 1.3) * 14 + Math.sin(tSec * 0.55 + seed * 1.7) * 8;
+          modifiedT.z += Math.sin(tSec * 0.8 + seed * 2.4) * 18;
+          modifiedT.rotationX = (modifiedT.rotationX ?? 0) + Math.sin(tSec * 0.7 + seed) * 0.045;
+          modifiedT.rotationY = (modifiedT.rotationY ?? 0) + Math.cos(tSec * 0.85 + seed * 1.4) * 0.045;
+          modifiedT.rotationZ = (modifiedT.rotationZ ?? 0) + Math.sin(tSec * 0.6 + seed * 0.9) * 0.035;
+        }
+        if (modifiedT.shadowStrength === undefined && kfState.values.shadow === 'on') {
+          modifiedT.shadowStrength = 1;
+        }
+        // Optional modular card surface material (zero overhead when 'none'/unset)
+        const cmId = kfState.values.cardMaterial;
+        if (!modifiedT.material && isCardMaterialId(cmId) && cmId !== 'none') {
+          modifiedT.material = {
+            id: cmId,
+            intensity: clamp(Number(kfState.values.cardMaterialIntensity ?? 75) / 100, 0, 1),
+            scale: clamp(Number(kfState.values.cardMaterialScale ?? 50) / 100, 0, 1),
+          };
+        }
+        // Optional universal back-face mode (Color | Image | Material)
+        if (!modifiedT.backfaceMaterial && !modifiedT.backfaceColor) {
+          if (kfState.values.backSide === 'material') {
+            const bmId = kfState.values.backMaterial;
+            if (isCardMaterialId(bmId) && bmId !== 'none') {
+              modifiedT.backfaceMaterial = {
+                id: bmId,
+                intensity: clamp(Number(kfState.values.backMaterialIntensity ?? 85) / 100, 0, 1),
+                scale: 0.5,
+                tint: String(kfState.values.backColor || '#d8dde6'),
+              };
+            }
+          } else if (kfState.values.backSide === 'color' && typeof kfState.values.backColor === 'string') {
+            modifiedT.backfaceColor = kfState.values.backColor;
+          }
+        }
         modifiedT.x += cardOverrides.offsetX;
         modifiedT.y += cardOverrides.offsetY;
         modifiedT.rotationZ = (modifiedT.rotationZ ?? 0) - (cardOverrides.rotation * Math.PI) / 180;
+        if (i === 0) rt.paperShadow = undefined;
+        if (modifiedT.paper?.shadow?.enabled) {
+          rt.paperShadow = modifiedT.paper.shadow;
+        }
         this.applyPhysicalPose(slot, modifiedT, norm, time.localFrame, time.localTotal, s.fps, s.background?.color, i);
         slot.root.scale.x *= cardOverrides.scaleX;
         slot.root.scale.y *= cardOverrides.scaleY;
       } else {
         if (slot.unwovenMesh) slot.unwovenMesh.visible = false;
+        if (slot.frontMatMesh) slot.frontMatMesh.visible = false;
+        if (slot.backMatMesh) slot.backMatMesh.visible = false;
         const raw2dT = template.transform(time.localFrame, i, count, kfState.values, ctx);
         let t3d: LayerTransform3D = {
           x: raw2dT.x + cardOverrides.offsetX,
@@ -2704,6 +2971,19 @@ export class SceneRenderer3D implements IRenderer {
         this.renderer.setRenderTarget(rt.target);
         this.renderer.setClearColor(0x000000, 0);
         this.renderer.clear(true, true, true);
+        if (rt.paperShadow?.enabled) {
+          if (!this.paperShadowPass) this.paperShadowPass = new PaperShadowPass();
+          this.paperShadowPass.renderBehind(
+            this.renderer,
+            rt.scene,
+            rt.camera,
+            rt.target,
+            this.width,
+            this.height,
+            rt.paperShadow,
+          );
+          this.renderer.setRenderTarget(rt.target);
+        }
         this.renderer.render(rt.scene, rt.camera);
 
         let layerTexture: THREE.Texture = rt.target.texture;
@@ -3035,7 +3315,7 @@ export class SceneRenderer3D implements IRenderer {
       rt.slots.forEach((slot) => {
         this.disposeSlotCaption(slot);
         this.disposeSlotUnwoven(slot);
-        this.disposeSlotCloth(slot);
+        this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
       });
       this.destroyTrack(rt);
     });
@@ -3058,6 +3338,9 @@ export class SceneRenderer3D implements IRenderer {
     this.composeA?.dispose();
     this.composeB?.dispose();
     this.dofTarget?.dispose();
+    this.paperShadowPass?.dispose();
+    this.paperSamplers.clear();
+    unsubscribePaperBake(this.onPaperBakeReady);
     this.dofMaterial?.dispose();
     this.composeQuad?.geometry.dispose();
     this.composeQuad?.material.dispose();

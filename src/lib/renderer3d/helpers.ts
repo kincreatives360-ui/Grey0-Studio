@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { MotionTrack } from '@/lib/tracks';
 import type { RawKineticUnit } from '@/lib/textLayout';
+import type { PaperShadowConfig } from '@/lib/paper/types';
+import type { CardMaterialId } from '@/lib/materials/types';
 
 // Shared with the Pixi renderer so control values read identically in px.
 export const SPRITE_BASE = 340;
@@ -29,6 +31,11 @@ export interface Slot3D {
   captionSig?: string;
   unwovenMesh?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   clothMesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  paperMesh?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  frontMatMesh?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  frontMatId?: Exclude<CardMaterialId, 'none'>;
+  backMatMesh?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  backMatId?: Exclude<CardMaterialId, 'none'>;
 }
 
 export interface TrackRT3D {
@@ -61,6 +68,7 @@ export interface TrackRT3D {
   centerpieceGlassMat?: THREE.MeshPhysicalMaterial;
   centerpieceSig?: string;
   centerpieceDisposer?: () => void;
+  paperShadow?: PaperShadowConfig;
 }
 
 export function getLivePreviewScale(): number {

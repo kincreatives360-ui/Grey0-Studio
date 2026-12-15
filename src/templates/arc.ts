@@ -221,6 +221,7 @@ const arc: Template = {
       description: 'The wheel the cards are glued to. Large values flatten the hill they ride over; small ones curl it.' },
     { key: 'zoom', label: 'Zoom', type: 'slider', min: 10, max: 300, step: 0.1, default: 100, section: 'Depth', unit: '%', precision: 1 },
     { key: 'cornerRadius', label: 'Corner Radius', type: 'slider', min: 0, max: 100, step: 1, default: 10, section: 'Finish', unit: '%' },
+    { key: 'shape', label: 'Shape', type: 'toggle', options: ['normal', 'squircle'], optionLabels: { normal: 'Normal', squircle: 'Squircle' }, default: 'squircle', section: 'Finish' },
     { key: 'movement', label: 'Movement', type: 'pills', options: ['normal', 'boomerang'], default: 'boomerang', section: 'Motion',
       description: 'Normal deals the cards past in one direction; Boomerang swings the row out by one card and back.' },
     { key: 'direction', label: 'Direction', type: 'toggle', options: ['forward', 'reverse'], default: 'forward', section: 'Motion' },

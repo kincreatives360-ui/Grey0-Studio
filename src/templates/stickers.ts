@@ -1,4 +1,5 @@
 import type { Template } from '@/lib/types';
+import { BACK_MATERIAL_LABELS, BACK_MATERIAL_VALUES, resolveBackfaceMaterial } from '@/lib/materials';
 import { variant } from './variant';
 import { exactStickerVariants } from './stickersExact';
 
@@ -90,8 +91,9 @@ const poster: Template = {
     { key: 'peelFrom', label: 'Peel From', type: 'direction', options: [...PEEL_FROM_OPTIONS], default: 'top right', description: 'Edge or corner where the sticker starts peeling.', section: 'Motion' },
     { key: 'curl', label: 'Curl', type: 'slider', min: 0, max: 100, step: 1, default: 30, unit: '%', section: 'Depth' },
     { key: 'amount', label: 'Amount', type: 'toggle', options: ['normal', 'random'], default: 'normal', section: 'Motion' },
-    { key: 'backSide', label: 'Back Side', type: 'toggle', options: ['image', 'color'], default: 'color', description: 'Repeat the image or use a solid color on the reverse.', section: 'Finish' },
+    { key: 'backSide', label: 'Back Side', type: 'pills', options: ['image', 'color', 'material'], optionLabels: { image: 'Image', color: 'Color', material: 'Material' }, default: 'color', description: 'Repeat the image, use a solid color, or apply a material on the reverse.', section: 'Finish' },
     { key: 'backColor', label: 'Back Color', type: 'color', default: '#FFFFFF', visibleWhen: { key: 'backSide', equals: 'color' }, section: 'Finish' },
+    { key: 'backMaterial', label: 'Back Material', type: 'select', options: BACK_MATERIAL_VALUES, optionLabels: BACK_MATERIAL_LABELS, default: 'holographic-foil', visibleWhen: { key: 'backSide', equals: 'material' }, section: 'Finish' },
     { key: 'spread', label: 'Spread', type: 'slider', min: 0, max: 100, step: 1, default: 0, unit: '%', section: 'Layout' },
     { key: 'speed', label: 'Speed', type: 'slider', min: 0.1, max: 3, step: 0.05, default: 1, unit: '×', section: 'Motion' },
     { key: 'perspective', label: 'Perspective', type: 'slider', min: 0, max: 200, step: 1, default: 125, advanced: true, section: 'Depth' },
@@ -141,6 +143,7 @@ const poster: Template = {
       scale: (v.cardSize / 150) * 650 / BASE,
       alpha: seconds < start + peelDuration ? 1 : 0,
       backfaceColor: stickerBackColor(v),
+      backfaceMaterial: resolveBackfaceMaterial(v, 'image'),
     };
   },
 };
@@ -208,8 +211,9 @@ const stickerScatter: Template = {
     { key: 'angle', label: 'Angle', type: 'toggle', options: ['normal', 'random'], default: 'normal', section: 'Motion' },
     { key: 'curl', label: 'Curl', type: 'slider', min: 0, max: 100, step: 1, default: 15, unit: '%', section: 'Depth' },
     { key: 'amount', label: 'Amount', type: 'toggle', options: ['normal', 'random'], default: 'normal', section: 'Motion' },
-    { key: 'backSide', label: 'Back Side', type: 'toggle', options: ['image', 'color'], default: 'image', description: 'Repeat the image or use a solid color on the reverse.', section: 'Finish' },
+    { key: 'backSide', label: 'Back Side', type: 'pills', options: ['image', 'color', 'material'], optionLabels: { image: 'Image', color: 'Color', material: 'Material' }, default: 'image', description: 'Repeat the image, use a solid color, or apply a material on the reverse.', section: 'Finish' },
     { key: 'backColor', label: 'Back Color', type: 'color', default: '#FFFFFF', visibleWhen: { key: 'backSide', equals: 'color' }, section: 'Finish' },
+    { key: 'backMaterial', label: 'Back Material', type: 'select', options: BACK_MATERIAL_VALUES, optionLabels: BACK_MATERIAL_LABELS, default: 'holographic-foil', visibleWhen: { key: 'backSide', equals: 'material' }, section: 'Finish' },
     { key: 'stroke', label: 'Stroke', type: 'slider', min: 0, max: 30, step: 1, default: 0, section: 'Finish' },
     { key: 'spread', label: 'Spread', type: 'slider', min: 0, max: 100, step: 1, default: 42, unit: '%', section: 'Layout' },
     { key: 'perspective', label: 'Perspective', type: 'slider', min: 0, max: 200, step: 1, default: 125, advanced: true, section: 'Depth' },
@@ -239,6 +243,7 @@ const stickerScatter: Template = {
       rotationZ: p.rotation,
       curl: p.curl, scale: p.scale, alpha: p.alpha,
       backfaceColor: stickerBackColor(v),
+      backfaceMaterial: resolveBackfaceMaterial(v, 'image'),
     };
   },
 };
@@ -305,8 +310,9 @@ const stickerPeel: Template = {
     { key: 'angle', label: 'Angle', type: 'toggle', options: ['normal', 'random'], default: 'normal', description: 'Use the selected edge on every sticker or vary the edge per sticker.', section: 'Motion' },
     { key: 'curl', label: 'Curl', type: 'slider', min: 0, max: 100, step: 1, default: 15, unit: '%', section: 'Depth' },
     { key: 'amount', label: 'Amount', type: 'toggle', options: ['normal', 'random'], default: 'normal', section: 'Motion' },
-    { key: 'backSide', label: 'Back Side', type: 'toggle', options: ['image', 'color'], default: 'image', description: 'Repeat the image or use a solid color on the reverse.', section: 'Finish' },
+    { key: 'backSide', label: 'Back Side', type: 'pills', options: ['image', 'color', 'material'], optionLabels: { image: 'Image', color: 'Color', material: 'Material' }, default: 'image', description: 'Repeat the image, use a solid color, or apply a material on the reverse.', section: 'Finish' },
     { key: 'backColor', label: 'Back Color', type: 'color', default: '#FFFFFF', visibleWhen: { key: 'backSide', equals: 'color' }, section: 'Finish' },
+    { key: 'backMaterial', label: 'Back Material', type: 'select', options: BACK_MATERIAL_VALUES, optionLabels: BACK_MATERIAL_LABELS, default: 'holographic-foil', visibleWhen: { key: 'backSide', equals: 'material' }, section: 'Finish' },
     { key: 'stroke', label: 'Stroke', type: 'slider', min: 0, max: 30, step: 1, default: 0, section: 'Finish' },
     { key: 'spread', label: 'Spread', type: 'slider', min: 0, max: 100, step: 1, default: 0, unit: '%', section: 'Layout' },
     { key: 'perspective', label: 'Perspective', type: 'slider', min: 0, max: 200, step: 1, default: 125, advanced: true, section: 'Depth' },
@@ -336,6 +342,7 @@ const stickerPeel: Template = {
       scale: p.scale,
       alpha: 1,
       backfaceColor: stickerBackColor(v),
+      backfaceMaterial: resolveBackfaceMaterial(v, 'image'),
     };
   },
 };

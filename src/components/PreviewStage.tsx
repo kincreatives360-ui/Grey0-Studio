@@ -2,12 +2,17 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { SceneRenderer } from '@/lib/renderer';
-import type { IRenderer } from '@/lib/rendererTypes';
+import type { CardSlotBounds, IRenderer } from '@/lib/rendererTypes';
 import { setRendererInstance } from '@/lib/rendererInstance';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getTemplate } from '@/templates';
 import type { MotionTrack } from '@/lib/tracks';
 import SafeZoneOverlay from './SafeZoneOverlay';
+
+function cardSelectionId(hit: CardSlotBounds): string {
+  if (hit.assetId?.startsWith('text_')) return hit.assetId;
+  return `slot_${hit.trackId}_${hit.slotIndex}`;
+}
 
 /**
  * Resolves which rendering engine mounts into the stage:
@@ -73,6 +78,7 @@ export function useTracksLosingWebglFidelity(): string[] {
 export default function PreviewStage() {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
+  const canvasMountRef = useRef<HTMLDivElement>(null);
   const [activeCanvas, setActiveCanvas] = useState<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<IRenderer | null>(null);
   const rafRef = useRef<number>(0);
@@ -104,7 +110,9 @@ export default function PreviewStage() {
     // The canvas belongs to this exact renderer generation. Keeping it in a
     // local variable prevents an obsolete async Pixi init/cleanup from ever
     // claiming the canvas created for Three (or vice versa).
-    canvasHostRef.current?.replaceChildren(canvas);
+    // Mount into a dedicated empty container so React siblings (SafeZoneOverlay,
+    // Empty Scene card) are never wiped by replaceChildren().
+    canvasMountRef.current?.replaceChildren(canvas);
     setActiveCanvas(canvas);
 
     // Render only when there's something new to show: while playing (frame
@@ -342,14 +350,15 @@ export default function PreviewStage() {
     const canvasX = (e.clientX - rect.left) * scaleX;
     const canvasY = (e.clientY - rect.top) * scaleY;
 
-    const currentTrack = st.tracks.find((t) => t.id === st.activeTrackId) || st.tracks[0];
-    if (!currentTrack) return;
-
-    const isCustomCam = isControlTruthy(currentTrack.values?.cameraCustom);
     const hit = renderer.hitTestCard?.(canvasX, canvasY);
+    const currentTrack = st.tracks.find((t) => t.id === st.activeTrackId) || st.tracks[0];
+    const interactionTrack = hit
+      ? st.tracks.find((track) => track.id === hit.trackId) ?? currentTrack
+      : currentTrack;
+    if (!interactionTrack) return;
 
     if (hit) {
-      st.setSelectedCardId(hit.assetId ?? `slot_${hit.trackId}_${hit.slotIndex}`);
+      st.setSelectedCardId(cardSelectionId(hit));
       if (hit.trackId) {
         st.setActiveTrack(hit.trackId);
       }
@@ -357,6 +366,7 @@ export default function PreviewStage() {
       st.setSelectedCardId(null);
     }
 
+    const isCustomCam = isControlTruthy(interactionTrack.values?.cameraCustom);
     let mode: DragMode = 'transform';
     if (isCustomCam) {
       if (e.shiftKey || e.button === 1 || e.button === 2) {
@@ -366,8 +376,8 @@ export default function PreviewStage() {
       }
     } else {
       // When custom camera is off: regular offset or transform
-      const template = getTemplate(currentTrack.templateId);
-      const hasOffset = template?.controls?.some((c) => c.key === 'offset') || currentTrack.values?.offset !== undefined;
+      const template = getTemplate(interactionTrack.templateId);
+      const hasOffset = template?.controls?.some((c) => c.key === 'offset') || interactionTrack.values?.offset !== undefined;
       if (hasOffset) {
         mode = 'offset';
       } else {
@@ -375,26 +385,26 @@ export default function PreviewStage() {
       }
     }
 
-    const curOffset = currentTrack.values?.offset ?? { x: 0, y: 0 };
+    const curOffset = interactionTrack.values?.offset ?? { x: 0, y: 0 };
     dragRef.current = {
       mode,
-      trackId: currentTrack.id,
+      trackId: interactionTrack.id,
       startClientX: e.clientX,
       startClientY: e.clientY,
       startCanvasX: canvasX,
       startCanvasY: canvasY,
-      initPan: Number(currentTrack.values?.cameraPan ?? 0),
-      initTilt: Number(currentTrack.values?.cameraTilt ?? 0),
-      initDollyX: Number(currentTrack.values?.dollyX ?? 0),
-      initDollyY: Number(currentTrack.values?.dollyY ?? 0),
+      initPan: Number(interactionTrack.values?.cameraPan ?? 0),
+      initTilt: Number(interactionTrack.values?.cameraTilt ?? 0),
+      initDollyX: Number(interactionTrack.values?.dollyX ?? 0),
+      initDollyY: Number(interactionTrack.values?.dollyY ?? 0),
       initOffsetX: Number(curOffset.x ?? 0),
       initOffsetY: Number(curOffset.y ?? 0),
-      initTransformX: currentTrack.transform.x,
-      initTransformY: currentTrack.transform.y,
+      initTransformX: interactionTrack.transform.x,
+      initTransformY: interactionTrack.transform.y,
       moved: false,
     };
 
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
     canvas.style.cursor = 'grabbing';
   };
 
@@ -473,7 +483,7 @@ export default function PreviewStage() {
 
     const hit = renderer.hitTestCard?.(canvasX, canvasY);
     if (hit) {
-      st.setHoveredCardId(hit.assetId ?? `slot_${hit.trackId}_${hit.slotIndex}`);
+      st.setHoveredCardId(cardSelectionId(hit));
       canvas.style.cursor = hit.assetId?.startsWith('text_') ? 'grab' : 'pointer';
     } else {
       st.setHoveredCardId(null);
@@ -484,7 +494,9 @@ export default function PreviewStage() {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = null;
     try {
+      try {
       e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* ignore */ }
     } catch { /* ignore if not captured */ }
     if (stageRef.current) {
       const canvas = stageRef.current.querySelector('canvas');
@@ -545,7 +557,7 @@ export default function PreviewStage() {
 
     const hit = renderer.hitTestCard?.(canvasX, canvasY);
     if (hit) {
-      st.setSelectedCardId(hit.assetId ?? `slot_${hit.trackId}_${hit.slotIndex}`);
+      st.setSelectedCardId(cardSelectionId(hit));
       if (hit.trackId) {
         st.setActiveTrack(hit.trackId);
       }
@@ -566,6 +578,7 @@ export default function PreviewStage() {
       onClick={handleClick}
     >
       <div ref={canvasHostRef} className="stage-canvas-host" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+        <div ref={canvasMountRef} className="stage-canvas-mount" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }} />
         <SafeZoneOverlay canvasElement={activeCanvas} />
         {trackCount === 0 && !isInitializing && (
           <div className="pointer-events-auto absolute inset-0 flex items-center justify-center p-6">

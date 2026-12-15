@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
+import { ColorPickerTrigger } from './color-picker';
 import { EASING_OPTIONS, type KeyframeEasing, type Keyframe } from '@/lib/tracks';
 import { Trash2, ChevronLeft, ChevronRight, Activity, Clock, Sliders, Copy, Files, Clipboard } from 'lucide-react';
 
@@ -218,14 +219,12 @@ export default function KeyframePopover({
                 />
               ) : typeof (kf.value as unknown) === 'string' && /^#?[0-9a-fA-F]{6}$/.test(String(kf.value).trim()) ? (
                 <div className="flex items-center gap-2">
-                  <input
-                    type="color"
+                  <ColorPickerTrigger
                     value={String(kf.value).trim().startsWith('#') ? String(kf.value).trim() : `#${String(kf.value).trim()}`}
-                    onChange={(e) => {
-                      const next = String(kf.value).startsWith('#') ? e.target.value : e.target.value.slice(1);
+                    onChangeSolid={(hex) => {
+                      const next = String(kf.value).startsWith('#') ? hex : hex.slice(1);
                       setKeyframeValue(trackId, property, keyframeId, next);
                     }}
-                    className="w-7 h-7 rounded border border-[var(--line)] cursor-pointer bg-transparent"
                   />
                   <span className="text-xs font-mono">{String(kf.value)}</span>
                 </div>

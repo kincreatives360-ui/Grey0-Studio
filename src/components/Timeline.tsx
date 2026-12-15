@@ -20,6 +20,7 @@ import {
   Clipboard,
   Scissors,
   SlidersHorizontal,
+  Type,
 } from 'lucide-react';
 
 const DENSITY_HEIGHT: Record<TimelineDensity, string> = {
@@ -90,6 +91,8 @@ export default function Timeline({
   const tracks = useSceneStore((s) => s.tracks);
   const audioUrl = useSceneStore((s) => s.audioUrl);
   const addTrack = useSceneStore((s) => s.addTrack);
+  const addHeadingTrack = useSceneStore((s) => s.addHeadingTrack);
+  const setSelectedCardId = useSceneStore((s) => s.setSelectedCardId);
   const addAdjustmentTrack = useSceneStore((s) => s.addAdjustmentTrack);
   const reorderTracks = useSceneStore((s) => s.reorderTracks);
   const losingWebglFidelityIds = useSceneStore((s) => selectTracksLosingWebglFidelity(s.tracks));
@@ -455,15 +458,35 @@ export default function Timeline({
             <b>{formatDisplayTime(frame, fps, timeFormat)}</b> / {duration.toFixed(0)}s
           </span>
 
-          <button
-            type="button"
-            className="tl-kf-action-btn"
-            onClick={() => addTrack()}
-            title="Add layer"
-            aria-label="Add layer"
-          >
-            <Plus size={12} />
-          </button>
+          <details className="tl-add-layer-menu">
+            <summary className="tl-kf-action-btn" title="Add layer" aria-label="Add layer" aria-haspopup="true">
+              <Plus size={12} />
+            </summary>
+            <div className="tl-add-layer-options" aria-label="Layer type">
+              <button
+                type="button"
+                onClick={(event) => {
+                  addTrack();
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                }}
+              >
+                <SlidersHorizontal size={13} />
+                <span><b>Motion layer</b><small>Animate a template</small></span>
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  addHeadingTrack();
+                  const activeTrackId = useSceneStore.getState().activeTrackId;
+                  if (activeTrackId) setSelectedCardId(`text_${activeTrackId}`);
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                }}
+              >
+                <Type size={14} />
+                <span><b>Text / heading</b><small>Add an editable text layer</small></span>
+              </button>
+            </div>
+          </details>
 
           <button
             type="button"

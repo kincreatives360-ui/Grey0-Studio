@@ -315,7 +315,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   // to carousel silently, so a typo here would look like a duplicated layer.
   addTrack: (templateId) =>
     set((s) => {
-      const id = templateId ?? (s.activeTemplateId === 'parallax-01' ? 'carousel' : 'parallax-01');
+      const id = templateId || (s.activeTemplateId === 'parallax-01' ? 'carousel' : 'parallax-01');
       const track = makeTrack(id, `Layer ${s.tracks.length + 1}`);
       return projectActive([...s.tracks, track], track.id);
     }),
@@ -454,16 +454,22 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       return projectActive(tracks, nextId);
     }),
 
-  // The last track is never removed — the scene would have nothing to animate
-  // and every panel reads through the active track.
+  // An empty scene is a supported state; panels and renderers handle it directly.
   removeTrack: (id) =>
     set((s) => {
-      if (s.tracks.length <= 1) return {};
+      if (!s.tracks.some((track) => track.id === id)) return {};
       const tracks = s.tracks
         .filter((t) => t.id !== id)
         .map((t) => (t.morphTo?.targetTrackId === id ? { ...t, morphTo: undefined } : t));
-      const nextActive = s.activeTrackId === id ? tracks[tracks.length - 1].id : s.activeTrackId;
-      return projectActive(tracks, nextActive);
+      const nextActive = s.activeTrackId === id
+        ? tracks[tracks.length - 1]?.id ?? ''
+        : s.activeTrackId;
+      const removedSelection = s.selectedCardId === `text_${id}` || s.selectedCardId?.startsWith(`slot_${id}_`);
+      return {
+        ...projectActive(tracks, nextActive),
+        ...(s.activeTrackId === id || removedSelection ? { selectedCardId: null } : {}),
+        hoveredCardId: null,
+      };
     }),
 
   // Array order IS stacking order: later = drawn on top.
@@ -736,11 +742,19 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       // never throws and a catch would validate nothing. A stale id would then
       // silently animate as Runway under the wrong name.
       const tracks = rawTracks
-        .filter((t) => t.kind === 'text' || (typeof t.templateId === 'string' && t.templateId in templates))
+        .filter((t) => t.kind === 'text' || t.kind === 'adjustment' || (typeof t.templateId === 'string' && t.templateId in templates))
         .map((t) => {
           if (t.kind === 'text') {
             return {
               ...makeTextTrack(t.name || 'Heading', t),
+              ...t,
+              id: t.id || nid('track'),
+              transform: { ...DEFAULT_TRACK_TRANSFORM, ...(t.transform ?? {}) },
+            };
+          }
+          if (t.kind === 'adjustment') {
+            return {
+              ...makeAdjustmentTrack(t.name || 'Adjustment', t),
               ...t,
               id: t.id || nid('track'),
               transform: { ...DEFAULT_TRACK_TRANSFORM, ...(t.transform ?? {}) },

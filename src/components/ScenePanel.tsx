@@ -10,6 +10,8 @@ import TrackInspector from './TrackInspector';
 import HeadingInspector from './HeadingInspector';
 import TransitionsInspector from './TransitionsInspector';
 import CollapsibleSection from './CollapsibleSection';
+import RotationBall from './RotationBall';
+import SurfaceMaterialSection from './SurfaceMaterialSection';
 
 function resolveSection(def: ControlDef): 'Layout' | 'Motion' | 'Depth' | 'Finish' {
   if (def.section) return def.section;
@@ -33,6 +35,7 @@ function resolveSection(def: ControlDef): 'Layout' | 'Motion' | 'Depth' | 'Finis
 // Renders the SCENE + TIMING sections (no card wrapper — the page composes cards).
 export default function ScenePanel() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [cameraAdvancedOpen, setCameraAdvancedOpen] = useState(false);
   const activeTemplateId = useSceneStore((s) => s.activeTemplateId);
   const values = useSceneStore((s) => s.values);
   const setValue = useSceneStore((s) => s.setValue);
@@ -45,10 +48,49 @@ export default function ScenePanel() {
 
   const template = getTemplate(activeTemplateId);
   const visibleControls = template.controls.filter((def) => controlVisible(def, values, template.controls));
-  const primaryControls = visibleControls.filter((def) => !def.advanced);
-  const advancedControls = visibleControls.filter((def) => def.advanced);
+  const hasCameraControls = template.controls.some((def) => def.key === 'cameraCustom');
+  const displacementDef = template.controls.find((def) => def.key === 'displacementMode');
+  const cameraPanelKeys = new Set([
+    'cameraCustom',
+    'viewPreset',
+    'fov',
+    'dollyX',
+    'dollyY',
+    'dollyZ',
+    'cameraTilt',
+    'cameraPan',
+    'cameraRoll',
+    'trackCard',
+    'cameraShake',
+    'enableDoF',
+    'pickFocus',
+    'focusDist',
+    'focusBlur',
+    'aperture',
+    ...(hasCameraControls ? ['zoom', 'perspective', 'shadow'] : []),
+  ]);
+  const primaryControls = visibleControls.filter(
+    (def) => !def.advanced && def.key !== 'displacementMode' && !(hasCameraControls && cameraPanelKeys.has(def.key))
+  );
+  const advancedControls = visibleControls.filter(
+    (def) => def.advanced && def.key !== 'displacementMode' && !(hasCameraControls && cameraPanelKeys.has(def.key))
+  );
   const sections = ['Layout', 'Motion', 'Depth', 'Finish'] as const;
   const hasSections = primaryControls.length > 3 || primaryControls.some((def) => def.section);
+
+  const zoomDef = template.controls.find((d) => d.key === 'zoom') ?? template.controls.find((d) => d.key === 'dollyZ');
+  const perspectiveDef = template.controls.find((d) => d.key === 'perspective') ?? template.controls.find((d) => d.key === 'fov');
+  const shadowDef = template.controls.find((d) => d.key === 'shadow');
+  const extraCameraControls = visibleControls.filter(
+    (def) =>
+      cameraPanelKeys.has(def.key) &&
+      def.key !== 'cameraTilt' &&
+      def.key !== 'cameraPan' &&
+      def.key !== 'cameraRoll' &&
+      def.key !== zoomDef?.key &&
+      def.key !== perspectiveDef?.key &&
+      def.key !== shadowDef?.key
+  );
 
   const addTrack = useSceneStore((s) => s.addTrack);
   const addHeadingTrack = useSceneStore((s) => s.addHeadingTrack);
@@ -80,7 +122,7 @@ export default function ScenePanel() {
       <>
         <HeadingInspector track={activeTrack} />
         <div className="hairline" />
-        <CollapsibleSection title="Timing" defaultOpen={false}>
+        <CollapsibleSection title="Scene duration" defaultOpen={false}>
           <ControlRow
             def={{ key: '_duration', label: 'Duration', type: 'slider', min: 1, max: 60, step: 1, default: 8 }}
             value={duration}
@@ -158,6 +200,107 @@ export default function ScenePanel() {
       </CollapsibleSection>
 
       <div className="hairline" />
+
+      {hasCameraControls && (
+        <>
+          <div className="ctl-section" style={{ padding: '10px 12px' }}>
+            <RotationBall
+              value={{
+                x: Number(values.cameraTilt ?? 0),
+                y: Number(values.cameraPan ?? 0),
+                z: Number(values.cameraRoll ?? 0),
+              }}
+              onChange={(rot) => {
+                if (values.cameraCustom !== 'on' && values.cameraCustom !== true) {
+                  setValue('cameraCustom', 'on');
+                }
+                setValue('cameraTilt', rot.x);
+                setValue('cameraPan', rot.y);
+                setValue('cameraRoll', rot.z);
+              }}
+            />
+          </div>
+          <div className="hairline" />
+        </>
+      )}
+
+      {template.meta.engine === 'webgl' && (
+        <>
+          <SurfaceMaterialSection
+            values={values}
+            onChange={setValue}
+            showBackFaceControls={!template.controls.some((d) => d.key === 'backSide' || d.key === 'faces')}
+          />
+          <div className="hairline" />
+        </>
+      )}
+
+      {displacementDef && (
+        <>
+          <CollapsibleSection title="Displacement" defaultOpen={hasCameraControls}>
+            <ControlRow
+              def={displacementDef}
+              value={values[displacementDef.key]}
+              onChange={(val) => setValue(displacementDef.key, val)}
+            />
+          </CollapsibleSection>
+          <div className="hairline" />
+        </>
+      )}
+
+      {hasCameraControls && (
+        <>
+          <CollapsibleSection title="Camera" defaultOpen>
+            {zoomDef && (
+              <ControlRow
+                def={zoomDef.key === 'dollyZ' ? { ...zoomDef, label: 'Zoom' } : zoomDef}
+                value={values[zoomDef.key]}
+                onChange={(val) => {
+                  if (zoomDef.key === 'dollyZ' && values.cameraCustom !== 'on' && values.cameraCustom !== true) {
+                    setValue('cameraCustom', 'on');
+                  }
+                  setValue(zoomDef.key, val);
+                }}
+              />
+            )}
+            {perspectiveDef && (
+              <ControlRow
+                def={perspectiveDef.key === 'fov' ? { ...perspectiveDef, label: 'Perspective' } : perspectiveDef}
+                value={values[perspectiveDef.key]}
+                onChange={(val) => {
+                  if (perspectiveDef.key === 'fov' && values.cameraCustom !== 'on' && values.cameraCustom !== true) {
+                    setValue('cameraCustom', 'on');
+                  }
+                  setValue(perspectiveDef.key, val);
+                }}
+              />
+            )}
+            {shadowDef && (
+              <ControlRow
+                def={shadowDef}
+                value={values[shadowDef.key]}
+                onChange={(val) => setValue(shadowDef.key, val)}
+              />
+            )}
+            {extraCameraControls.length > 0 && (
+              <div className="ctl-advanced">
+                <button
+                  type="button"
+                  className="ctl-advanced-toggle"
+                  aria-expanded={cameraAdvancedOpen}
+                  onClick={() => setCameraAdvancedOpen((open) => !open)}
+                >
+                  Advanced camera <span>{cameraAdvancedOpen ? '−' : '+'}</span>
+                </button>
+                {cameraAdvancedOpen && extraCameraControls.map((def) => (
+                  <ControlRow key={def.key} def={def} value={values[def.key]} onChange={(val) => setValue(def.key, val)} />
+                ))}
+              </div>
+            )}
+          </CollapsibleSection>
+          <div className="hairline" />
+        </>
+      )}
 
       <TrackInspector />
       <div className="hairline" />

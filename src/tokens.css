@@ -100,6 +100,24 @@
   --t-smooth: 220ms;
   --t-panel: 360ms;
   --ease-slick: cubic-bezier(0.22, 1, 0.36, 1);
+  /* ---- Semantic & Alias Tokens (used by Template Intelligence & modals) ---- */
+  --bg:           var(--stage);
+  --bg-secondary: var(--card);
+  --bg-tertiary:  var(--card-inset);
+  --border:       var(--line);
+  --radius-sm:    var(--r-chip);
+  --radius-md:    var(--r-seg);
+  --radius-lg:    var(--r-card);
+  --radius-full:  9999px;
+  --shadow-sm:    0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-lg:    0 12px 32px var(--stage-shadow);
+  --success:      #16a34a;
+  --success-soft: rgba(22, 163, 74, 0.12);
+  --warning:      #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.12);
+  --error:        #dc2626;
+  --error-soft:   rgba(220, 38, 38, 0.12);
+
   /* ---- Unified Accent & Primary Buttons (#0055ff across Light & Dark) ---- */
   --accent: #0055ff;
   --accent-hover: #0046d6;
@@ -108,6 +126,14 @@
   --accent-glow: rgba(0, 85, 255, 0.30);
   --btn-primary-bg: var(--accent);
   --btn-primary-fg: var(--accent-fg);
+  --shadow-sm:    0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg:    0 14px 36px rgba(0, 0, 0, 0.52);
+  --success:      #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.14);
+  --warning:      #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --error:        #ef4444;
+  --error-soft:   rgba(239, 68, 68, 0.14);
 }
 
 :root[data-theme="dark"] {
@@ -148,4 +174,12 @@
   --accent-glow: rgba(0, 85, 255, 0.34);
   --btn-primary-bg: var(--accent);
   --btn-primary-fg: var(--accent-fg);
+  --shadow-sm:    0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg:    0 14px 36px rgba(0, 0, 0, 0.52);
+  --success:      #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.14);
+  --warning:      #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --error:        #ef4444;
+  --error-soft:   rgba(239, 68, 68, 0.14);
 }

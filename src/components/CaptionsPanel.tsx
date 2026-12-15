@@ -4,6 +4,7 @@ import { useSceneStore } from '@/store/useSceneStore';
 import { BLEND_MODES, BLEND_MODE_GROUPS, TEXT_FONT_OPTIONS, type BlendMode } from '@/lib/tracks';
 import { ControlRow } from './Controls';
 import CollapsibleSection from './CollapsibleSection';
+import { ColorPickerTrigger } from './color-picker';
 
 const FONT_OPTIONS = [...TEXT_FONT_OPTIONS];
 const STYLE_OPTIONS = ['Light', 'Regular', 'Medium', 'Bold'] as const;
@@ -82,10 +83,9 @@ export default function CaptionsPanel() {
               <label className="ctl-label">Text Color</label>
               <div className="ctl-input">
                 <div className="color">
-                  <input
-                    type="color"
+                  <ColorPickerTrigger
                     value={`#${(captions.color || 'ffffff').replace(/^#/, '')}`}
-                    onChange={(e) => setCaptions({ color: e.target.value.replace(/^#/, '') })}
+                    onChangeSolid={(hex) => setCaptions({ color: hex.replace(/^#/, '') })}
                   />
                   <input
                     className="field"

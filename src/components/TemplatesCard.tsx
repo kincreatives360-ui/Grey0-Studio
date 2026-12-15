@@ -1,90 +1,33 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Grid2X2, List, Search, X } from 'lucide-react';
 import { useSceneStore } from '@/store/useSceneStore';
-import { catalogTemplateList, templateList, templateGroups, getTemplate } from '@/templates';
+import { catalogTemplateList, getTemplate, templateList } from '@/templates';
 import type { Template } from '@/lib/types';
-import TemplateThumb from './TemplateThumb';
+import {
+  filterCatalogTemplates,
+  similarTemplatesFor,
+  type IntentFilterId,
+} from '@/lib/templateIntent';
 import { ControlRow } from './Controls';
 import { useMobileInteractions } from './MobileInteractions';
+import { TemplateCardItem } from './templates/TemplateCardItem';
 
-const Chevron = ({ dir = 'right' }: { dir?: 'right' | 'left' }) => (
-  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style={dir === 'left' ? { transform: 'rotate(180deg)' } : undefined}>
-    <path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
-  </svg>
-);
+const INTENT_PILLS: Array<{ id: IntentFilterId; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: '3d', label: '3D' },
+  { id: 'orbit', label: 'Orbit' },
+  { id: 'carousel', label: 'Carousel' },
+  { id: 'grid', label: 'Grid' },
+  { id: 'flip', label: 'Flip' },
+  { id: 'spiral', label: 'Spiral' },
+  { id: 'wave', label: 'Wave' },
+  { id: 'scroll', label: 'Scroll' },
+  { id: 'transition', label: 'Transition' },
+  { id: 'favorites', label: 'Favorites' },
+];
 
-const Heart = ({ filled, size = 12 }: { filled: boolean; size?: number }) => (
-  <svg width={size} height={size} viewBox="-1 -1 18 18" fill={filled ? 'currentColor' : 'none'} aria-hidden="true">
-    <path
-      d="M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314z"
-      stroke="currentColor" strokeWidth={filled ? 0 : 1.6} strokeLinejoin="round"
-    />
-  </svg>
-);
-
-// Favourites resolve through the CATALOGUE, not the full registry: a template
-// withheld from every picker must stay withheld even if it was hearted before
-// it was hidden. See HIDDEN_CATALOG_GROUPS in templates/index.ts.
-const catalogById = new Map(catalogTemplateList.map((t) => [t.meta.id, t]));
-
-// The favourites shelf shares the accordion's open/closed state, so opening it
-// collapses whichever family was open — one panel at a time, as before.
-const FAVORITES_GROUP = 'Favorites';
-
-// One card, used by the favourites shelf, the search results and the group
-// accordion alike. It is a div rather than a button because it now nests one:
-// a button inside a button is invalid markup and React will not hydrate it.
-function TemplateCard({
-  template,
-  active,
-  favorite,
-  autoPreview,
-  onPick,
-  onToggleFavorite,
-}: {
-  template: Template;
-  active: boolean;
-  favorite: boolean;
-  autoPreview?: boolean;
-  onPick: (id: string) => void;
-  onToggleFavorite: (id: string) => void;
-}) {
-  const { id, name, isNew } = template.meta;
-  return (
-    <div
-      className={`tpl-card ${active ? 'active' : ''}`}
-      role="button"
-      tabIndex={0}
-      onClick={() => onPick(id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onPick(id);
-        }
-      }}
-    >
-      <button
-        className={`icon-btn tpl-fav ${favorite ? 'on' : ''}`}
-        aria-pressed={favorite}
-        aria-label={favorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
-        title={favorite ? 'Remove from favorites' : 'Add to favorites'}
-        onClick={(e) => { e.stopPropagation(); onToggleFavorite(id); }}
-      >
-        <Heart filled={favorite} size={14} />
-      </button>
-      <TemplateThumb template={template} autoPreview={autoPreview} />
-      {isNew && <span className="tpl-new-dot" title="New" aria-label="New" />}
-      <span className="tpl-card-label">{name}</span>
-    </div>
-  );
-}
-
-// `controlsInline` adds a third drill level — Group ▸ Template ▸ Sliders —
-// used by board mode, which has no middle column to show a template's own
-// controls in. Selecting a template opens its sliders right here, over the same
-// left bar, keeping the search and back that already exist. Off (2D/web), the
-// card behaves exactly as before: selecting only sets the active template.
 export default function TemplatesCard({
   controlsInline = false,
   onSelect,
@@ -94,7 +37,7 @@ export default function TemplatesCard({
   onSelect?: () => void;
   customPresetsEnabled?: boolean;
 }) {
-  const mobile = useMobileInteractions();
+  const { isMobile } = useMobileInteractions();
   const activeTemplateId = useSceneStore((s) => s.activeTemplateId);
   const setActiveTemplate = useSceneStore((s) => s.setActiveTemplate);
   const values = useSceneStore((s) => s.values);
@@ -107,38 +50,57 @@ export default function TemplatesCard({
   const favoriteTemplateIds = useSceneStore((s) => s.favoriteTemplateIds);
   const loadFavorites = useSceneStore((s) => s.loadFavorites);
   const toggleFavorite = useSceneStore((s) => s.toggleFavorite);
+
   const [tab, setTab] = useState<'templates' | 'custom'>('templates');
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
-  // board mode: the selected template's sliders are open in the left bar.
-  const [showControls, setShowControls] = useState(false);
   const [query, setQuery] = useState('');
+  const [intentFilter, setIntentFilter] = useState<IntentFilterId>('all');
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [presetName, setPresetName] = useState('');
+  const [showControls, setShowControls] = useState(false);
+  const [templateView, setTemplateView] = useState<'grid' | 'list'>('grid');
 
-  // saved presets live in localStorage — pick them up after mount
   useEffect(() => {
     if (customPresetsEnabled) loadCustomPresets();
   }, [customPresetsEnabled, loadCustomPresets]);
 
-  // Favourites are part of the catalogue, not the preset library, so they load
-  // on every surface that shows templates — mobile included.
-  useEffect(() => { loadFavorites(); }, [loadFavorites]);
+  useEffect(() => {
+    loadFavorites();
+  }, [loadFavorites]);
 
-  // Mobile deliberately exposes only the template catalogue. Keeping this as
-  // a derived value prevents custom state from leaking in if the prop changes.
   const activeTab = customPresetsEnabled ? tab : 'templates';
-
   const activeMeta = templateList.find((t) => t.meta.id === activeTemplateId)?.meta;
 
-  // Select a template. In board mode this also drills into its sliders.
+  const isFiltering = query.trim().length > 0 || intentFilter !== 'all';
+
+  const filteredTemplates = useMemo(
+    () =>
+      filterCatalogTemplates(catalogTemplateList, {
+        query,
+        filter: intentFilter,
+        favoriteIds: favoriteTemplateIds,
+      }),
+    [query, intentFilter, favoriteTemplateIds],
+  );
+
+  const groups = useMemo(() => {
+    const map = new Map<string, Template[]>();
+    for (const t of catalogTemplateList) {
+      const list = map.get(t.meta.group) ?? [];
+      list.push(t);
+      map.set(t.meta.group, list);
+    }
+    return Array.from(map.entries()).map(([group, items]) => ({ group, items }));
+  }, []);
+
+  const similarTemplates = useMemo(
+    () => (activeTemplateId ? similarTemplatesFor(catalogTemplateList, activeTemplateId, 4) : []),
+    [activeTemplateId],
+  );
+
   const pick = (id: string) => {
     setActiveTemplate(id);
     if (controlsInline) setShowControls(true);
-    onSelect?.();
-  };
-
-  const pickCustom = (id: string) => {
-    applyCustomPreset(id);
     onSelect?.();
   };
 
@@ -150,191 +112,232 @@ export default function TemplatesCard({
     setTab('custom');
   };
 
-  const q = query.trim().toLowerCase();
-  const searching = q.length > 0;
-  const matches = catalogTemplateList.filter(
-    (t) => t.meta.name.toLowerCase().includes(q) || t.meta.group.toLowerCase().includes(q)
-  );
-
   const isFavorite = (id: string) => favoriteTemplateIds.includes(id);
-  // Kept in heart order (oldest first), and silently skipping ids the current
-  // catalogue no longer publishes rather than dropping them from storage — a
-  // family that comes back from hiding should bring its hearts with it.
-  const favorites = favoriteTemplateIds
-    .map((id) => catalogById.get(id))
-    .filter((t): t is Template => Boolean(t));
-  const favoritesOpen = openGroup === FAVORITES_GROUP;
+
+  if (controlsInline && showControls && activeMeta) {
+    const tpl = getTemplate(activeTemplateId);
+    return (
+      <section className="card templates">
+        <div className="tpl-head">
+          <button type="button" className="tpl-back" onClick={() => setShowControls(false)}>
+            <ChevronLeft size={13} />
+            <span>{activeMeta.name}</span>
+          </button>
+        </div>
+        <div className="tpl-list">
+          {tpl.controls.map((def) => (
+            <ControlRow
+              key={def.key}
+              def={def}
+              value={values[def.key] ?? def.default}
+              onChange={(val) => setValue(def.key, val)}
+            />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="card templates">
       <div className="tpl-head">
         <div className="tpl-head-row">
-          {customPresetsEnabled && (
-            <div className="tabs">
-              <button className={`tab ${activeTab === 'templates' ? 'active' : ''}`} onClick={() => setTab('templates')}>Templates</button>
-              <button className={`tab ${activeTab === 'custom' ? 'active' : ''}`} onClick={() => setTab('custom')}>Custom</button>
+          {customPresetsEnabled ? (
+            <div className="segmented">
+              <button
+                type="button"
+                className={`seg ${activeTab === 'templates' ? 'active' : ''}`}
+                onClick={() => setTab('templates')}
+              >
+                Templates
+              </button>
+              <button
+                type="button"
+                className={`seg ${activeTab === 'custom' ? 'active' : ''}`}
+                onClick={() => setTab('custom')}
+              >
+                Custom
+              </button>
+            </div>
+          ) : <span className="eyebrow">Templates</span>}
+          {activeTab === 'templates' && (
+            <div className="tpl-view-toggle" role="group" aria-label="Template view">
+              <button type="button" className={templateView === 'grid' ? 'active' : ''} aria-label="Grid view" aria-pressed={templateView === 'grid'} onClick={() => setTemplateView('grid')}>
+                <Grid2X2 size={13} />
+              </button>
+              <button type="button" className={templateView === 'list' ? 'active' : ''} aria-label="List view" aria-pressed={templateView === 'list'} onClick={() => setTemplateView('list')}>
+                <List size={14} />
+              </button>
             </div>
           )}
         </div>
 
-        <div className="searchbox">
-          <span className="ico">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.4"/><path d="M11 11l3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>
-          </span>
-          <input
-            placeholder={activeTab === 'custom' ? 'Search custom presets' : `Search ${catalogTemplateList.length} templates`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
+        {activeTab === 'templates' && (
+          <div className="searchbox">
+            <Search size={13} className="search-ico" />
+            <input
+              type="text"
+              placeholder="Search or describe (e.g. 3d orbit)"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="tpl-list">
+      {activeTab === 'templates' && (
+        <div className="tpl-intent-bar" role="group" aria-label="Filter templates by motion">
+          {INTENT_PILLS.map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              className={`tpl-intent-pill ${intentFilter === pill.id ? 'active' : ''}`}
+              onClick={() => setIntentFilter(intentFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id)}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className={`tpl-list ${activeTab === 'templates' ? `tpl-list--${templateView}` : ''}`}>
         {activeTab === 'custom' ? (
           customPresets.length === 0 ? (
-            <div className="tpl-empty-state">
-              <div className="tpl-empty-title">No custom presets yet</div>
-              <p className="tpl-empty-desc">Save your current scene settings, palette, and easing as a reusable preset.</p>
-              <button type="button" className="btn solid" onClick={() => setNaming(true)}>Save Current Scene</button>
+            <div className="tpl-empty">
+              No custom presets yet. Adjust any template and save it below.
             </div>
           ) : (
-            <div className="tpl-grid">
-              {customPresets.map((p) => {
-                const base = templateList.find((t) => t.meta.id === p.templateId);
-                return (
-                  <div
-                    key={p.id}
-                    className="tpl-card tpl-card-custom"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => pickCustom(p.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        pickCustom(p.id);
-                      }
+            <div className="tpl-custom-list">
+              {customPresets.map((p) => (
+                <div key={p.id} className="tpl-custom-item">
+                  <button
+                    type="button"
+                    className="tpl-custom-open"
+                    onClick={() => {
+                      applyCustomPreset(p.id);
+                      onSelect?.();
                     }}
                   >
-                    {base && <TemplateThumb template={base} />}
-                    <span className="tpl-card-label">{p.name}</span>
-                    <button
-                      className="icon-btn tpl-del"
-                      title="Delete preset"
-                      onClick={(e) => { e.stopPropagation(); deleteCustomPreset(p.id); }}
-                    >
-                      <svg width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
-                    </button>
-                  </div>
-                );
-              })}
+                    <span className="tpl-name">{p.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Delete preset"
+                    aria-label={`Delete ${p.name}`}
+                    onClick={() => deleteCustomPreset(p.id)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
             </div>
           )
-        ) : searching ? (
-          // flat results across all groups while searching
-          <div className="tpl-grid">
-            {matches.map((t) => (
-              <TemplateCard
-                key={t.meta.id}
-                template={t}
-                active={activeTemplateId === t.meta.id}
-                favorite={isFavorite(t.meta.id)}
-                onPick={pick}
-                onToggleFavorite={toggleFavorite}
-              />
-            ))}
-          </div>
-        ) : controlsInline && showControls ? (
-          // board mode third level: the selected template's own sliders
+        ) : isFiltering ? (
           <>
-            <div className="tpl-group-head">
-              <button className="tpl-back" onClick={() => setShowControls(false)}>
-                <Chevron dir="left" />
+            <div className="tpl-intent-summary">
+              <span>{filteredTemplates.length} matching</span>
+              <button
+                type="button"
+                className="tpl-intent-clear"
+                onClick={() => {
+                  setQuery('');
+                  setIntentFilter('all');
+                }}
+              >
+                Clear
               </button>
-              <span className="tpl-group-title">{activeMeta?.name ?? 'Controls'}</span>
             </div>
-            <div className="section-body">
-              {getTemplate(activeTemplateId).controls
-                // count is owned by the board (its Cards slider), not the template
-                .filter((def) => def.key !== 'count')
-                .map((def) => (
-                  <ControlRow
-                    key={def.key}
-                    def={def}
-                    value={values[def.key]}
-                    onChange={(val) => setValue(def.key, val)}
+            {filteredTemplates.length === 0 ? (
+              <div className="tpl-empty">No templates match your filter.</div>
+            ) : (
+              <div className="tpl-grid">
+                {filteredTemplates.map((t) => (
+                  <TemplateCardItem
+                    key={t.meta.id}
+                    template={t}
+                    active={activeTemplateId === t.meta.id}
+                    favorite={isFavorite(t.meta.id)}
+                    autoPreview={isMobile}
+                    onPick={pick}
+                    onToggleFavorite={toggleFavorite}
                   />
                 ))}
-            </div>
+              </div>
+            )}
           </>
         ) : (
-          // Accordion: keep catalogue context while showing one group's models.
           <>
-            {/* Favourites ride above the families, right under the search, so
-                the shelf the user built is the first thing the catalogue
-                offers. It stays visible when empty — that row is how the
-                heart on a card is discovered in the first place. */}
-            <div className={`tpl-accordion tpl-accordion-fav ${favoritesOpen ? 'open' : ''}`}>
-              <button
-                className={`tpl-item ${favoritesOpen ? 'active' : ''}`}
-                onClick={() => setOpenGroup(favoritesOpen ? null : FAVORITES_GROUP)}
-                aria-expanded={favoritesOpen}
-                aria-controls="template-group-favorites"
-              >
-                <span className="tpl-fav-ico"><Heart filled={favorites.length > 0} /></span>
-                <span className="tpl-name">{FAVORITES_GROUP}</span>
-                {favorites.length > 0 && <span className="tpl-fav-count">{favorites.length}</span>}
-                <span className="tpl-accordion-chevron"><Chevron /></span>
-              </button>
-              {favoritesOpen && (
-                favorites.length === 0 ? (
-                  <div id="template-group-favorites" className="tpl-fav-empty">
-                    Tap the heart on any template to keep it here.
-                  </div>
-                ) : (
-                  <div id="template-group-favorites" className="tpl-grid tpl-grid-accordion">
-                    {favorites.map((t) => (
-                      <TemplateCard
+            {similarTemplates.length > 0 && (
+              <div className={`tpl-accordion ${openGroup === '__similar' ? 'open' : ''}`}>
+                <button
+                  type="button"
+                  className={`tpl-item ${openGroup === '__similar' ? 'active' : ''}`}
+                  onClick={() => setOpenGroup(openGroup === '__similar' ? null : '__similar')}
+                >
+                  <span className="tpl-name">Similar to current</span>
+                  <span className="tpl-count">{similarTemplates.length}</span>
+                  <span className="tpl-accordion-chevron">
+                    <ChevronRight size={12} />
+                  </span>
+                </button>
+                {openGroup === '__similar' && (
+                  <div className="tpl-grid tpl-grid-accordion">
+                    {similarTemplates.map((t) => (
+                      <TemplateCardItem
                         key={t.meta.id}
                         template={t}
                         active={activeTemplateId === t.meta.id}
-                        favorite
-                        autoPreview={mobile.isMobile}
+                        favorite={isFavorite(t.meta.id)}
+                        autoPreview={isMobile}
                         onPick={pick}
                         onToggleFavorite={toggleFavorite}
                       />
                     ))}
                   </div>
-                )
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
-            {templateGroups.map(({ group: name, items }) => {
+            {groups.map(({ group: name, items }) => {
               const activeHere = items.some((t) => t.meta.id === activeTemplateId);
               const isOpen = openGroup === name;
-              const panelId = `template-group-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
               return (
                 <div key={name} className={`tpl-accordion ${isOpen ? 'open' : ''}`}>
                   <button
+                    type="button"
                     className={`tpl-item ${activeHere || isOpen ? 'active' : ''}`}
                     onClick={() => setOpenGroup(isOpen ? null : name)}
                     aria-expanded={isOpen}
-                    aria-controls={panelId}
                   >
                     <span className="tpl-name">{name}</span>
-                    <span className="tpl-count" title={`${items.length} templates`}>{items.length}</span>
-                    {/* A family is new if any of its presets is, so the marker
-                        shows on the collapsed list without opening the group. */}
-                    {items.some((t) => t.meta.isNew) && <span className="tpl-new-inline-dot" title="Contains new templates" aria-label="New" />}
-                    <span className="tpl-accordion-chevron"><Chevron /></span>
+                    <span className="tpl-count">{items.length}</span>
+                    {items.some((t) => t.meta.isNew) && (
+                      <span className="tpl-new-inline-dot" title="Contains new templates" />
+                    )}
+                    <span className="tpl-accordion-chevron">
+                      <ChevronRight size={12} />
+                    </span>
                   </button>
                   {isOpen && (
-                    <div id={panelId} className="tpl-grid tpl-grid-accordion">
+                    <div className="tpl-grid tpl-grid-accordion">
                       {items.map((t) => (
-                        <TemplateCard
+                        <TemplateCardItem
                           key={t.meta.id}
                           template={t}
                           active={activeTemplateId === t.meta.id}
                           favorite={isFavorite(t.meta.id)}
-                          autoPreview={mobile.isMobile}
+                          autoPreview={isMobile}
                           onPick={pick}
                           onToggleFavorite={toggleFavorite}
                         />
@@ -360,13 +363,20 @@ export default function TemplatesCard({
                 onChange={(e) => setPresetName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') commitPreset();
-                  if (e.key === 'Escape') { setNaming(false); setPresetName(''); }
+                  if (e.key === 'Escape') {
+                    setNaming(false);
+                    setPresetName('');
+                  }
                 }}
               />
-              <button type="button" className="btn solid" onClick={commitPreset}>Save</button>
+              <button type="button" className="btn solid" onClick={commitPreset}>
+                Save
+              </button>
             </div>
           ) : (
-            <button type="button" className="btn full" onClick={() => setNaming(true)}>Save as custom</button>
+            <button type="button" className="btn full" onClick={() => setNaming(true)}>
+              Save as custom
+            </button>
           )}
         </div>
       )}

@@ -131,7 +131,7 @@ export default function TrackLane({
   const onPointerDown = (clip: MotionTrack, mode: DragMode) => (e: React.PointerEvent) => {
     e.stopPropagation();
     setActiveTrack(clip.id);
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
     const win = trackWindow(clip, totalFrames);
     dragRef.current = { clipId: clip.id, mode, startX: e.clientX, inF: win.inFrame, outF: win.outFrame, moved: false };
   };
@@ -165,7 +165,7 @@ export default function TrackLane({
     e.stopPropagation();
     setActiveTrack(track.id);
     setSelectedKeyframe({ trackId: track.id, property, keyframeId: kf.id });
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
     kfDragRef.current = {
       property,
       keyframeId: kf.id,
@@ -322,8 +322,7 @@ export default function TrackLane({
 
           <button
             className="tl-lane-btn danger"
-            title={trackCount > 1 ? 'Remove layer' : 'The last layer can’t be removed'}
-            disabled={trackCount <= 1}
+            title="Remove layer"
             onClick={(e) => {
               e.stopPropagation();
               removeTrack(track.id);

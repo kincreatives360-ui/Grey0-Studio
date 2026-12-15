@@ -10,6 +10,13 @@ import { orbit3dVariants } from './orbit3d';
 import { spinVariants } from './spin';
 import { revolveVariants } from './revolve';
 import { stackVariants } from './stack';
+import { stackArcVariants } from './stackArc';
+import { movoFramesVariants } from './movoFrames';
+import { movoPaperVariants } from './movoPaper';
+import { movoSphereVariants } from './movoSphere';
+import { movoTwistVariants } from './movoTwist';
+import { movoShowcaseVariants } from './movoShowcase';
+import { movoSliderVariants } from './movoSliders';
 import { storiesVariants } from './stories';
 import { flickerVariants, flickerRefVariants } from './flicker';
 import { fieldVariants } from './field';
@@ -98,6 +105,13 @@ const rawTemplateList: Template[] = [
   ...spinVariants,
   ...revolveVariants,
   ...stackVariants,
+  ...stackArcVariants,
+  ...movoFramesVariants,
+  ...movoPaperVariants,
+  ...movoSphereVariants,
+  ...movoTwistVariants,
+  ...movoShowcaseVariants,
+  ...movoSliderVariants,
   ...wheelVariants,
   ...wheelEllipseVariants,
   ...fieldVariants,

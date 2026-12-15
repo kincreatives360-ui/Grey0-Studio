@@ -54,6 +54,7 @@ export interface BackgroundSettings {
   alpha: number;
   gradient: boolean;
   color2: string;
+  noise?: number;
   gradientSpec?: GradientSpec;
   imageUrl: string | null;
   imageFit?: 'fit' | 'fill' | 'contain' | 'cover';

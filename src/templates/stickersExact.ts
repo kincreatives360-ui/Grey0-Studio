@@ -1,4 +1,5 @@
 import type { Template, TransformCtx } from '@/lib/types';
+import { BACK_MATERIAL_LABELS, BACK_MATERIAL_VALUES, resolveBackfaceMaterial } from '@/lib/materials';
 import { variant } from './variant';
 
 const BASE = 340;
@@ -238,8 +239,9 @@ const sharedControls: Template['controls'] = [
   { key: 'peelAmount', label: 'Peel', type: 'slider', min: 0, max: 100, step: 1, default: 30, unit: '%', section: 'Motion' },
   { key: 'curl', label: 'Curl', type: 'slider', min: 1, max: 100, step: 1, default: 15, unit: '%', section: 'Depth' },
   { key: 'amount', label: 'Amount', type: 'toggle', options: ['normal', 'random'], default: 'normal', section: 'Motion' },
-  { key: 'backSide', label: 'Back Side', type: 'toggle', options: ['image', 'color'], default: 'color', description: 'The color is rendered on the reverse, behind the image.', section: 'Finish' },
+  { key: 'backSide', label: 'Back Side', type: 'pills', options: ['image', 'color', 'material'], optionLabels: { image: 'Image', color: 'Color', material: 'Material' }, default: 'color', description: 'Repeat the image, use a solid color, or apply a material on the reverse.', section: 'Finish' },
   { key: 'backColor', label: 'Back Color', type: 'color', default: '#FFFFFF', visibleWhen: { key: 'backSide', equals: 'color' }, section: 'Finish' },
+  { key: 'backMaterial', label: 'Back Material', type: 'select', options: BACK_MATERIAL_VALUES, optionLabels: BACK_MATERIAL_LABELS, default: 'holographic-foil', visibleWhen: { key: 'backSide', equals: 'material' }, section: 'Finish' },
   { key: 'stroke', label: 'Stroke', type: 'slider', min: 0, max: 30, step: 1, default: 0, section: 'Finish' },
   { key: 'spread', label: 'Spread', type: 'slider', min: 0, max: 100, step: 1, default: 0, unit: '%', section: 'Layout' },
   { key: 'perspective', label: 'Perspective', type: 'slider', min: 0, max: 200, step: 1, default: 125, advanced: true, section: 'Depth' },
@@ -272,6 +274,7 @@ const sticker01: Template = {
       peelDirection: pose.direction,
       scale: pose.scale, alpha: 1,
       backfaceColor: reverseColor(v),
+      backfaceMaterial: resolveBackfaceMaterial(v, 'color'),
     };
   },
 };
@@ -296,6 +299,7 @@ const sticker02: Template = {
       peelDirection: pose.direction,
       scale: pose.scale, alpha: 1,
       backfaceColor: reverseColor(v),
+      backfaceMaterial: resolveBackfaceMaterial(v, 'color'),
     };
   },
 };

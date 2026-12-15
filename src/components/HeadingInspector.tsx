@@ -16,6 +16,7 @@ import {
 import { ControlRow } from './Controls';
 import KineticControlsSection from './KineticControlsSection';
 import KeyframeToggleBtn from './KeyframeToggleBtn';
+import { ColorPickerTrigger } from './color-picker';
 import CollapsibleSection from './CollapsibleSection';
 
 interface HeadingInspectorProps {
@@ -149,10 +150,9 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
           </div>
           <div className="ctl-input">
             <div className="color">
-              <input
-                type="color"
+              <ColorPickerTrigger
                 value={`#${(track.color || 'ffffff').replace(/^#/, '')}`}
-                onChange={(e) => patch({ color: e.target.value.replace(/^#/, '') })}
+                onChangeSolid={(hex) => patch({ color: hex.replace(/^#/, '') })}
               />
               <input
                 className="field"

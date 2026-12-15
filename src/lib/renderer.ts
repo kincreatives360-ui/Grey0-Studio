@@ -610,10 +610,20 @@ export class SceneRenderer {
           this.bg.filters = [];
         }
       }
-    } else if (s.background.source === 'color' && s.background.gradient) {
+    } else if (s.background.source === 'color' && (s.background.gradient || (s.background.noise ?? 0) > 0)) {
       this.bg.visible = false;
       this.bgSprite.visible = false;
-      const spec = normalizeGradientSpec(s.background.gradientSpec, s.background.color, s.background.color2);
+      const spec = s.background.gradient
+        ? normalizeGradientSpec(s.background.gradientSpec, s.background.color, s.background.color2)
+        : normalizeGradientSpec(
+            {
+              mode: 'basic',
+              shape: 'linear',
+              noise: s.background.noise ?? 0,
+            },
+            s.background.color,
+            s.background.color,
+          );
       const phase = ((s.frame / Math.max(1, s.duration * s.fps)) % 1 + 1) % 1;
       const [rw, rh] = advancedRasterSize(width, height, gradientRasterMaxEdge(spec));
       const key = `${rw}x${rh}|${gradientSignature(spec, phase)}`;
@@ -1619,6 +1629,16 @@ export class SceneRenderer {
         }
         if (track.exit && track.exit.preset !== 'none') {
           t = applyExit2D(t, track.exit, i, count, trackLinearSec, trackDurationSec);
+        }
+        if (kfState.values.displacementMode === 'organic') {
+          const tSec = trackLinearSec;
+          const seed = i * 1.731;
+          t = {
+            ...t,
+            x: t.x + Math.sin(tSec * 1.15 + seed) * 14 + Math.cos(tSec * 0.65 + seed * 2.1) * 8,
+            y: t.y + Math.cos(tSec * 0.95 + seed * 1.3) * 14 + Math.sin(tSec * 0.55 + seed * 1.7) * 8,
+            rotation: t.rotation + Math.sin(tSec * 0.6 + seed * 0.9) * 0.035,
+          };
         }
 
         const isClipped = asset?.clip !== undefined ? asset.clip : t.clip;

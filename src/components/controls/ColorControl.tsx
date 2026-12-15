@@ -1,6 +1,7 @@
 'use client';
 
 import { useUIStore } from '@/store/useUIStore';
+import { ColorPickerTrigger } from '@/components/color-picker';
 
 function normalizeColorHex(val: any): string {
   if (typeof val !== 'string') return '#ffffff';
@@ -24,7 +25,7 @@ export function ColorControl({ value, onChange }: { value: any; onChange: (v: an
   return (
     <div className="flex flex-col gap-1.5 flex-1">
       <div className="color">
-        <input type="color" value={safeHex} onChange={(e) => onChange(e.target.value)} />
+        <ColorPickerTrigger value={safeHex} onChangeSolid={onChange} />
         <input
           className="field"
           type="text"
