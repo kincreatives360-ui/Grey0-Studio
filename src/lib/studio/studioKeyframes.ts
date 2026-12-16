@@ -1,4 +1,7 @@
-import { evaluateNumericKeyframes } from '@/lib/keyframeInterpolation';
+import {
+  evaluateAngleKeyframes,
+  evaluateNumericKeyframes,
+} from '@/lib/keyframeInterpolation';
 import type { StudioLayer, StudioTransform3D } from './types';
 
 export type StudioKeyframeProp = 'x' | 'y' | 'z' | 'rx' | 'ry' | 'rz' | 'scale' | 'opacity';
@@ -31,9 +34,9 @@ export function evaluateLayerTransformAtFrame(
     x: kfs.x?.length ? evaluateNumericKeyframes(kfs.x, frame, base.x) : base.x,
     y: kfs.y?.length ? evaluateNumericKeyframes(kfs.y, frame, base.y) : base.y,
     z: kfs.z?.length ? evaluateNumericKeyframes(kfs.z, frame, base.z) : base.z,
-    rx: kfs.rx?.length ? evaluateNumericKeyframes(kfs.rx, frame, base.rx) : base.rx,
-    ry: kfs.ry?.length ? evaluateNumericKeyframes(kfs.ry, frame, base.ry) : base.ry,
-    rz: kfs.rz?.length ? evaluateNumericKeyframes(kfs.rz, frame, base.rz) : base.rz,
+    rx: kfs.rx?.length ? evaluateAngleKeyframes(kfs.rx, frame, base.rx) : base.rx,
+    ry: kfs.ry?.length ? evaluateAngleKeyframes(kfs.ry, frame, base.ry) : base.ry,
+    rz: kfs.rz?.length ? evaluateAngleKeyframes(kfs.rz, frame, base.rz) : base.rz,
     scale: kfs.scale?.length ? evaluateNumericKeyframes(kfs.scale, frame, base.scale) : base.scale,
     opacity: kfs.opacity?.length ? evaluateNumericKeyframes(kfs.opacity, frame, base.opacity) : base.opacity,
   };

@@ -5,8 +5,14 @@ import { useEffect } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { use3DStore } from '@/store/use3DStore';
+import { useStudioStore } from '@/store/useStudioStore';
 import { readProjectScene } from '@/lib/projects';
 import { readProjectThreeD } from '@/lib/three3dPersist';
+import {
+  STUDIO_KEY_PREFIX,
+  readProjectStudio,
+  setStudioSaveTarget,
+} from '@/lib/studioPersist';
 
 const PROJECTS_INDEX_KEY = 'motion-projects-v1';
 const PROJECT_PREFIX = 'motion-project-';
@@ -55,6 +61,22 @@ export function useMultiTabSync(): void {
           const threeD = readProjectThreeD(projectId);
           if (threeD) {
             use3DStore.getState().hydrate3D(threeD);
+          }
+        }
+        return;
+      }
+
+      // Studio composition changed
+      if (event.key?.startsWith(STUDIO_KEY_PREFIX)) {
+        const projectId = event.key.slice(STUDIO_KEY_PREFIX.length);
+        const activeId = useProjectStore.getState().activeId ?? 'default';
+
+        if (projectId === activeId) {
+          console.debug('[MultiTab] Active project Studio composition changed externally');
+          const comp = readProjectStudio(projectId);
+          if (comp) {
+            useStudioStore.getState().loadComposition(comp);
+            setStudioSaveTarget(projectId, comp);
           }
         }
         return;

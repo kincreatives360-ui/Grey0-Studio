@@ -92,6 +92,8 @@ export default function AppDropdown({
       if (triggerRef.current?.contains(t) || menuRef.current?.contains(t)) return;
       setOpen(false);
     };
+    let typeahead = '';
+    let typeaheadTimer: ReturnType<typeof setTimeout> | null = null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpen(false);
@@ -106,11 +108,24 @@ export default function AppDropdown({
         if (next) onChange(next.value);
       } else if (e.key === 'Enter') {
         setOpen(false);
+        triggerRef.current?.focus();
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        typeahead += e.key.toLowerCase();
+        if (typeaheadTimer) clearTimeout(typeaheadTimer);
+        typeaheadTimer = setTimeout(() => { typeahead = ''; }, 600);
+        const enabled = flatOptions.filter((o) => !o.disabled);
+        const match = enabled.find((o) => o.label.toLowerCase().startsWith(typeahead))
+          ?? enabled.find((o) => o.label.toLowerCase().includes(typeahead));
+        if (match) {
+          e.preventDefault();
+          onChange(match.value);
+        }
       }
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
     return () => {
+      if (typeaheadTimer) clearTimeout(typeaheadTimer);
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };

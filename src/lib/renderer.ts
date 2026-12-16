@@ -103,18 +103,33 @@ export class SceneRenderer {
   async init(canvas: HTMLCanvasElement) {
     if (this.destroyed) return;
     const { width, height } = useSceneStore.getState();
-    await this.app.init({
+    const baseInit = {
       canvas,
       width,
       height,
       backgroundAlpha: 0,
       antialias: true,
       autoStart: false,          // we drive rendering ourselves
-      preference: 'webgl',
-      powerPreference: 'high-performance', // hint the browser to use the discrete GPU
+      preference: 'webgl' as const,
       resolution: 1,
       preserveDrawingBuffer: true, // so toDataURL reads real pixels during export
-    });
+    };
+    try {
+      await this.app.init({
+        ...baseInit,
+        powerPreference: 'high-performance', // hint the browser to use the discrete GPU
+      });
+    } catch {
+      if (this.destroyed) return;
+      this.app = new PIXI.Application();
+      try {
+        await this.app.init({ ...baseInit, powerPreference: 'low-power' });
+      } catch {
+        if (this.destroyed) return;
+        this.app = new PIXI.Application();
+        await this.app.init({ ...baseInit, antialias: false });
+      }
+    }
 
     if (this.destroyed || !this.app?.renderer) return;
 
@@ -163,7 +178,10 @@ export class SceneRenderer {
   // Video assets decode into a VideoSource whose texture auto-updates each frame.
   private loadTexture(url: string, kind?: string): Promise<PIXI.Texture | null> {
     const cached = this.textureCache.get(url);
-    if (cached) return Promise.resolve(cached);
+    if (cached) {
+      if (this.videoEls.has(url)) this.markVideoAccessed(url);
+      return Promise.resolve(cached);
+    }
     const pending = this.texturePromises.get(url);
     if (pending) return pending;
     const promise = this.decodeTexture(url, kind)
@@ -188,13 +206,14 @@ export class SceneRenderer {
       }
       this.liveVideoTextures.get(lruUrl)?.destroy(true);
       this.liveVideoTextures.delete(lruUrl);
+      this.textureCache.delete(lruUrl);
     }
   }
 
   private async decodeTexture(url: string, kind?: string): Promise<PIXI.Texture | null> {
     const cached = this.textureCache.get(url);
     if (cached) {
-      this.markVideoAccessed(url);
+      if (this.videoEls.has(url)) this.markVideoAccessed(url);
       return cached;
     }
     try {

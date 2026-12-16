@@ -45,6 +45,13 @@ export function SolidHsvPicker({
       <div
         ref={svRef}
         className="cp-sv"
+        role="slider"
+        tabIndex={0}
+        aria-label="Saturation and brightness"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(hsv[1] * 100)}
+        aria-valuetext={`Saturation ${Math.round(hsv[1] * 100)}%, Brightness ${Math.round(hsv[2] * 100)}%`}
         style={{ backgroundColor: pureHueHex }}
         onPointerDown={(e) => {
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
@@ -53,6 +60,20 @@ export function SolidHsvPicker({
         onPointerMove={(e) => {
           if (e.buttons !== 1) return;
           handleSvPointer(e.clientX, e.clientY);
+        }}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 0.1 : 0.02;
+          let s = hsv[1];
+          let v = hsv[2];
+          if (e.key === 'ArrowRight') s = clamp(s + step, 0, 1);
+          else if (e.key === 'ArrowLeft') s = clamp(s - step, 0, 1);
+          else if (e.key === 'ArrowUp') v = clamp(v + step, 0, 1);
+          else if (e.key === 'ArrowDown') v = clamp(v - step, 0, 1);
+          else return;
+          e.preventDefault();
+          const next: [number, number, number] = [hsv[0], s, v];
+          onHsvChange(next);
+          onEmitHex(hsvToHex(next[0], next[1], next[2]));
         }}
       >
         <div className="cp-sv-w" />
@@ -69,6 +90,12 @@ export function SolidHsvPicker({
       <div
         ref={hueRef}
         className="cp-hue"
+        role="slider"
+        tabIndex={0}
+        aria-label="Hue"
+        aria-valuemin={0}
+        aria-valuemax={360}
+        aria-valuenow={Math.round(hsv[0])}
         onPointerDown={(e) => {
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
           handleHuePointer(e.clientX);
@@ -76,6 +103,19 @@ export function SolidHsvPicker({
         onPointerMove={(e) => {
           if (e.buttons !== 1) return;
           handleHuePointer(e.clientX);
+        }}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 15 : 3;
+          let h = hsv[0];
+          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') h = clamp(h + step, 0, 359.9);
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') h = clamp(h - step, 0, 359.9);
+          else if (e.key === 'Home') h = 0;
+          else if (e.key === 'End') h = 359.9;
+          else return;
+          e.preventDefault();
+          const next: [number, number, number] = [h, hsv[1], hsv[2]];
+          onHsvChange(next);
+          onEmitHex(hsvToHex(next[0], next[1], next[2]));
         }}
       >
         <div className="cp-hue-dot" style={{ left: `${(hsv[0] / 360) * 100}%` }} />

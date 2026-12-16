@@ -223,9 +223,35 @@ export default function StudioNodeGraph() {
             return (
               <div
                 key={node.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${node.label ?? node.type} node${node.enabled === false ? ' (bypassed)' : ''}`}
+                aria-pressed={node.enabled !== false}
                 className={`st-graph-node is-${node.type} ${node.enabled === false ? 'is-disabled' : ''}`}
                 style={{ left: node.x, top: node.y, width: NODE_W }}
                 onPointerDown={(e) => handleNodePointerDown(e, node.id, node.x, node.y)}
+                onKeyDown={(e) => {
+                  const nudge = e.shiftKey ? 40 : 12;
+                  if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    moveGraphNode(layer.id, node.id, node.x + nudge, node.y);
+                  } else if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    moveGraphNode(layer.id, node.id, node.x - nudge, node.y);
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    moveGraphNode(layer.id, node.id, node.x, node.y + nudge);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    moveGraphNode(layer.id, node.id, node.x, node.y - nudge);
+                  } else if ((e.key === 'Enter' || e.key === ' ') && instanceId) {
+                    e.preventDefault();
+                    toggleBehavior(layer.id, instanceId);
+                  } else if ((e.key === 'Delete' || e.key === 'Backspace') && instanceId) {
+                    e.preventDefault();
+                    removeBehaviorFromLayer(layer.id, instanceId);
+                  }
+                }}
               >
                 {node.type !== 'transform3d' && <span className="st-graph-port is-in" />}
                 {node.type !== 'poseOutput' && <span className="st-graph-port is-out" />}

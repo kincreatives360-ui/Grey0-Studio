@@ -181,6 +181,7 @@ export function GradientEditor({
         <span className="lbl">Opacity</span>
         <input
           type="range"
+          aria-label="Gradient stop opacity"
           min={0}
           max={100}
           step={1}
@@ -194,6 +195,7 @@ export function GradientEditor({
         <span className="lbl">Noise</span>
         <input
           type="range"
+          aria-label="Gradient noise"
           min={0}
           max={100}
           step={1}
@@ -207,6 +209,7 @@ export function GradientEditor({
         <span className="lbl">Angle</span>
         <input
           type="range"
+          aria-label="Gradient angle"
           min={0}
           max={360}
           step={1}

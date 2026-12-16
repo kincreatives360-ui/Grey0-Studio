@@ -215,16 +215,27 @@ export class StudioRenderer3D {
   directorAzimuth = 0.42;
   directorElevation = 0.22;
   directorZoom = 1.25;
+  directorPanX = 0;
+  directorPanY = 0;
 
   init(canvas: HTMLCanvasElement, width: number, height: number): void {
     this.width = width;
     this.height = height;
-    this.renderer = new THREE.WebGLRenderer({
+    const baseOpts: THREE.WebGLRendererParameters = {
       canvas,
       antialias: true,
       alpha: true,
       preserveDrawingBuffer: true,
-    });
+    };
+    try {
+      this.renderer = new THREE.WebGLRenderer({ ...baseOpts, powerPreference: 'high-performance' });
+    } catch {
+      try {
+        this.renderer = new THREE.WebGLRenderer({ ...baseOpts, powerPreference: 'default' });
+      } catch {
+        this.renderer = new THREE.WebGLRenderer({ ...baseOpts, antialias: false });
+      }
+    }
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -460,12 +471,14 @@ export class StudioRenderer3D {
       const r = baseDist * clamp(this.directorZoom, 0.4, 3.2);
       const az = this.directorAzimuth;
       const el = clamp(this.directorElevation, -1.25, 1.25);
+      const px = this.directorPanX;
+      const py = this.directorPanY;
       this.camera.position.set(
-        Math.sin(az) * Math.cos(el) * r,
-        Math.sin(el) * r,
+        px + Math.sin(az) * Math.cos(el) * r,
+        py + Math.sin(el) * r,
         Math.cos(az) * Math.cos(el) * r,
       );
-      this.camera.lookAt(0, 0, 0);
+      this.camera.lookAt(px, py, 0);
       return;
     }
 
@@ -622,16 +635,16 @@ export class StudioRenderer3D {
           let base: Pose3D;
           if (ov?.detached) {
             base = {
-              x: fx + layer.transform.x + (ov.x ?? 0),
-              y: fy + layer.transform.y + (ov.y ?? 0),
-              z: fz + layer.transform.z + (ov.z ?? 0),
-              rx: (layer.transform.rx + (ov.rx ?? 0)) * DEG,
-              ry: (layer.transform.ry + (ov.ry ?? 0)) * DEG,
-              rz: (layer.transform.rz + (ov.rz ?? 0)) * DEG,
-              scale: fScale * layer.transform.scale * (ov.scale ?? 1),
+              x: fx + lt.x + (ov.x ?? 0),
+              y: fy + lt.y + (ov.y ?? 0),
+              z: fz + lt.z + (ov.z ?? 0),
+              rx: (lt.rx + (ov.rx ?? 0)) * DEG,
+              ry: (lt.ry + (ov.ry ?? 0)) * DEG,
+              rz: (lt.rz + (ov.rz ?? 0)) * DEG,
+              scale: fScale * lt.scale * (ov.scale ?? 1),
               scaleX: 1,
               scaleY: 1,
-              alpha: fOpacity * layer.transform.opacity * (ov.opacity ?? 1),
+              alpha: fOpacity * lt.opacity * (ov.opacity ?? 1),
               dim: 0,
               bend: 0,
               curl: 0,
@@ -639,16 +652,16 @@ export class StudioRenderer3D {
           } else if (tpl?.transform3d) {
             const t3 = tpl.transform3d(localFrame, i, count, tplValues, ctx);
             base = {
-              x: fx + layer.transform.x + t3.x + (ov?.x ?? 0),
-              y: fy + layer.transform.y + t3.y + (ov?.y ?? 0),
-              z: fz + layer.transform.z + t3.z + (ov?.z ?? 0),
-              rx: (t3.rotationX ?? 0) + (layer.transform.rx + (ov?.rx ?? 0)) * DEG,
-              ry: (t3.rotationY ?? 0) + (layer.transform.ry + (ov?.ry ?? 0)) * DEG,
-              rz: (t3.rotationZ ?? 0) + (layer.transform.rz + (ov?.rz ?? 0)) * DEG,
-              scale: fScale * layer.transform.scale * t3.scale * (ov?.scale ?? 1),
+              x: fx + lt.x + t3.x + (ov?.x ?? 0),
+              y: fy + lt.y + t3.y + (ov?.y ?? 0),
+              z: fz + lt.z + t3.z + (ov?.z ?? 0),
+              rx: (t3.rotationX ?? 0) + (lt.rx + (ov?.rx ?? 0)) * DEG,
+              ry: (t3.rotationY ?? 0) + (lt.ry + (ov?.ry ?? 0)) * DEG,
+              rz: (t3.rotationZ ?? 0) + (lt.rz + (ov?.rz ?? 0)) * DEG,
+              scale: fScale * lt.scale * t3.scale * (ov?.scale ?? 1),
               scaleX: 1,
               scaleY: 1,
-              alpha: fOpacity * layer.transform.opacity * t3.alpha * (ov?.opacity ?? 1),
+              alpha: fOpacity * lt.opacity * t3.alpha * (ov?.opacity ?? 1),
               dim: t3.dim ?? 0,
               bend: t3.bend ?? 0,
               curl: t3.curl ?? 0,
@@ -656,16 +669,16 @@ export class StudioRenderer3D {
           } else if (tpl) {
             const t2 = tpl.transform(localFrame, i, count, tplValues, ctx);
             base = {
-              x: fx + layer.transform.x + t2.x + (ov?.x ?? 0),
-              y: fy + layer.transform.y + t2.y + (ov?.y ?? 0),
-              z: fz + layer.transform.z + (t2.depth ?? 0) * 10 + (ov?.z ?? 0),
-              rx: (layer.transform.rx + (ov?.rx ?? 0)) * DEG,
-              ry: (layer.transform.ry + (ov?.ry ?? 0)) * DEG,
-              rz: -(t2.rotation ?? 0) + (layer.transform.rz + (ov?.rz ?? 0)) * DEG,
-              scale: fScale * layer.transform.scale * t2.scale * (ov?.scale ?? 1),
+              x: fx + lt.x + t2.x + (ov?.x ?? 0),
+              y: fy + lt.y + t2.y + (ov?.y ?? 0),
+              z: fz + lt.z + (t2.depth ?? 0) * 10 + (ov?.z ?? 0),
+              rx: (lt.rx + (ov?.rx ?? 0)) * DEG,
+              ry: (lt.ry + (ov?.ry ?? 0)) * DEG,
+              rz: -(t2.rotation ?? 0) + (lt.rz + (ov?.rz ?? 0)) * DEG,
+              scale: fScale * lt.scale * t2.scale * (ov?.scale ?? 1),
               scaleX: t2.scaleX ?? 1,
               scaleY: t2.scaleY ?? 1,
-              alpha: fOpacity * layer.transform.opacity * t2.alpha * (ov?.opacity ?? 1),
+              alpha: fOpacity * lt.opacity * t2.alpha * (ov?.opacity ?? 1),
               dim: t2.dim ?? 0,
               bend: 0,
               curl: 0,
@@ -680,16 +693,16 @@ export class StudioRenderer3D {
               cardAspect: ctx.cardAspect,
             });
             base = {
-              x: fx + layer.transform.x + lp.x + (ov?.x ?? 0),
-              y: fy + layer.transform.y + lp.y + (ov?.y ?? 0),
-              z: fz + layer.transform.z + lp.z + (ov?.z ?? 0),
-              rx: lp.rx + (layer.transform.rx + (ov?.rx ?? 0)) * DEG,
-              ry: lp.ry + (layer.transform.ry + (ov?.ry ?? 0)) * DEG,
-              rz: lp.rz + (layer.transform.rz + (ov?.rz ?? 0)) * DEG,
-              scale: fScale * layer.transform.scale * lp.scale * (ov?.scale ?? 1),
+              x: fx + lt.x + lp.x + (ov?.x ?? 0),
+              y: fy + lt.y + lp.y + (ov?.y ?? 0),
+              z: fz + lt.z + lp.z + (ov?.z ?? 0),
+              rx: lp.rx + (lt.rx + (ov?.rx ?? 0)) * DEG,
+              ry: lp.ry + (lt.ry + (ov?.ry ?? 0)) * DEG,
+              rz: lp.rz + (lt.rz + (ov?.rz ?? 0)) * DEG,
+              scale: fScale * lt.scale * lp.scale * (ov?.scale ?? 1),
               scaleX: lp.scaleX,
               scaleY: lp.scaleY,
-              alpha: fOpacity * layer.transform.opacity * lp.alpha * (ov?.opacity ?? 1),
+              alpha: fOpacity * lt.opacity * lp.alpha * (ov?.opacity ?? 1),
               dim: lp.dim,
               bend: lp.bend,
               curl: lp.curl,

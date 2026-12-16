@@ -42,6 +42,13 @@ export function bakePaperLayout(sheet: PaperSheetData, foldSharpness: number): P
   const frames = new Float32Array(frameCount * vertexCount * 3);
   frames.set(pos, 0);
 
+  // Spatial hash buffers for O(n) self-repulsion broad-phase (zero per-step allocations)
+  const HASH_SIZE = 4096;
+  const HASH_MASK = HASH_SIZE - 1;
+  const cellHead = new Int32Array(HASH_SIZE);
+  const cellNext = new Int32Array(vertexCount);
+  const invCell = 1 / Math.max(minSep, 1e-4);
+
   const solveSpring = (a: number, b: number, targetLen: number, stiffness: number) => {
     const ia = a * 3;
     const ib = b * 3;
@@ -115,26 +122,52 @@ export function bakePaperLayout(sheet: PaperSheetData, foldSharpness: number): P
         solveSpring(e.a, e.b, e.restLen, 1.0);
       }
 
-      // Self-repulsion at mid & final sub-step to prevent flat-collapse clipping
+      // Self-repulsion at mid & final sub-step using 3D spatial hash broad-phase
+      // (replaces O(n^2) all-pairs check with O(n) 27-cell neighborhood lookup).
       if (iter === 6 || iter === PBD_ITERS - 1) {
+        cellHead.fill(-1);
+        for (let i = 0; i < vertexCount; i++) {
+          const ki = i * 3;
+          const cx = Math.floor(pos[ki] * invCell);
+          const cy = Math.floor(pos[ki + 1] * invCell);
+          const cz = Math.floor(pos[ki + 2] * invCell);
+          const h = ((cx * 73856093) ^ (cy * 19349663) ^ (cz * 83492791)) & HASH_MASK;
+          cellNext[i] = cellHead[h];
+          cellHead[h] = i;
+        }
+
         for (let i = 0; i < vertexCount; i++) {
           const ki = i * 3;
           const rix = rest[ki], riy = rest[ki + 1];
           const pix = pos[ki], piy = pos[ki + 1], piz = pos[ki + 2];
-          for (let j = i + 1; j < vertexCount; j++) {
-            const kj = j * 3;
-            const rdx = rest[kj] - rix;
-            const rdy = rest[kj + 1] - riy;
-            if (rdx * rdx + rdy * rdy < restSkipSq) continue;
-            const dx = pos[kj] - pix;
-            const dy = pos[kj + 1] - piy;
-            const dz = pos[kj + 2] - piz;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > 1e-10 && d2 < minSepSq) {
-              const d = Math.sqrt(d2);
-              const push = ((minSep - d) / d) * 0.45;
-              pos[ki] -= dx * push; pos[ki + 1] -= dy * push; pos[ki + 2] -= dz * push;
-              pos[kj] += dx * push; pos[kj + 1] += dy * push; pos[kj + 2] += dz * push;
+          const cx = Math.floor(pix * invCell);
+          const cy = Math.floor(piy * invCell);
+          const cz = Math.floor(piz * invCell);
+
+          for (let ox = -1; ox <= 1; ox++) {
+            const hx = (cx + ox) * 73856093;
+            for (let oy = -1; oy <= 1; oy++) {
+              const hxy = hx ^ ((cy + oy) * 19349663);
+              for (let oz = -1; oz <= 1; oz++) {
+                const h = (hxy ^ ((cz + oz) * 83492791)) & HASH_MASK;
+                for (let j = cellHead[h]; j !== -1; j = cellNext[j]) {
+                  if (j <= i) continue;
+                  const kj = j * 3;
+                  const rdx = rest[kj] - rix;
+                  const rdy = rest[kj + 1] - riy;
+                  if (rdx * rdx + rdy * rdy < restSkipSq) continue;
+                  const dx = pos[kj] - pos[ki];
+                  const dy = pos[kj + 1] - pos[ki + 1];
+                  const dz = pos[kj + 2] - pos[ki + 2];
+                  const d2 = dx * dx + dy * dy + dz * dz;
+                  if (d2 > 1e-10 && d2 < minSepSq) {
+                    const d = Math.sqrt(d2);
+                    const push = ((minSep - d) / d) * 0.45;
+                    pos[ki] -= dx * push; pos[ki + 1] -= dy * push; pos[ki + 2] -= dz * push;
+                    pos[kj] += dx * push; pos[kj + 1] += dy * push; pos[kj + 2] += dz * push;
+                  }
+                }
+              }
             }
           }
         }

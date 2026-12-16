@@ -1,0 +1,193 @@
+import { useStudioStore } from '@/store/useStudioStore';
+import type { StudioComposition } from '@/lib/studio/types';
+import { touchProject } from './projects';
+import { markPending, markSaved, markSettled } from './saveStatus';
+
+// Per-project persistence for Studio Mode compositions.
+// Mirrors three3dPersist.ts: stored under its own localStorage key prefix,
+// throttled on composition changes only, with cancelable pending timers on
+// project switch so stale timers never write into another project.
+
+export const STUDIO_KEY_PREFIX = 'motion-studio-v1:';
+export const CURRENT_STUDIO_SCHEMA_VERSION = 1;
+
+interface PersistedStudioPayload {
+  schemaVersion: number;
+  composition: StudioComposition;
+}
+
+const keyFor = (projectId: string) => `${STUDIO_KEY_PREFIX}${projectId}`;
+
+function hasStorage(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function';
+  } catch {
+    return false;
+  }
+}
+
+export function migrateStudioPayload(raw: unknown): StudioComposition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+
+  // Wrapped format: { schemaVersion, composition }
+  const candidate = (obj.composition && typeof obj.composition === 'object'
+    ? obj.composition
+    : obj) as Partial<StudioComposition>;
+
+  if (
+    typeof candidate.id !== 'string' ||
+    !Array.isArray(candidate.shots) ||
+    candidate.shots.length === 0
+  ) {
+    return null;
+  }
+
+  return candidate as StudioComposition;
+}
+
+export function readProjectStudio(projectId: string): StudioComposition | null {
+  if (!hasStorage()) return null;
+  try {
+    const raw = localStorage.getItem(keyFor(projectId));
+    return raw ? migrateStudioPayload(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeProjectStudio(projectId: string, composition: StudioComposition): boolean {
+  if (!hasStorage()) return false;
+  try {
+    const payload: PersistedStudioPayload = {
+      schemaVersion: CURRENT_STUDIO_SCHEMA_VERSION,
+      composition,
+    };
+    localStorage.setItem(keyFor(projectId), JSON.stringify(payload));
+    return true;
+  } catch {
+    // Quota or unavailable storage — non-fatal
+    return false;
+  }
+}
+
+export function deleteProjectStudio(projectId: string): void {
+  if (!hasStorage()) return;
+  try {
+    localStorage.removeItem(keyFor(projectId));
+  } catch {
+    /* non-fatal */
+  }
+}
+
+export function copyProjectStudio(fromId: string, toId: string): void {
+  const existing = readProjectStudio(fromId);
+  if (existing) {
+    writeProjectStudio(toId, existing);
+  }
+}
+
+let target: string | null = null;
+let lastSaved = '';
+let cancelPendingStudio: (() => void) | null = null;
+
+export function getStudioSaveTarget(): string | null {
+  return target;
+}
+
+export function setStudioSaveTarget(
+  projectId: string | null,
+  seed?: StudioComposition | null,
+): void {
+  if (target !== projectId) {
+    cancelPendingStudio?.();
+    lastSaved = '';
+  }
+  target = projectId;
+  if (seed) {
+    try {
+      lastSaved = JSON.stringify(seed);
+    } catch {
+      lastSaved = '';
+    }
+  }
+}
+
+/** Write the current Studio composition into the active project. */
+export function saveStudio(): boolean {
+  if (!target) return false;
+  try {
+    const comp = useStudioStore.getState().composition;
+    const serialized = JSON.stringify(comp);
+    if (!writeProjectStudio(target, comp)) return false;
+    lastSaved = serialized;
+    touchProject(target);
+    markSaved();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the Studio composition differs from what was last saved/loaded. */
+export function isStudioDirty(): boolean {
+  if (!target) return false;
+  try {
+    return JSON.stringify(useStudioStore.getState().composition) !== lastSaved;
+  } catch {
+    return false;
+  }
+}
+
+/** Flush now if the Studio composition has unsaved edits. */
+export function flushStudio(): boolean {
+  if (!target || !isStudioDirty()) return false;
+  return saveStudio();
+}
+
+/**
+ * Throttled autosave of the Studio composition into the open project.
+ * Only schedules a write when `state.composition` reference changes.
+ */
+export function startStudioAutosave(): () => void {
+  let scheduled = false;
+  let scheduledTarget: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancelPending = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    scheduled = false;
+    scheduledTarget = null;
+  };
+  cancelPendingStudio = cancelPending;
+
+  const flush = () => {
+    const expectedTarget = scheduledTarget;
+    scheduled = false;
+    scheduledTarget = null;
+    timer = null;
+    if (!expectedTarget || expectedTarget !== target) {
+      markSettled();
+      return;
+    }
+    if (!flushStudio()) markSettled();
+  };
+
+  const unsub = useStudioStore.subscribe((state, prev) => {
+    if (state.composition === prev.composition) return;
+    if (!target || scheduled) return;
+    scheduled = true;
+    scheduledTarget = target;
+    markPending();
+    timer = setTimeout(flush, 500);
+  });
+
+  return () => {
+    unsub();
+    cancelPending();
+    if (cancelPendingStudio === cancelPending) cancelPendingStudio = null;
+  };
+}

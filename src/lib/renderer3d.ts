@@ -127,13 +127,24 @@ export class SceneRenderer3D implements IRenderer {
     const s = useSceneStore.getState();
     this.width = s.width;
     this.height = s.height;
-    this.renderer = new THREE.WebGLRenderer({
+    const baseOpts: THREE.WebGLRendererParameters = {
       canvas,
       antialias: true,
       alpha: true,
       preserveDrawingBuffer: true, // required for toDataURL export capture
-      powerPreference: 'high-performance', // hint the browser to use the discrete GPU
-    });
+    };
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        ...baseOpts,
+        powerPreference: 'high-performance', // hint the browser to use the discrete GPU
+      });
+    } catch {
+      try {
+        this.renderer = new THREE.WebGLRenderer({ ...baseOpts, powerPreference: 'default' });
+      } catch {
+        this.renderer = new THREE.WebGLRenderer({ ...baseOpts, antialias: false });
+      }
+    }
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.ready = false;

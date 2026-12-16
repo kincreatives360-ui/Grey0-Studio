@@ -16,7 +16,7 @@ interface StudioViewportProps {
 export default function StudioViewport({ frame, playing, onTickFrame }: StudioViewportProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<StudioRenderer3D | null>(null);
-  const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; moved: boolean; pan: boolean } | null>(null);
 
   const composition = useStudioStore((s) => s.composition);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
@@ -35,6 +35,8 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
 
   const frameRef = useRef(frame);
   frameRef.current = frame;
+  const bgColorRef = useRef(bgColor);
+  bgColorRef.current = bgColor;
 
   // W / E / R / Q gizmo shortcuts
   useEffect(() => {
@@ -60,7 +62,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     r.onDirty = () => {
       const s = useStudioStore.getState();
       const shot = s.composition.shots.find((sh) => sh.id === s.composition.activeShotId) ?? s.composition.shots[0];
-      if (shot) r.render(s.composition, shot, frameRef.current, useSceneStore.getState().assets, s.cameraView, bgColor);
+      if (shot) r.render(s.composition, shot, frameRef.current, useSceneStore.getState().assets, s.cameraView, bgColorRef.current);
     };
     return () => {
       r.destroy();
@@ -68,7 +70,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     };
   }, []);
 
-  // Sync 3D TransformControls gizmo + re-render whenever state or frame changes
+  // Effect 1: Sync 3D TransformControls gizmo ONLY on selection/composition/mode changes (never on frame ticks)
   useEffect(() => {
     const r = rendererRef.current;
     if (!r) return;
@@ -102,6 +104,14 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     } else {
       r.syncGizmo('off', null, null);
     }
+  }, [composition, selectedLayerId, selectedCardIndex, gizmoMode, pickFocus, updateCardOverride, updateLayerTransform]);
+
+  // Effect 2: Lightweight frame render pass
+  useEffect(() => {
+    const r = rendererRef.current;
+    if (!r) return;
+    const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
+    if (!shot) return;
 
     if (playbackScope === 'sequence') {
       const resolved = resolveCompositionFrame(composition, frame);
@@ -126,7 +136,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     }
 
     r.render(composition, shot, frame, assets, cameraView, bgColor);
-  }, [composition, selectedLayerId, selectedCardIndex, gizmoMode, pickFocus, playbackScope, frame, assets, cameraView, bgColor]);
+  }, [composition, playbackScope, frame, assets, cameraView, bgColor]);
 
   // Playback rAF loop
   useEffect(() => {
@@ -156,7 +166,12 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
   }, [playing, onTickFrame]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    dragRef.current = { x: e.clientX, y: e.clientY, moved: false };
+    dragRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      moved: false,
+      pan: e.shiftKey || e.button === 1,
+    };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
   };
 
@@ -169,8 +184,14 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) d.moved = true;
     d.x = e.clientX;
     d.y = e.clientY;
-    r.directorAzimuth -= dx * 0.008;
-    r.directorElevation = Math.max(-1.2, Math.min(1.2, r.directorElevation + dy * 0.008));
+    if (d.pan || e.shiftKey) {
+      const panScale = r.directorZoom * 1.4;
+      r.directorPanX -= dx * panScale;
+      r.directorPanY += dy * panScale;
+    } else {
+      r.directorAzimuth -= dx * 0.008;
+      r.directorElevation = Math.max(-1.2, Math.min(1.2, r.directorElevation + dy * 0.008));
+    }
     const s = useStudioStore.getState();
     const shot = s.composition.shots.find((sh) => sh.id === s.composition.activeShotId) ?? s.composition.shots[0];
     if (shot) r.render(s.composition, shot, frameRef.current, assets, s.cameraView, bgColor);
@@ -238,7 +259,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
         <div className="st-viewport-badge">Click any Card, Media, or Text to lock Bokeh Focus</div>
       )}
       {!pickFocus && cameraView === 'director' && (
-        <div className="st-viewport-badge">Director 3D Orbit · Drag to orbit, scroll to zoom</div>
+        <div className="st-viewport-badge">Director 3D Orbit · Drag to orbit, Shift+drag to pan, scroll to zoom</div>
       )}
       <canvas
         ref={canvasRef}

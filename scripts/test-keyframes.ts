@@ -12,6 +12,7 @@ import {
   type Keyframe,
 } from '../src/lib/keyframeInterpolation';
 import type { MotionTrack } from '../src/lib/tracks';
+import { evaluateLayerTransformAtFrame } from '../src/lib/studio/studioKeyframes';
 
 let passed = 0;
 let failed = 0;
@@ -207,6 +208,50 @@ assert(state.transform.y === 20, 'transform.y defaults to track.transform.y');
 assert(state.transform.scale === 2, 'transform.scale defaults to track.transform.scale');
 assert(state.transform.rotation === 45, 'transform.rotation defaults to track.transform.rotation');
 assert(state.values.speed === 1, 'values.speed defaults to track.values.speed');
+
+const animatedTrack: MotionTrack = {
+  ...mockTrack,
+  keyframes: {
+    'transform.x': [
+      { id: 'k1', frame: 0, value: 0, easing: 'easeIn' },
+      { id: 'k2', frame: 10, value: 100, easing: 'easeIn' },
+    ],
+    'transform.rotation': [
+      { id: 'r1', frame: 0, value: 350, easing: 'linear' },
+      { id: 'r2', frame: 10, value: 10, easing: 'linear' },
+    ],
+  },
+};
+const animState = resolveTrackKeyframeState(animatedTrack, 5, 30);
+approx(animState.transform.x, 12.5, 1e-3, 'resolveTrackKeyframeState respects easeIn on transform.x');
+approx(((animState.transform.rotation % 360) + 360) % 360, 0, 1e-3, 'resolveTrackKeyframeState wraps rotation shortest-path');
+
+// ============================================================
+// 7. evaluateLayerTransformAtFrame (Studio keyframes)
+// ============================================================
+console.log('');
+console.log('▶ evaluateLayerTransformAtFrame tests:');
+const studioLayer = {
+  transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1, opacity: 1 },
+  keyframes: {
+    x: [
+      { id: 'sx1', frame: 0, value: 0, easing: 'easeIn' as const },
+      { id: 'sx2', frame: 10, value: 100, easing: 'easeIn' as const },
+    ],
+    y: [
+      { id: 'sy1', frame: 0, value: 0, easing: 'bezier' as const, bezier: [0.25, 0.1, 0.25, 1.0] as [number, number, number, number] },
+      { id: 'sy2', frame: 10, value: 100, easing: 'linear' as const },
+    ],
+    ry: [
+      { id: 'sry1', frame: 0, value: 350, easing: 'linear' as const },
+      { id: 'sry2', frame: 10, value: 10, easing: 'linear' as const },
+    ],
+  },
+};
+const evalStudio = evaluateLayerTransformAtFrame(studioLayer, 5);
+approx(evalStudio.x, 12.5, 1e-3, 'Studio layer x respects easeIn (12.5 at midpoint)');
+approx(evalStudio.y, 80.24, 0.5, 'Studio layer y respects cubic bezier easing');
+approx(((evalStudio.ry % 360) + 360) % 360, 0, 1e-3, 'Studio layer ry wraps shortest angular path (350° -> 10° = 0°)');
 
 console.log('');
 

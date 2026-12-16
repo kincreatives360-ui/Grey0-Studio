@@ -30,6 +30,15 @@ import { sectionFromPathname } from '../src/lib/navSections';
 import { buildCustomFragmentShader, type CustomMaterialPreset } from '../src/lib/materials';
 import { evaluateLayout, LAYOUT_CATALOG, layoutDefaultsFor } from '../src/lib/layouts';
 import { useStudioStore } from '../src/store/useStudioStore';
+import {
+  deleteProjectStudio,
+  isStudioDirty,
+  readProjectStudio,
+  saveStudio,
+  setStudioSaveTarget,
+} from '../src/lib/studioPersist';
+import { buildSheet } from '../src/lib/paper/sheetBuilder';
+import { bakePaperLayout } from '../src/lib/paper/pbdSolver';
 
 const BASE_POSE: Pose3D = {
   x: 0,
@@ -271,5 +280,85 @@ assert.equal(batchJobs[2].width, 1080, '1:1 width must be 1080');
 
 assert.equal(sectionFromPathname('/library'), 'library', '/library route must remain accessible');
 assert.equal(sectionFromPathname('/'), 'studio', 'default root route must resolve to studio');
+
+// 10. Custom node preservation in buildGraphFromLayer & cycle evaluation safety
+const baseLayer = {
+  id: 'layer_custom_test',
+  name: 'Custom Graph Layer',
+  transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1, opacity: 1 },
+  behaviors: [createBehaviorInstance('rotate', { speed: 1 })],
+};
+const initialGraph = buildGraphFromLayer(baseLayer);
+const augmentedGraph: NodeGraph = {
+  ...initialGraph,
+  nodes: [
+    ...initialGraph.nodes,
+    { id: 'custom_time', type: 'time', label: 'Clock', x: 60, y: 280, enabled: true, params: {} },
+    { id: 'custom_osc', type: 'oscillator', label: 'LFO', x: 260, y: 280, enabled: true, params: { frequency: 2, amplitude: 30 } },
+  ],
+  edges: [
+    ...initialGraph.edges,
+    { id: 'custom_e1', fromNodeId: 'custom_time', fromPortId: 'time', toNodeId: 'custom_osc', toPortId: 'time' },
+    { id: 'custom_e2', fromNodeId: 'custom_osc', fromPortId: 'value', toNodeId: `${baseLayer.id}_xform`, toPortId: 'x' },
+  ],
+};
+const syncedGraph = buildGraphFromLayer(
+  { ...baseLayer, behaviors: [] }, // removed behavior should be dropped, custom nodes kept
+  augmentedGraph,
+);
+assert.ok(syncedGraph.nodes.some((n) => n.id === 'custom_time'), 'buildGraphFromLayer must preserve custom time node');
+assert.ok(syncedGraph.nodes.some((n) => n.id === 'custom_osc'), 'buildGraphFromLayer must preserve custom oscillator node');
+assert.ok(!syncedGraph.nodes.some((n) => n.type === 'behavior'), 'removed behavior backbone node must be dropped');
+assert.ok(syncedGraph.edges.some((e) => e.id === 'custom_e1'), 'custom node-to-node edge must be preserved');
+assert.ok(syncedGraph.edges.some((e) => e.id === 'custom_e2'), 'custom node-to-backbone signal edge must be preserved');
+
+const cyclicEval = evaluateNodeGraph(
+  {
+    id: 'g_cycle_eval',
+    nodes: [
+      { id: 'ca', type: 'remap', x: 0, y: 0, params: {} },
+      { id: 'cb', type: 'remap', x: 100, y: 0, params: {} },
+    ],
+    edges: [
+      { id: 'ce1', fromNodeId: 'ca', fromPortId: 'value', toNodeId: 'cb', toPortId: 'value' },
+      { id: 'ce2', fromNodeId: 'cb', fromPortId: 'value', toNodeId: 'ca', toPortId: 'value' },
+    ],
+  },
+  { ...CTX, basePose: BASE_POSE },
+);
+assert.equal(cyclicEval.hasCycle, true, 'evaluateNodeGraph must report hasCycle on feedback loop');
+assert.ok(Number.isFinite(cyclicEval.finalPose.x), 'cyclic graph must still return finite base pose');
+
+// 11. Studio per-project persistence round-trip & project-switch isolation
+const memStorage = new Map<string, string>();
+const prevLS = (globalThis as Record<string, unknown>).localStorage;
+(globalThis as Record<string, unknown>).localStorage = {
+  getItem: (k: string) => memStorage.get(k) ?? null,
+  setItem: (k: string, v: string) => { memStorage.set(k, String(v)); },
+  removeItem: (k: string) => { memStorage.delete(k); },
+};
+try {
+  setStudioSaveTarget('proj_a', null);
+  assert.equal(saveStudio(), true, 'saveStudio must persist active composition');
+  assert.equal(isStudioDirty(), false, 'isStudioDirty must be false right after save');
+  const loadedA = readProjectStudio('proj_a');
+  assert.ok(loadedA !== null && loadedA.shots.length === 2, 'readProjectStudio must round-trip shots');
+  setStudioSaveTarget('proj_b', null);
+  assert.equal(isStudioDirty(), true, 'switching save target must reset lastSaved signature');
+  assert.equal(readProjectStudio('proj_b'), null, 'unsaved project B must not receive project A data');
+  deleteProjectStudio('proj_a');
+  assert.equal(readProjectStudio('proj_a'), null, 'deleteProjectStudio must remove stored entry');
+} finally {
+  if (prevLS === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+  else (globalThis as Record<string, unknown>).localStorage = prevLS;
+}
+
+// 12. Paper PBD solver with spatial hash broad-phase
+const testSheet = buildSheet(0.8, 60, 6, 1);
+const bakedPaper = bakePaperLayout(testSheet, 0.5);
+assert.equal(bakedPaper.creased.length, testSheet.vertexCount * 3, 'baked creased mesh must match vertex count');
+for (let i = 0; i < bakedPaper.creased.length; i++) {
+  assert.ok(Number.isFinite(bakedPaper.creased[i]), 'spatial-hash PBD solver must produce finite coordinates');
+}
 
 console.log('✅ ALL PHASE 0–6 STUDIO RUNTIME TESTS PASSED.');

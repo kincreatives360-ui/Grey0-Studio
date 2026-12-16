@@ -82,6 +82,45 @@ export function buildGraphFromLayer(
     toPortId: 'pose',
   });
 
+  // Preserve custom (non-backbone) nodes and custom edges from prevGraph so
+  // user-added math/oscillator/remap/time nodes survive layer edits.
+  if (prevGraph) {
+    const backboneNodeIds = new Set(nodes.map((n) => n.id));
+    const customNodeIds = new Set<string>();
+    for (const prevNode of prevGraph.nodes) {
+      if (backboneNodeIds.has(prevNode.id)) continue;
+      // Removed behavior nodes belonging to this layer's backbone are dropped;
+      // all other custom nodes (time, oscillator, remap, math, etc.) are kept.
+      const isManagedBehavior =
+        prevNode.type === 'behavior' && prevNode.id.startsWith(`${layer.id}_`);
+      if (isManagedBehavior) continue;
+      nodes.push({
+        ...prevNode,
+        params: { ...prevNode.params },
+      });
+      customNodeIds.add(prevNode.id);
+    }
+
+    const validNodeIds = new Set(nodes.map((n) => n.id));
+    const existingEdgeSig = new Set(
+      edges.map((e) => `${e.fromNodeId}:${e.fromPortId}->${e.toNodeId}:${e.toPortId}`),
+    );
+    for (const prevEdge of prevGraph.edges) {
+      if (!validNodeIds.has(prevEdge.fromNodeId) || !validNodeIds.has(prevEdge.toNodeId)) {
+        continue;
+      }
+      const touchesCustom =
+        customNodeIds.has(prevEdge.fromNodeId) || customNodeIds.has(prevEdge.toNodeId);
+      const isNonPoseSignal = prevEdge.fromPortId !== 'pose' || prevEdge.toPortId !== 'pose';
+      if (!touchesCustom && !isNonPoseSignal) continue;
+
+      const sig = `${prevEdge.fromNodeId}:${prevEdge.fromPortId}->${prevEdge.toNodeId}:${prevEdge.toPortId}`;
+      if (existingEdgeSig.has(sig)) continue;
+      existingEdgeSig.add(sig);
+      edges.push({ ...prevEdge });
+    }
+  }
+
   return {
     id: `graph_${layer.id}`,
     nodes,

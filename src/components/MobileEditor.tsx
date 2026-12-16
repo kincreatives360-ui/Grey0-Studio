@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import PreviewStage from './PreviewStage';
 import AssetsPanel from './AssetsPanel';
@@ -50,6 +50,42 @@ export default function MobileEditor() {
   const [adjustMode, setAdjustMode] = useState<'motion' | 'effects'>('motion');
   const activeProject = projects.find((project) => project.id === activeId);
   const selectedCardId = useSceneStore((s) => s.selectedCardId);
+  const panelRef = useRef<HTMLElement>(null);
+  const projectsRef = useRef<HTMLDivElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
+  // Move focus into opened mobile overlays/sheets and restore on close
+  useEffect(() => {
+    if (!projectsOpen && !desktopNotice) {
+      if (prevFocusRef.current && typeof prevFocusRef.current.focus === 'function') {
+        prevFocusRef.current.focus();
+        prevFocusRef.current = null;
+      }
+      return;
+    }
+    if (!prevFocusRef.current && document.activeElement instanceof HTMLElement) {
+      prevFocusRef.current = document.activeElement;
+    }
+    const target = desktopNotice ? noticeRef.current : projectsRef.current;
+    const focusable = target?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    (focusable ?? target)?.focus();
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (desktopNotice) setDesktopNotice(false);
+        else if (projectsOpen) setProjectsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [projectsOpen, desktopNotice, setProjectsOpen]);
+
+  useEffect(() => {
+    if (!panelOpen) return;
+    const first = panelRef.current?.querySelector<HTMLElement>('button, input, select, [tabindex]:not([tabindex="-1"])');
+    first?.focus();
+  }, [panelOpen, tab]);
 
   const selectTab = (id: Tab | 'export') => {
     if (id === 'export') {
@@ -97,7 +133,7 @@ export default function MobileEditor() {
 
       <MobileTransport />
 
-      <section className="mobile-panel" aria-label={`${tab} controls`}>
+      <section ref={panelRef} className="mobile-panel" aria-label={`${tab} controls`}>
         <div className="mobile-panel-handle" aria-hidden="true" />
         <div className="mobile-panel-scroll">
           {tab === 'templates' && (
@@ -151,7 +187,7 @@ export default function MobileEditor() {
       </nav>
 
       {projectsOpen && (
-        <div className="mobile-projects-screen">
+        <div ref={projectsRef} className="mobile-projects-screen" role="dialog" aria-modal="true" aria-label="Projects" tabIndex={-1}>
           <header className="mobile-subpage-head">
             <button className="mobile-icon-button" onClick={() => setProjectsOpen(false)} aria-label="Back to editor">
               <BackIcon />
@@ -167,7 +203,7 @@ export default function MobileEditor() {
 
       {desktopNotice && (
         <div className="mobile-notice-backdrop" onClick={() => setDesktopNotice(false)}>
-          <div className="mobile-notice" role="dialog" aria-modal="true" aria-labelledby="desktop-tools-title" onClick={(event) => event.stopPropagation()}>
+          <div ref={noticeRef} className="mobile-notice" role="dialog" aria-modal="true" aria-labelledby="desktop-tools-title" tabIndex={-1} onClick={(event) => event.stopPropagation()}>
             <strong id="desktop-tools-title">Desktop tools</strong>
             <p>3D, Web, Board and advanced layer timeline editing need a larger screen. Your projects remain available when you return on desktop.</p>
             <button className="btn primary full" onClick={() => setDesktopNotice(false)}>Got it</button>

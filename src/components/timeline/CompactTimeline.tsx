@@ -143,6 +143,7 @@ export function CompactTimeline({
           </div>
           <input
             type="range"
+            aria-label="Timeline playhead"
             min={0}
             max={totalFrames - 1}
             step={1}

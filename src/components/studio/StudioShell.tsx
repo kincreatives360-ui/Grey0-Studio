@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useStudioStore } from '@/store/useStudioStore';
+import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
+import {
+  flushStudio,
+  getStudioSaveTarget,
+  readProjectStudio,
+  setStudioSaveTarget,
+  startStudioAutosave,
+} from '@/lib/studioPersist';
 import StudioTopBar from './StudioTopBar';
 import StudioOutliner from './StudioOutliner';
 import StudioViewport from './StudioViewport';
@@ -23,13 +31,34 @@ export default function StudioShell() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
-  // Seed initial shot with a deconstructed starter template once if completely empty
-  const activeShot = composition.shots.find((s) => s.id === composition.activeShotId) ?? composition.shots[0];
+  // Hydrate persisted Studio composition (if any), seed starter template only
+  // when completely empty, and start throttled autosave.
+  const activeProjectId = useProjectStore((s) => s.activeId);
   useEffect(() => {
-    if (activeShot && activeShot.layers.length === 0 && activeShot.frames.length === 0) {
-      loadTemplateIntoActiveShot('orbit-01');
+    const targetId = activeProjectId ?? getStudioSaveTarget() ?? 'default';
+    const existing = readProjectStudio(targetId);
+    if (existing) {
+      useStudioStore.getState().loadComposition(existing);
+      setStudioSaveTarget(targetId, existing);
+    } else {
+      setStudioSaveTarget(targetId, null);
+      const comp = useStudioStore.getState().composition;
+      const shot = comp.shots.find((s) => s.id === comp.activeShotId) ?? comp.shots[0];
+      if (shot && shot.layers.length === 0 && shot.frames.length === 0) {
+        loadTemplateIntoActiveShot('orbit-01');
+      }
     }
-  }, []);
+    const stopAutosave = startStudioAutosave();
+    const onBeforeUnload = () => {
+      flushStudio();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      flushStudio();
+      stopAutosave();
+    };
+  }, [activeProjectId, loadTemplateIntoActiveShot]);
 
   // Space bar play/pause
   useEffect(() => {

@@ -7,7 +7,7 @@
 const DB_NAME = 'motion-assets';
 const STORE = 'blobs';
 const META_STORE = 'meta';
-const CURRENT_DB_VERSION = 2;
+const CURRENT_DB_VERSION = 3;
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -15,20 +15,55 @@ function openDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, CURRENT_DB_VERSION);
     req.onupgradeneeded = (event) => {
       const db = req.result;
+      const tx = req.transaction;
       const oldVersion = event.oldVersion;
-      
-      if (oldVersion < 1) {
+
+      if (oldVersion < 1 && !db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE);
       }
-      if (oldVersion < 2) {
-        // Version 2: add metadata store for asset metadata (size, type, createdAt, etc.)
-        if (!db.objectStoreNames.contains(META_STORE)) {
-          const metaStore = db.createObjectStore(META_STORE);
+      if (oldVersion < 3) {
+        // Version 2 created META_STORE without keyPath: 'id' and did not
+        // backfill existing blobs. Recreate with keyPath: 'id' if needed and
+        // migrate all existing blob entries into META_STORE.
+        let metaStore: IDBObjectStore;
+        if (db.objectStoreNames.contains(META_STORE)) {
+          const existing = tx?.objectStore(META_STORE);
+          if (existing && existing.keyPath === 'id') {
+            metaStore = existing;
+          } else {
+            db.deleteObjectStore(META_STORE);
+            metaStore = db.createObjectStore(META_STORE, { keyPath: 'id' });
+            metaStore.createIndex('createdAt', 'createdAt', { unique: false });
+          }
+        } else {
+          metaStore = db.createObjectStore(META_STORE, { keyPath: 'id' });
           metaStore.createIndex('createdAt', 'createdAt', { unique: false });
         }
+
+        if (tx && db.objectStoreNames.contains(STORE)) {
+          const blobStore = tx.objectStore(STORE);
+          const now = Date.now();
+          const cursorReq = blobStore.openCursor();
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (!cursor) return;
+            const id = String(cursor.key);
+            const value = cursor.value as Blob | undefined;
+            const size = value && typeof value.size === 'number' ? value.size : 0;
+            const type = value && typeof value.type === 'string' && value.type
+              ? value.type
+              : 'application/octet-stream';
+            // Only insert if missing so existing metadata timestamps are preserved
+            const getReq = metaStore.get(id);
+            getReq.onsuccess = () => {
+              if (!getReq.result) {
+                metaStore.put({ id, size, type, createdAt: now });
+              }
+            };
+            cursor.continue();
+          };
+        }
       }
-      // Future migrations would go here:
-      // if (oldVersion < 3) { ... }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -53,9 +88,38 @@ function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequ
   );
 }
 
-export const idbPut = (id: string, blob: Blob) => run<void>('readwrite', (s) => s.put(blob, id));
+export const idbPut = (id: string, blob: Blob): Promise<void> =>
+  openDb().then(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const closeDb = () => { try { db.close(); } catch {} };
+        const tx = db.transaction([STORE, META_STORE], 'readwrite');
+        tx.objectStore(STORE).put(blob, id);
+        tx.objectStore(META_STORE).put({
+          id,
+          size: blob.size,
+          type: blob.type || 'application/octet-stream',
+          createdAt: Date.now(),
+        });
+        tx.oncomplete = () => { closeDb(); resolve(); };
+        tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
+        tx.onabort = () => { const err = tx.error; closeDb(); reject(err); };
+      }),
+  );
 export const idbGet = (id: string) => run<Blob | undefined>('readonly', (s) => s.get(id));
-export const idbDelete = (id: string) => run<void>('readwrite', (s) => s.delete(id));
+export const idbDelete = (id: string): Promise<void> =>
+  openDb().then(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const closeDb = () => { try { db.close(); } catch {} };
+        const tx = db.transaction([STORE, META_STORE], 'readwrite');
+        tx.objectStore(STORE).delete(id);
+        tx.objectStore(META_STORE).delete(id);
+        tx.oncomplete = () => { closeDb(); resolve(); };
+        tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
+        tx.onabort = () => { const err = tx.error; closeDb(); reject(err); };
+      }),
+  );
 
 // Version 2: metadata operations
 export interface AssetMeta {

@@ -558,11 +558,15 @@ export default function WebStage() {
     <div className="web-stage" ref={stageRef}>
       {/* The frame carries the *scaled* pixel size; the scale itself lives on
           the mount inside it (see the zoom effect). */}
+      <span id="web-stage-security-note" className="sr-only">
+        Sandboxed web component preview. Only paste or run component code you trust.
+      </span>
       <iframe
         ref={frameRef}
         className="web-frame"
         title="Component preview — click elements to select them for motion"
         aria-label="Component preview iframe"
+        aria-describedby="web-stage-security-note"
         style={
           sized && box
             ? { width: Math.ceil(box.w * scale), height: Math.ceil(box.h * scale) }

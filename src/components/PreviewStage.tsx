@@ -583,10 +583,34 @@ export default function PreviewStage() {
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== stageRef.current && (e.target as HTMLElement)?.tagName !== 'CANVAS') return;
+    const st = useSceneStore.getState();
+    if (e.key === 'Escape') {
+      if (st.selectedCardId) {
+        e.preventDefault();
+        st.setSelectedCardId(null);
+      }
+      return;
+    }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const ids = st.assets.map((a) => a.id);
+      if (ids.length === 0) return;
+      e.preventDefault();
+      const idx = st.selectedCardId ? ids.indexOf(st.selectedCardId) : -1;
+      const delta = e.key === 'ArrowRight' ? 1 : -1;
+      const next = ids[(idx + delta + ids.length) % ids.length];
+      if (next) st.setSelectedCardId(next);
+    }
+  };
+
   return (
     <div
       ref={stageRef}
       className="stage-wrap"
+      role="region"
+      tabIndex={0}
+      aria-label="Motion preview stage — use Left/Right arrows to select media cards, Escape to clear selection"
       style={{ touchAction: 'none' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -594,6 +618,7 @@ export default function PreviewStage() {
       onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerLeave}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
     >
       <div ref={canvasHostRef} className="stage-canvas-host" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
         <div ref={canvasMountRef} className="stage-canvas-mount" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }} />

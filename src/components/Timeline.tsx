@@ -637,10 +637,37 @@ export default function Timeline({
           <div
             className="fullwidth-tl-ruler-track cursor-ew-resize select-none"
             ref={scrubberRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="Timeline playhead"
+            aria-valuemin={0}
+            aria-valuemax={Math.max(0, totalFrames - 1)}
+            aria-valuenow={Math.round(frame)}
+            aria-valuetext={`${curTime.toFixed(1)} seconds, frame ${Math.round(frame)}`}
             onPointerDown={onRulerPointerDown}
             onPointerMove={onRulerPointerMove}
             onPointerUp={onRulerPointerUp}
             onPointerCancel={onRulerPointerUp}
+            onKeyDown={(e) => {
+              const step = e.shiftKey ? Math.max(1, Math.round(fps / 2)) : 1;
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setPlaying(false);
+                setFrame(Math.min(totalFrames - 1, frame + step));
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setPlaying(false);
+                setFrame(Math.max(0, frame - step));
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                setPlaying(false);
+                setFrame(0);
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                setPlaying(false);
+                setFrame(Math.max(0, totalFrames - 1));
+              }
+            }}
             title="Click or drag to scrub playhead"
           >
             <div className="ruler pointer-events-none">

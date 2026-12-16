@@ -22,8 +22,16 @@ import {
   readProjectThreeD,
   setThreeDSaveTarget,
 } from '@/lib/three3dPersist';
+import {
+  copyProjectStudio,
+  deleteProjectStudio,
+  flushStudio,
+  readProjectStudio,
+  setStudioSaveTarget,
+} from '@/lib/studioPersist';
 import { useSceneStore } from './useSceneStore';
 import { reset3DMemory } from './use3DStore';
+import { useStudioStore } from './useStudioStore';
 import { useHistoryStore } from './useHistoryStore';
 
 // Any switch of the open project drops undo history: undoing across a switch
@@ -54,7 +62,10 @@ export interface ProjectState {
 const DEFAULT_NAME = 'Default project';
 
 function flushProject(meta: ProjectMeta | undefined): void {
-  if (meta) flushScene();
+  if (meta) {
+    flushScene();
+    flushStudio();
+  }
 }
 
 /** Hydrate one document and explicitly disable the other save target. */
@@ -69,6 +80,14 @@ function loadProject(meta: ProjectMeta): void {
   setAutosaveTarget(meta.id, scene);
   reset3DMemory();
   setThreeDSaveTarget(null);
+
+  const studioComp = readProjectStudio(meta.id);
+  if (studioComp) {
+    useStudioStore.getState().loadComposition(studioComp);
+  } else {
+    useStudioStore.getState().resetStudio();
+  }
+  setStudioSaveTarget(meta.id, studioComp);
 }
 
 export const useProjectStore = create<ProjectState>((set, get) => ({
@@ -96,6 +115,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     flushProject(current);
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
+    setStudioSaveTarget(null);
     setActiveProject(id);
     loadProject(next);
     resetHistory();
@@ -110,10 +130,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     flushProject(current);
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
+    setStudioSaveTarget(null);
     const meta = createProject(name, mode);
     useSceneStore.getState().blankScene();
     setAutosaveTarget(meta.id, null);
     reset3DMemory();
+    useStudioStore.getState().resetStudio();
+    setStudioSaveTarget(meta.id, null);
     flushScene();
     resetHistory();
     resetSaveStatus(Date.now());
@@ -126,7 +149,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const meta = duplicateProject(id);
     if (!meta) return;
     copyPoster(id, meta.id);
+    copyProjectStudio(id, meta.id);
     setAutosaveTarget(meta.id, readProjectScene(meta.id));
+    setStudioSaveTarget(meta.id, readProjectStudio(meta.id));
     resetHistory();
     resetSaveStatus(Date.now());
     set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
@@ -144,10 +169,12 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (wasActive) {
       setAutosaveTarget(null);
       setThreeDSaveTarget(null);
+      setStudioSaveTarget(null);
     }
     const deletedScene = readProjectScene(id);
     deleteProject(id);
     deleteProjectThreeD(id);
+    deleteProjectStudio(id);
     deletePoster(id);
 
     const nextActive = activeProjectId();
@@ -158,10 +185,12 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       } else {
         useSceneStore.getState().blankScene();
         reset3DMemory();
+        useStudioStore.getState().resetStudio();
         try {
           const meta = createProject(DEFAULT_NAME, '2d');
           setAutosaveTarget(meta.id, null);
           setThreeDSaveTarget(null);
+          setStudioSaveTarget(meta.id, null);
           flushScene();
           set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
         } catch (err) {
