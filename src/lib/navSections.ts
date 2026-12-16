@@ -6,7 +6,7 @@ import type { ProjectMode } from './projects';
 // and EditorShell maps the current URL back to the nav id every panel reads
 // off useUIStore. Add a section here and it still needs its own page.tsx —
 // the route has to exist for the URL to resolve.
-export type NavSectionId = 'projects' | 'library' | '3d' | 'web' | 'board';
+export type NavSectionId = 'studio' | 'projects' | 'library' | '3d' | 'web' | 'board';
 
 export interface NavSection {
   id: NavSectionId;
@@ -28,8 +28,10 @@ export interface NavSection {
 }
 
 export const NAV_SECTIONS: NavSection[] = [
+  { id: 'studio', label: 'Studio', href: '/studio' },
   { id: 'projects', label: 'Projects', href: '/projects' },
-  { id: 'library', label: 'Library', href: '/library' },
+  // Retired legacy library route — redirects to Studio when gated
+  { id: 'library', label: 'Classic', href: '/library', experimental: true, gated: true },
   { id: '3d', label: '3D', href: '/3d', experimental: true, gated: true },
   { id: 'web', label: 'Web', href: '/web', experimental: true, gated: true },
   // Board mode — a DOM playground of arranged cards with hover interactions,
@@ -40,7 +42,7 @@ export const NAV_SECTIONS: NavSection[] = [
 ];
 
 /** What `/` renders, and the fallback for any path we don't recognise. */
-export const DEFAULT_SECTION: NavSectionId = 'library';
+export const DEFAULT_SECTION: NavSectionId = 'studio';
 
 const SECTION_IDS = new Set<string>(NAV_SECTIONS.map((section) => section.id));
 
@@ -71,7 +73,7 @@ export function isSectionAvailable(id: string | null | undefined): boolean {
  */
 export function sectionFromPathname(pathname: string | null | undefined): NavSectionId {
   const segment = (pathname ?? '').split('?')[0].split('/').filter(Boolean)[0];
-  if (!segment || !SECTION_IDS.has(segment)) return DEFAULT_SECTION;
+  if (!segment || segment === 'library' || !SECTION_IDS.has(segment)) return DEFAULT_SECTION;
   return isSectionAvailable(segment) ? (segment as NavSectionId) : DEFAULT_SECTION;
 }
 
@@ -81,6 +83,6 @@ export function modeForSection(section: string | null | undefined): ProjectMode 
 }
 
 /** A project's mode is fixed, so its route no longer depends on navigation history. */
-export function sectionForProject(mode: ProjectMode): NavSection {
-  return NAV_SECTIONS.find((section) => section.id === 'library')!;
+export function sectionForProject(_mode: ProjectMode): NavSection {
+  return NAV_SECTIONS.find((section) => section.id === 'studio')!;
 }

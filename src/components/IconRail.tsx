@@ -3,9 +3,11 @@
 import { NAV_SECTIONS, type NavSectionId } from '@/lib/navSections';
 import { useUIStore } from '@/store/useUIStore';
 import { useProjectStore } from '@/store/useProjectStore';
+import { Sparkles } from 'lucide-react';
 import { AddIcon, BoardIcon, LibraryIcon, MoonIcon, ProjectsIcon, SunIcon, ThreeDIcon, WebIcon } from './EditorIcons';
 
 const ICONS: Record<NavSectionId, React.ReactNode> = {
+  studio: <Sparkles size={14} />,
   projects: <ProjectsIcon />,
   library: <LibraryIcon />,
   '3d': <ThreeDIcon />,

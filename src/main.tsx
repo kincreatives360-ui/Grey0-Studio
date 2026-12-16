@@ -2,6 +2,7 @@ import { StrictMode, Component, type ReactNode, type ErrorInfo } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import './studio.css';
 
 // Silence Three.js deprecation / benign driver warnings
 const originalWarn = console.warn;

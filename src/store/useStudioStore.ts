@@ -1,0 +1,630 @@
+import { create } from 'zustand';
+import {
+  createMorphBridge,
+  createStudioComposition,
+  createStudioLayer,
+  createStudioShot,
+  deconstructTemplateToShotFrame,
+  instantiateMacroAsLayer,
+  type StudioCameraRig,
+  type StudioCardOverride,
+  type StudioComposition,
+  type StudioLayer,
+  type StudioLayerKind,
+  type StudioLightingRig,
+  type StudioMacro,
+  type StudioMorphBridge,
+  type StudioShot,
+  type StudioTransform3D,
+} from '@/lib/studio';
+import { createBehaviorInstance } from '@/lib/behaviors';
+import { buildGraphFromLayer } from '@/lib/graph';
+import { layoutDefaultsFor, type StudioLayoutId } from '@/lib/layouts';
+import { addOrUpdateKeyframe, removeKeyframeById } from '@/lib/keyframeInterpolation';
+import type { Bezier } from '@/lib/easing';
+import type { KeyframeEasing } from '@/lib/tracks';
+import type { StudioKeyframeProp } from '@/lib/studio';
+
+export type StudioViewMode = 'studio' | 'graph' | 'split';
+export type StudioCameraView = 'active' | 'director';
+
+interface StudioStoreState {
+  composition: StudioComposition;
+  selectedLayerId: string | null;
+  selectedCardIndex: number | null;
+  selectedMorphId: string | null;
+  viewMode: StudioViewMode;
+  cameraView: StudioCameraView;
+  playbackScope: 'shot' | 'sequence';
+
+  // View controls
+  setViewMode: (mode: StudioViewMode) => void;
+  setCameraView: (view: StudioCameraView) => void;
+  setPlaybackScope: (scope: 'shot' | 'sequence') => void;
+
+  // Shot management
+  addShot: (name?: string) => string;
+  selectShot: (shotId: string) => void;
+  removeShot: (shotId: string) => void;
+  updateShotCamera: (shotId: string, patch: Partial<StudioCameraRig>) => void;
+  updateShotLighting: (shotId: string, patch: Partial<StudioLightingRig>) => void;
+  setShotDuration: (shotId: string, durationSec: number) => void;
+
+  // Morph bridges
+  upsertMorphBridge: (fromShotId: string, toShotId: string, patch?: Partial<StudioMorphBridge>) => string;
+  removeMorphBridge: (morphId: string) => void;
+  selectMorph: (morphId: string | null) => void;
+
+  // Layer & Template management inside active shot
+  addLayer: (kind: StudioLayerKind, name?: string, patch?: Partial<StudioLayer>) => string;
+  removeLayer: (layerId: string) => void;
+  selectLayer: (layerId: string | null, cardIndex?: number | null) => void;
+  updateLayer: (layerId: string, patch: Partial<StudioLayer>) => void;
+  updateLayerTransform: (layerId: string, patch: Partial<StudioTransform3D>) => void;
+  loadTemplateIntoActiveShot: (templateId: string, overrideValues?: Record<string, any>) => string;
+  loadMacroIntoActiveShot: (macro: StudioMacro) => string;
+  moveGraphNode: (layerId: string, nodeId: string, x: number, y: number) => void;
+
+  // Per-card overrides & detaching inside a Card Array
+  updateCardOverride: (layerId: string, cardIndex: number, patch: Partial<StudioCardOverride>) => void;
+  resetCardOverride: (layerId: string, cardIndex: number) => void;
+  detachCardFromArray: (layerId: string, cardIndex: number) => void;
+  addBehaviorToCard: (layerId: string, cardIndex: number, behaviorId: string) => string | null;
+  updateCardBehaviorParam: (layerId: string, cardIndex: number, instanceId: string, key: string, value: any) => void;
+  toggleCardBehavior: (layerId: string, cardIndex: number, instanceId: string) => void;
+  removeCardBehavior: (layerId: string, cardIndex: number, instanceId: string) => void;
+
+  // Procedural Layout controls for Card Arrays
+  setLayerLayout: (layerId: string, layoutId: StudioLayoutId) => void;
+  updateLayerLayoutParam: (layerId: string, key: string, value: any) => void;
+
+  // Modular '+' Behavior stack (auto-syncs layer NodeGraph)
+  addBehaviorToLayer: (layerId: string, behaviorId: string, initialValues?: Record<string, any>) => string | null;
+  updateBehaviorParam: (layerId: string, instanceId: string, key: string, value: any) => void;
+  toggleBehavior: (layerId: string, instanceId: string) => void;
+  removeBehaviorFromLayer: (layerId: string, instanceId: string) => void;
+
+  // Layer Keyframes & Curves
+  setLayerKeyframe: (
+    layerId: string,
+    prop: StudioKeyframeProp,
+    frame: number,
+    value: number,
+    easing?: KeyframeEasing,
+    bezier?: Bezier,
+  ) => void;
+  removeLayerKeyframe: (layerId: string, prop: StudioKeyframeProp, keyframeId: string) => void;
+  updateLayerKeyframeCurve: (
+    layerId: string,
+    prop: StudioKeyframeProp,
+    keyframeId: string,
+    easing: KeyframeEasing,
+    bezier?: Bezier,
+  ) => void;
+
+  // Reset & Archive Load
+  loadComposition: (comp: StudioComposition) => void;
+  resetStudio: () => void;
+}
+
+function mapActiveShot(
+  comp: StudioComposition,
+  updater: (shot: StudioShot) => StudioShot,
+): StudioComposition {
+  return {
+    ...comp,
+    shots: comp.shots.map((s) => (s.id === comp.activeShotId ? updater(s) : s)),
+  };
+}
+
+function mapLayerInShot(
+  shot: StudioShot,
+  layerId: string,
+  updater: (layer: StudioLayer) => StudioLayer,
+): StudioShot {
+  return {
+    ...shot,
+    layers: shot.layers.map((l) => {
+      if (l.id !== layerId) return l;
+      const next = updater(l);
+      return { ...next, graph: buildGraphFromLayer(next, l.graph) };
+    }),
+  };
+}
+
+export const useStudioStore = create<StudioStoreState>((set, get) => ({
+  composition: createStudioComposition(),
+  selectedLayerId: null,
+  selectedCardIndex: null,
+  selectedMorphId: null,
+  viewMode: 'studio',
+  cameraView: 'active',
+  playbackScope: 'shot',
+
+  setViewMode: (viewMode) => set({ viewMode }),
+  setCameraView: (cameraView) => set({ cameraView }),
+  setPlaybackScope: (playbackScope) => set({ playbackScope }),
+
+  addShot: (name) => {
+    const comp = get().composition;
+    const shot = createStudioShot(name ?? `Shot ${comp.shots.length + 1}`);
+    set({
+      composition: {
+        ...comp,
+        shots: [...comp.shots, shot],
+        activeShotId: shot.id,
+      },
+      selectedLayerId: null,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    });
+    return shot.id;
+  },
+
+  selectShot: (shotId) => {
+    const comp = get().composition;
+    const shot = comp.shots.find((s) => s.id === shotId);
+    if (!shot) return;
+    set({
+      composition: { ...comp, activeShotId: shot.id },
+      selectedLayerId: shot.activeLayerId ?? shot.layers[0]?.id ?? null,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    });
+  },
+
+  removeShot: (shotId) => {
+    const comp = get().composition;
+    if (comp.shots.length <= 1) return;
+    const shots = comp.shots.filter((s) => s.id !== shotId);
+    const morphs = comp.morphs.filter((m) => m.fromShotId !== shotId && m.toShotId !== shotId);
+    const nextActive = comp.activeShotId === shotId ? shots[0].id : comp.activeShotId;
+    const activeShot = shots.find((s) => s.id === nextActive);
+    set({
+      composition: { ...comp, shots, morphs, activeShotId: nextActive },
+      selectedLayerId: activeShot?.activeLayerId ?? activeShot?.layers[0]?.id ?? null,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    });
+  },
+
+  updateShotCamera: (shotId, patch) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        shots: s.composition.shots.map((sh) =>
+          sh.id === shotId ? { ...sh, camera: { ...sh.camera, ...patch } } : sh,
+        ),
+      },
+    })),
+
+  updateShotLighting: (shotId, patch) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        shots: s.composition.shots.map((sh) =>
+          sh.id === shotId ? { ...sh, lighting: { ...sh.lighting, ...patch } } : sh,
+        ),
+      },
+    })),
+
+  setShotDuration: (shotId, durationSec) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        shots: s.composition.shots.map((sh) =>
+          sh.id === shotId ? { ...sh, durationSec: Math.max(0.5, durationSec) } : sh,
+        ),
+      },
+    })),
+
+  upsertMorphBridge: (fromShotId, toShotId, patch) => {
+    const comp = get().composition;
+    const existing = comp.morphs.find((m) => m.fromShotId === fromShotId && m.toShotId === toShotId);
+    if (existing) {
+      const updated = { ...existing, ...(patch ?? {}) };
+      set({
+        composition: {
+          ...comp,
+          morphs: comp.morphs.map((m) => (m.id === existing.id ? updated : m)),
+        },
+        selectedMorphId: existing.id,
+      });
+      return existing.id;
+    }
+    const bridge = createMorphBridge(fromShotId, toShotId, patch);
+    set({
+      composition: { ...comp, morphs: [...comp.morphs, bridge] },
+      selectedMorphId: bridge.id,
+    });
+    return bridge.id;
+  },
+
+  removeMorphBridge: (morphId) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        morphs: s.composition.morphs.filter((m) => m.id !== morphId),
+      },
+      selectedMorphId: s.selectedMorphId === morphId ? null : s.selectedMorphId,
+    })),
+
+  selectMorph: (selectedMorphId) => set({ selectedMorphId }),
+
+  addLayer: (kind, name, patch) => {
+    const labelMap: Record<StudioLayerKind, string> = {
+      'card-array': 'Card Array',
+      media: 'Media',
+      text: 'Text',
+      shape: 'Shape',
+      model3d: '3D Model',
+      camera: 'Camera',
+      light: 'Light',
+      adjustment: 'Adjustment',
+    };
+    const raw = createStudioLayer(kind, name ?? labelMap[kind], patch);
+    const layer: StudioLayer = { ...raw, graph: buildGraphFromLayer(raw) };
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: [...shot.layers, layer],
+        activeLayerId: layer.id,
+      })),
+      selectedLayerId: layer.id,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    }));
+    return layer.id;
+  },
+
+  removeLayer: (layerId) =>
+    set((s) => {
+      let nextSelected: string | null = s.selectedLayerId;
+      const composition = mapActiveShot(s.composition, (shot) => {
+        const layers = shot.layers.filter((l) => l.id !== layerId);
+        const activeLayerId =
+          shot.activeLayerId === layerId ? (layers[layers.length - 1]?.id ?? null) : shot.activeLayerId;
+        if (s.selectedLayerId === layerId) nextSelected = activeLayerId;
+        return { ...shot, layers, activeLayerId };
+      });
+      return {
+        composition,
+        selectedLayerId: nextSelected,
+        selectedCardIndex: s.selectedLayerId === layerId ? null : s.selectedCardIndex,
+      };
+    }),
+
+  selectLayer: (layerId, cardIndex = null) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        activeLayerId: layerId,
+      })),
+      selectedLayerId: layerId,
+      selectedCardIndex: cardIndex,
+      selectedMorphId: null,
+    })),
+
+  updateLayer: (layerId, patch) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({ ...l, ...patch })),
+      ),
+    })),
+
+  updateLayerTransform: (layerId, patch) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          transform: { ...l.transform, ...patch },
+        })),
+      ),
+    })),
+
+  loadTemplateIntoActiveShot: (templateId, overrideValues) => {
+    const comp = get().composition;
+    const deconstructed = deconstructTemplateToShotFrame(templateId, overrideValues, {
+      width: comp.width,
+      height: comp.height,
+    });
+    const layersWithGraphs = deconstructed.layers.map((l) => ({
+      ...l,
+      graph: buildGraphFromLayer(l),
+    }));
+    set({
+      composition: mapActiveShot(comp, (shot) => ({
+        ...shot,
+        frames: [...shot.frames, deconstructed.frame],
+        layers: [...shot.layers, ...layersWithGraphs],
+        activeLayerId: deconstructed.primaryLayerId,
+      })),
+      selectedLayerId: deconstructed.primaryLayerId,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    });
+    return deconstructed.primaryLayerId;
+  },
+
+  updateCardOverride: (layerId, cardIndex, patch) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          const prev = l.cardOverrides?.[cardIndex] ?? { index: cardIndex };
+          return {
+            ...l,
+            cardOverrides: {
+              ...(l.cardOverrides ?? {}),
+              [cardIndex]: { ...prev, ...patch, index: cardIndex },
+            },
+          };
+        }),
+      ),
+    })),
+
+  detachCardFromArray: (layerId, cardIndex) => {
+    get().updateCardOverride(layerId, cardIndex, { detached: true });
+  },
+
+  resetCardOverride: (layerId, cardIndex) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          if (!l.cardOverrides) return l;
+          const next = { ...l.cardOverrides };
+          delete next[cardIndex];
+          return { ...l, cardOverrides: next };
+        }),
+      ),
+    })),
+
+  addBehaviorToCard: (layerId, cardIndex, behaviorId) => {
+    const inst = createBehaviorInstance(behaviorId);
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          const prev = l.cardOverrides?.[cardIndex] ?? { index: cardIndex };
+          return {
+            ...l,
+            cardOverrides: {
+              ...(l.cardOverrides ?? {}),
+              [cardIndex]: { ...prev, index: cardIndex, behaviors: [...(prev.behaviors ?? []), inst] },
+            },
+          };
+        }),
+      ),
+    }));
+    return inst.instanceId;
+  },
+
+  updateCardBehaviorParam: (layerId, cardIndex, instanceId, key, value) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          const prev = l.cardOverrides?.[cardIndex];
+          if (!prev?.behaviors) return l;
+          return {
+            ...l,
+            cardOverrides: {
+              ...(l.cardOverrides ?? {}),
+              [cardIndex]: {
+                ...prev,
+                behaviors: prev.behaviors.map((b) =>
+                  b.instanceId === instanceId ? { ...b, values: { ...b.values, [key]: value } } : b,
+                ),
+              },
+            },
+          };
+        }),
+      ),
+    })),
+
+  toggleCardBehavior: (layerId, cardIndex, instanceId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          const prev = l.cardOverrides?.[cardIndex];
+          if (!prev?.behaviors) return l;
+          return {
+            ...l,
+            cardOverrides: {
+              ...(l.cardOverrides ?? {}),
+              [cardIndex]: {
+                ...prev,
+                behaviors: prev.behaviors.map((b) =>
+                  b.instanceId === instanceId ? { ...b, enabled: !b.enabled } : b,
+                ),
+              },
+            },
+          };
+        }),
+      ),
+    })),
+
+  removeCardBehavior: (layerId, cardIndex, instanceId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          const prev = l.cardOverrides?.[cardIndex];
+          if (!prev?.behaviors) return l;
+          return {
+            ...l,
+            cardOverrides: {
+              ...(l.cardOverrides ?? {}),
+              [cardIndex]: {
+                ...prev,
+                behaviors: prev.behaviors.filter((b) => b.instanceId !== instanceId),
+              },
+            },
+          };
+        }),
+      ),
+    })),
+
+  setLayerLayout: (layerId, layoutId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          templateId: undefined,
+          templateValues: undefined,
+          layoutId,
+          layoutValues: layoutDefaultsFor(layoutId),
+        })),
+      ),
+    })),
+
+  updateLayerLayoutParam: (layerId, key, value) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          layoutValues: { ...(l.layoutValues ?? {}), [key]: value },
+        })),
+      ),
+    })),
+
+  addBehaviorToLayer: (layerId, behaviorId, initialValues) => {
+    const inst = createBehaviorInstance(behaviorId, initialValues);
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          behaviors: [...l.behaviors, inst],
+        })),
+      ),
+    }));
+    return inst.instanceId;
+  },
+
+  updateBehaviorParam: (layerId, instanceId, key, value) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          behaviors: l.behaviors.map((b) =>
+            b.instanceId === instanceId ? { ...b, values: { ...b.values, [key]: value } } : b,
+          ),
+        })),
+      ),
+    })),
+
+  toggleBehavior: (layerId, instanceId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          behaviors: l.behaviors.map((b) =>
+            b.instanceId === instanceId ? { ...b, enabled: !b.enabled } : b,
+          ),
+        })),
+      ),
+    })),
+
+  removeBehaviorFromLayer: (layerId, instanceId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          behaviors: l.behaviors.filter((b) => b.instanceId !== instanceId),
+        })),
+      ),
+    })),
+
+  setLayerKeyframe: (layerId, prop, frame, value, easing = 'easeInOut', bezier) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          keyframes: {
+            ...(l.keyframes ?? {}),
+            [prop]: addOrUpdateKeyframe(l.keyframes?.[prop], Math.round(frame), value, easing, bezier),
+          },
+        })),
+      ),
+    })),
+
+  removeLayerKeyframe: (layerId, prop, keyframeId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          const next = removeKeyframeById(l.keyframes?.[prop], keyframeId);
+          return {
+            ...l,
+            keyframes: { ...(l.keyframes ?? {}), [prop]: next },
+          };
+        }),
+      ),
+    })),
+
+  updateLayerKeyframeCurve: (layerId, prop, keyframeId, easing, bezier) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => {
+          const list = l.keyframes?.[prop];
+          if (!list) return l;
+          return {
+            ...l,
+            keyframes: {
+              ...(l.keyframes ?? {}),
+              [prop]: list.map((k) => (k.id === keyframeId ? { ...k, easing, bezier } : k)),
+            },
+          };
+        }),
+      ),
+    })),
+
+  loadComposition: (comp) => {
+    const firstShot = comp.shots.find((sh) => sh.id === comp.activeShotId) ?? comp.shots[0];
+    set({
+      composition: comp,
+      selectedLayerId: firstShot?.activeLayerId ?? firstShot?.layers[0]?.id ?? null,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    });
+  },
+
+  resetStudio: () =>
+    set({
+      composition: createStudioComposition(),
+      selectedLayerId: null,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+      viewMode: 'studio',
+      cameraView: 'active',
+    }),
+
+  loadMacroIntoActiveShot: (macro) => {
+    const raw = instantiateMacroAsLayer(macro);
+    const layer: StudioLayer = { ...raw, graph: buildGraphFromLayer(raw) };
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: [...shot.layers, layer],
+        activeLayerId: layer.id,
+      })),
+      selectedLayerId: layer.id,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    }));
+    return layer.id;
+  },
+
+  moveGraphNode: (layerId, nodeId, x, y) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          return {
+            ...l,
+            graph: {
+              ...graph,
+              nodes: graph.nodes.map((n) => (n.id === nodeId ? { ...n, x: Math.round(x), y: Math.round(y) } : n)),
+            },
+          };
+        }),
+      })),
+    })),
+}));

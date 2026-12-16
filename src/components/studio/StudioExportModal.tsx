@@ -1,0 +1,353 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Download, Film, FolderArchive, Play, Trash2, Upload, X } from 'lucide-react';
+import { useStudioStore } from '@/store/useStudioStore';
+import { useSceneStore } from '@/store/useSceneStore';
+import {
+  STUDIO_ASPECT_PRESETS,
+  createBatchRenderJobs,
+  downloadGrey0Archive,
+  hydrateArchiveExtras,
+  parseGrey0Archive,
+  resolveCompositionFrame,
+  resolveCompositionTimeline,
+  revokeJobOutputs,
+  type RenderQueueJob,
+  type StudioExportAspectId,
+  type StudioExportFormat,
+  type StudioExportScope,
+} from '@/lib/studio';
+import { StudioRenderer3D } from '@/lib/studio/studioRenderer';
+import AppDropdown from '@/components/AppDropdown';
+
+interface StudioExportModalProps {
+  onClose: () => void;
+}
+
+export default function StudioExportModal({ onClose }: StudioExportModalProps) {
+  const composition = useStudioStore((s) => s.composition);
+  const loadComposition = useStudioStore((s) => s.loadComposition);
+  const assets = useSceneStore((s) => s.assets);
+  const bgColor = useSceneStore((s) => s.background.color || '#0c0c0f');
+
+  const [selectedAspects, setSelectedAspects] = useState<StudioExportAspectId[]>(['4:5', '9:16']);
+  const [format, setFormat] = useState<StudioExportFormat>('webm');
+  const [scope, setScope] = useState<StudioExportScope>('sequence');
+  const [jobs, setJobs] = useState<RenderQueueJob[]>([]);
+  const [running, setRunning] = useState(false);
+  const [archiveMsg, setArchiveMsg] = useState<string | null>(null);
+
+  const jobsRef = useRef<RenderQueueJob[]>([]);
+  jobsRef.current = jobs;
+
+  useEffect(() => {
+    return () => {
+      revokeJobOutputs(jobsRef.current);
+    };
+  }, []);
+
+  const toggleAspect = (id: StudioExportAspectId) => {
+    setSelectedAspects((prev) =>
+      prev.includes(id)
+        ? prev.length > 1 ? prev.filter((a) => a !== id) : prev
+        : [...prev, id],
+    );
+  };
+
+  const enqueueBatch = () => {
+    const next = createBatchRenderJobs(
+      composition.name || 'Grey0 Studio',
+      selectedAspects,
+      format,
+      scope,
+      composition.fps || 30,
+    );
+    setJobs((prev) => [...prev, ...next]);
+  };
+
+  const updateJob = (jobId: string, patch: Partial<RenderQueueJob>) => {
+    setJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, ...patch } : j)));
+  };
+
+  const runQueue = async () => {
+    if (running) return;
+    const pending = jobsRef.current.filter((j) => j.status === 'queued');
+    if (pending.length === 0) return;
+    setRunning(true);
+
+    const activeShot =
+      composition.shots.find((s) => s.id === composition.activeShotId) ?? composition.shots[0];
+    const assetRefs = assets.map((a) => ({ id: a.id, name: a.name, url: a.url, visible: a.visible }));
+
+    for (const job of pending) {
+      updateJob(job.id, { status: 'rendering', progress: 0, error: undefined });
+      const canvas = document.createElement('canvas');
+      canvas.width = job.width;
+      canvas.height = job.height;
+      const renderer = new StudioRenderer3D();
+
+      try {
+        renderer.init(canvas, job.width, job.height);
+        const scaledComp = { ...composition, width: job.width, height: job.height };
+
+        if (job.format === 'png-frame') {
+          if (activeShot) {
+            renderer.render(scaledComp, activeShot, 0, assetRefs, 'active', bgColor || '#0c0c0f');
+          }
+          const blob = await new Promise<Blob>((resolve, reject) =>
+            canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG capture failed'))), 'image/png'),
+          );
+          const url = URL.createObjectURL(blob);
+          updateJob(job.id, { status: 'done', progress: 1, outputUrl: url });
+        } else {
+          if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
+            throw new Error('MediaRecorder / captureStream is not supported in this browser.');
+          }
+          const tl = resolveCompositionTimeline(scaledComp);
+          const totalFrames =
+            job.scope === 'sequence'
+              ? Math.max(1, tl.totalFrames)
+              : Math.max(1, Math.round((activeShot?.durationSec ?? 4) * job.fps));
+
+          const stream = canvas.captureStream(job.fps);
+          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+            ? 'video/webm;codecs=vp9'
+            : 'video/webm';
+          const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+          const chunks: Blob[] = [];
+          recorder.ondataavailable = (ev) => {
+            if (ev.data.size > 0) chunks.push(ev.data);
+          };
+          const finished = new Promise<Blob>((resolve) => {
+            recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
+          });
+
+          recorder.start();
+          const frameMs = Math.max(8, Math.round(1000 / job.fps));
+          for (let f = 0; f < totalFrames; f++) {
+            if (job.scope === 'sequence') {
+              const res = resolveCompositionFrame(scaledComp, f);
+              if (res.kind === 'morph') {
+                renderer.renderMorph(
+                  scaledComp,
+                  res.fromShot,
+                  res.toShot,
+                  res.bridge,
+                  res.progress,
+                  res.fromFrame,
+                  res.toFrame,
+                  assetRefs,
+                  'active',
+                  bgColor || '#0c0c0f',
+                );
+              } else {
+                renderer.render(scaledComp, res.shot, res.localFrame, assetRefs, 'active', bgColor || '#0c0c0f');
+              }
+            } else if (activeShot) {
+              renderer.render(scaledComp, activeShot, f, assetRefs, 'active', bgColor || '#0c0c0f');
+            }
+            if (f % 4 === 0 || f === totalFrames - 1) {
+              updateJob(job.id, { progress: (f + 1) / totalFrames });
+            }
+            await new Promise((r) => window.setTimeout(r, frameMs));
+          }
+
+          recorder.stop();
+          const blob = await finished;
+          const url = URL.createObjectURL(blob);
+          updateJob(job.id, { status: 'done', progress: 1, outputUrl: url });
+        }
+      } catch (err: any) {
+        updateJob(job.id, { status: 'error', error: err?.message ?? 'Render failed' });
+      } finally {
+        renderer.destroy();
+      }
+    }
+
+    setRunning(false);
+  };
+
+  const handleImportArchive = async (file: File) => {
+    try {
+      const text = await file.text();
+      const archive = parseGrey0Archive(text);
+      hydrateArchiveExtras(archive);
+      loadComposition(archive.composition);
+      setArchiveMsg(`Loaded "${archive.composition.name}" (${archive.composition.shots.length} shots).`);
+    } catch (err: any) {
+      setArchiveMsg(err?.message ?? 'Failed to import .grey0 archive.');
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal st-exp-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="st-exp-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-head">
+          <span id="st-exp-title">Studio Render Queue &amp; .grey0 Archive</span>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close export dialog">
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="st-exp-body">
+          {/* Portable .grey0 Project Archive */}
+          <div className="st-exp-card">
+            <div className="st-exp-card-head">
+              <FolderArchive size={13} />
+              <span>Portable Project Archive (.grey0)</span>
+            </div>
+            <div className="st-exp-row">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  downloadGrey0Archive(composition);
+                  setArchiveMsg('Exported .grey0 archive.');
+                }}
+              >
+                <Download size={13} /> Export .grey0
+              </button>
+              <label className="btn" style={{ cursor: 'pointer' }}>
+                <Upload size={13} /> Import .grey0
+                <input
+                  type="file"
+                  accept=".grey0,.json"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleImportArchive(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+            {archiveMsg && <div className="st-exp-note">{archiveMsg}</div>}
+          </div>
+
+          {/* Batch Multi-Aspect Render Queue */}
+          <div className="st-exp-card">
+            <div className="st-exp-card-head">
+              <Film size={13} />
+              <span>Batch Multi-Aspect Render Queue</span>
+            </div>
+
+            <div className="st-exp-aspects">
+              {STUDIO_ASPECT_PRESETS.map((p) => {
+                const active = selectedAspects.includes(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`st-exp-aspect-btn ${active ? 'is-active' : ''}`}
+                    onClick={() => toggleAspect(p.id)}
+                  >
+                    <strong>{p.id}</strong>
+                    <span>{p.width}×{p.height}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="st-exp-row">
+              <div style={{ flex: 1 }}>
+                <AppDropdown
+                  ariaLabel="Export format"
+                  value={format}
+                  options={[
+                    { value: 'webm', label: 'WebM Video (VP9)' },
+                    { value: 'png-frame', label: 'PNG Poster Frame' },
+                  ]}
+                  onChange={(v) => setFormat(v as StudioExportFormat)}
+                />
+              </div>
+              <div style={{ flex: 1 }}>
+                <AppDropdown
+                  ariaLabel="Export scope"
+                  value={scope}
+                  options={[
+                    { value: 'sequence', label: 'Full Sequence + Morphs' },
+                    { value: 'shot', label: 'Active Shot Only' },
+                  ]}
+                  onChange={(v) => setScope(v as StudioExportScope)}
+                />
+              </div>
+              <button type="button" className="btn" onClick={enqueueBatch} disabled={running}>
+                + Queue ({selectedAspects.length})
+              </button>
+            </div>
+
+            {jobs.length > 0 && (
+              <div className="st-exp-queue">
+                {jobs.map((job) => (
+                  <div key={job.id} className="st-exp-job">
+                    <div className="st-exp-job-info">
+                      <span className="st-exp-job-name">{job.label}</span>
+                      <span className="st-exp-job-meta">
+                        {job.width}×{job.height} · {job.format} · {job.status}
+                        {job.status === 'rendering' ? ` (${Math.round(job.progress * 100)}%)` : ''}
+                        {job.error ? ` — ${job.error}` : ''}
+                      </span>
+                    </div>
+                    <div className="st-exp-job-acts">
+                      {job.status === 'done' && job.outputUrl && (
+                        <a className="btn primary" href={job.outputUrl} download={job.fileName}>
+                          <Download size={12} /> Save
+                        </a>
+                      )}
+                      {!running && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Remove ${job.label}`}
+                          onClick={() => {
+                            revokeJobOutputs([job]);
+                            setJobs((prev) => prev.filter((j) => j.id !== job.id));
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="st-cmat-foot">
+          <button
+            type="button"
+            className="btn"
+            disabled={running || jobs.length === 0}
+            onClick={() => {
+              revokeJobOutputs(jobs);
+              setJobs([]);
+            }}
+          >
+            Clear Queue
+          </button>
+          <div style={{ flex: 1 }} />
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={running || !jobs.some((j) => j.status === 'queued')}
+            onClick={() => void runQueue()}
+          >
+            <Play size={12} /> {running ? 'Rendering…' : 'Start Render Queue'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

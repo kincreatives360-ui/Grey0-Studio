@@ -19,3 +19,12 @@ export {
   updateCardShaderUniforms,
   resolveBackfaceMaterial,
 } from './registry';
+export {
+  DEFAULT_CUSTOM_GLSL,
+  listCustomMaterials,
+  saveCustomMaterial,
+  deleteCustomMaterial,
+  buildCustomFragmentShader,
+  createCustomShaderMaterial,
+  type CustomMaterialPreset,
+} from './customShader';

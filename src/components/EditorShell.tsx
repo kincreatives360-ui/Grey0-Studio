@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import MobileEditor from '@/components/MobileEditor';
 import DesktopEditor from '@/components/DesktopEditor';
 import EditorLoadingSkeleton from '@/components/EditorLoadingSkeleton';
+
+const StudioShell = lazy(() => import('@/components/studio/StudioShell'));
 import AudioSyncManager from '@/components/AudioSyncManager';
 import EditorErrorBoundary from '@/components/EditorErrorBoundary';
 import { sectionFromPathname } from '@/lib/navSections';
@@ -49,6 +51,7 @@ function useViewportMode(): ViewportMode | 'pending' {
  */
 export default function EditorShell({ children }: { children?: React.ReactNode }) {
   const mode = useViewportMode();
+  const nav = useUIStore((s) => s.nav);
   useMultiTabSync();
 
   // Sync URL pathname -> store on mount and browser back/forward (popstate).
@@ -101,7 +104,15 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
   return (
     <EditorErrorBoundary>
       <AudioSyncManager />
-      {mode === 'mobile' ? <MobileEditor /> : <DesktopEditor />}
+      {nav === 'studio' ? (
+        <Suspense fallback={<EditorLoadingSkeleton />}>
+          <StudioShell />
+        </Suspense>
+      ) : mode === 'mobile' ? (
+        <MobileEditor />
+      ) : (
+        <DesktopEditor />
+      )}
       {children}
     </EditorErrorBoundary>
   );
