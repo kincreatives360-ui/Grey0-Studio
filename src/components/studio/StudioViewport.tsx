@@ -40,7 +40,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
   frameRef.current = frame;
   const bgColorRef = useRef(bgColor);
   bgColorRef.current = bgColor;
-  const wasInMorphRef = useRef(false);
+  const gizmoSuppressedRef = useRef(false);
 
   const syncCurrentGizmo = useCallback((r: StudioRenderer3D) => {
     const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
@@ -110,7 +110,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
   useEffect(() => {
     const r = rendererRef.current;
     if (!r) return;
-    if (!wasInMorphRef.current) {
+    if (!gizmoSuppressedRef.current) {
       syncCurrentGizmo(r);
     }
   }, [syncCurrentGizmo]);
@@ -127,7 +127,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     if (playbackScope === 'sequence') {
       const resolved = resolveCompositionFrame(composition, frame);
       if (resolved.kind === 'morph') {
-        wasInMorphRef.current = true;
+        gizmoSuppressedRef.current = true;
         r.syncGizmo('off', null, null);
         r.renderMorph(
           composition,
@@ -143,16 +143,21 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
         );
         return;
       }
-      if (wasInMorphRef.current) {
-        wasInMorphRef.current = false;
+      // Guard against editing activeShotId (shot A) while sequence playback is
+      // displaying a different shot (shot B). Keep gizmo detached until they match.
+      if (resolved.shot.id !== composition.activeShotId) {
+        gizmoSuppressedRef.current = true;
+        r.syncGizmo('off', null, null);
+      } else if (gizmoSuppressedRef.current) {
+        gizmoSuppressedRef.current = false;
         syncCurrentGizmo(r);
       }
       r.render(composition, resolved.shot, resolved.localFrame, assets, cameraView, bgColor);
       return;
     }
 
-    if (wasInMorphRef.current) {
-      wasInMorphRef.current = false;
+    if (gizmoSuppressedRef.current) {
+      gizmoSuppressedRef.current = false;
       syncCurrentGizmo(r);
     }
     r.render(composition, shot, frame, assets, cameraView, bgColor);

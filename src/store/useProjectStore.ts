@@ -19,13 +19,16 @@ import { resetSaveStatus } from '@/lib/saveStatus';
 import { flushScene, setAutosaveTarget } from '@/lib/scenePersist';
 import {
   deleteProjectThreeD,
+  flushThreeD,
   readProjectThreeD,
   setThreeDSaveTarget,
+  writeProjectThreeD,
 } from '@/lib/three3dPersist';
 import {
   copyProjectStudio,
   deleteProjectStudio,
   flushStudio,
+  isStudioDirty,
   readProjectStudio,
   setStudioSaveTarget,
 } from '@/lib/studioPersist';
@@ -61,11 +64,19 @@ export interface ProjectState {
 
 const DEFAULT_NAME = 'Default project';
 
-function flushProject(meta: ProjectMeta | undefined): void {
-  if (meta) {
-    flushScene();
-    flushStudio();
+/**
+ * Flush all dirty stores for the current project.
+ * Returns `false` if Studio has unsaved edits that failed to persist (e.g.
+ * storage quota full), allowing callers to abort switching/resetting memory.
+ */
+function flushProject(meta: ProjectMeta | undefined): boolean {
+  if (!meta) return true;
+  flushScene();
+  flushThreeD();
+  if (isStudioDirty() && !flushStudio()) {
+    return false;
   }
+  return true;
 }
 
 /** Hydrate one document and explicitly disable the other save target. */
@@ -112,7 +123,10 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const next = listProjects().find((p) => p.id === id);
     if (!next) return;
     capturePoster(get().activeId);
-    flushProject(current);
+    if (!flushProject(current)) {
+      set({ lastError: 'Storage full — could not save current Studio edits. Free up space before switching projects.' });
+      return;
+    }
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
     setStudioSaveTarget(null);
@@ -127,7 +141,10 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   create: (name, mode = '2d') => {
     const current = get().projects.find((p) => p.id === get().activeId);
     capturePoster(get().activeId);
-    flushProject(current);
+    if (!flushProject(current)) {
+      set({ lastError: 'Storage full — could not save current Studio edits. Free up space before creating a project.' });
+      return;
+    }
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
     setStudioSaveTarget(null);
@@ -145,10 +162,15 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   duplicate: (id) => {
     const current = get().projects.find((p) => p.id === get().activeId);
-    flushProject(current);
+    if (!flushProject(current)) {
+      set({ lastError: 'Storage full — could not save current Studio edits. Free up space before duplicating.' });
+      return;
+    }
     const meta = duplicateProject(id);
     if (!meta) return;
     copyPoster(id, meta.id);
+    const sourceThreeD = readProjectThreeD(id);
+    if (sourceThreeD) writeProjectThreeD(meta.id, sourceThreeD);
     copyProjectStudio(id, meta.id);
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);

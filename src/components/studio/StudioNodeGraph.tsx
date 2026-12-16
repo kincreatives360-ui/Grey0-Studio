@@ -220,46 +220,59 @@ export default function StudioNodeGraph() {
                 ? Object.keys((node.params?.values as Record<string, unknown>) ?? {}).length
                 : Object.keys(node.params ?? {}).length;
 
+            const handleNodeKeyDown = (e: React.KeyboardEvent) => {
+              if (e.target !== e.currentTarget) return;
+              const nudge = e.shiftKey ? 40 : 12;
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                moveGraphNode(layer.id, node.id, node.x + nudge, node.y);
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                moveGraphNode(layer.id, node.id, node.x - nudge, node.y);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                moveGraphNode(layer.id, node.id, node.x, node.y + nudge);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                moveGraphNode(layer.id, node.id, node.x, node.y - nudge);
+              } else if ((e.key === 'Enter' || e.key === ' ') && instanceId) {
+                e.preventDefault();
+                toggleBehavior(layer.id, instanceId);
+              } else if ((e.key === 'Delete' || e.key === 'Backspace') && instanceId) {
+                e.preventDefault();
+                removeBehaviorFromLayer(layer.id, instanceId);
+              }
+            };
+
             return (
               <div
                 key={node.id}
                 role="group"
-                tabIndex={0}
+                tabIndex={instanceId ? undefined : 0}
                 aria-label={`${node.label ?? node.type} node${node.enabled === false ? ' (bypassed)' : ''}`}
                 className={`st-graph-node is-${node.type} ${node.enabled === false ? 'is-disabled' : ''}`}
                 style={{ left: node.x, top: node.y, width: NODE_W }}
                 onPointerDown={(e) => handleNodePointerDown(e, node.id, node.x, node.y)}
-                onKeyDown={(e) => {
-                  // Only handle shortcuts when the node container itself has focus,
-                  // never hijack Enter/Space on nested action buttons.
-                  if (e.target !== e.currentTarget) return;
-                  const nudge = e.shiftKey ? 40 : 12;
-                  if (e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    moveGraphNode(layer.id, node.id, node.x + nudge, node.y);
-                  } else if (e.key === 'ArrowLeft') {
-                    e.preventDefault();
-                    moveGraphNode(layer.id, node.id, node.x - nudge, node.y);
-                  } else if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    moveGraphNode(layer.id, node.id, node.x, node.y + nudge);
-                  } else if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    moveGraphNode(layer.id, node.id, node.x, node.y - nudge);
-                  } else if ((e.key === 'Enter' || e.key === ' ') && instanceId) {
-                    e.preventDefault();
-                    toggleBehavior(layer.id, instanceId);
-                  } else if ((e.key === 'Delete' || e.key === 'Backspace') && instanceId) {
-                    e.preventDefault();
-                    removeBehaviorFromLayer(layer.id, instanceId);
-                  }
-                }}
+                onKeyDown={instanceId ? undefined : handleNodeKeyDown}
               >
                 {node.type !== 'transform3d' && <span className="st-graph-port is-in" />}
                 {node.type !== 'poseOutput' && <span className="st-graph-port is-out" />}
 
                 <div className="st-graph-node-head">
-                  <span className="st-graph-node-title">{node.label ?? node.type}</span>
+                  {instanceId ? (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={node.enabled !== false}
+                      aria-label={`${node.enabled === false ? 'Enable' : 'Bypass'} ${node.label ?? node.type} behavior node`}
+                      className="st-graph-node-title"
+                      onKeyDown={handleNodeKeyDown}
+                    >
+                      {node.label ?? node.type}
+                    </span>
+                  ) : (
+                    <span className="st-graph-node-title">{node.label ?? node.type}</span>
+                  )}
                   {instanceId && (
                     <div className="st-graph-node-actions">
                       <button

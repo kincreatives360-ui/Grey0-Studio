@@ -105,22 +105,27 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     abortRef.current?.abort();
   };
 
-  // Focus trap for modal accessibility (mount-only so state changes don't steal focus)
+  // Focus trap for modal accessibility (opener capture/restore is mount-only;
+  // document-level Tab handling keeps focus contained even if focus escapes).
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  const getModalFocusables = () => {
+    const modal = modalRef.current;
+    if (!modal) return [];
+    return Array.from(
+      modal.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    );
+  };
 
   useEffect(() => {
     const modal = modalRef.current;
     if (!modal) return;
 
     previousActiveElement.current = document.activeElement as HTMLElement;
-
-    const getFocusables = () =>
-      modal.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      );
-
-    getFocusables()[0]?.focus();
+    getModalFocusables()[0]?.focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -128,17 +133,22 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         return;
       }
       if (e.key === 'Tab') {
-        const focusableElements = getFocusables();
-        if (focusableElements.length === 0) return;
+        const focusableElements = getModalFocusables();
+        if (focusableElements.length === 0) {
+          e.preventDefault();
+          modal.focus();
+          return;
+        }
         const firstElement = focusableElements[0];
         const lastElement = focusableElements[focusableElements.length - 1];
+        const active = document.activeElement;
         if (e.shiftKey) {
-          if (document.activeElement === firstElement || !modal.contains(document.activeElement)) {
+          if (active === firstElement || !modal.contains(active)) {
             e.preventDefault();
             lastElement?.focus();
           }
         } else {
-          if (document.activeElement === lastElement || !modal.contains(document.activeElement)) {
+          if (active === lastElement || !modal.contains(active)) {
             e.preventDefault();
             firstElement?.focus();
           }
@@ -146,12 +156,26 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
       }
     };
 
-    modal.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
-      modal.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown);
       previousActiveElement.current?.focus();
     };
   }, []);
+
+  // Recover focus only if a phase transition removed or disabled the currently focused control.
+  useEffect(() => {
+    const modal = modalRef.current;
+    if (!modal) return;
+    const active = document.activeElement as HTMLElement | null;
+    const stillValid =
+      active !== null &&
+      modal.contains(active) &&
+      !(active as HTMLButtonElement).disabled;
+    if (!stillValid) {
+      (getModalFocusables()[0] ?? modal).focus();
+    }
+  }, [phase]);
 
   useEffect(() => {
     if (phase !== 'capturing') return;

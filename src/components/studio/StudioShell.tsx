@@ -38,8 +38,17 @@ export default function StudioShell() {
     const targetId = activeProjectId ?? getStudioSaveTarget() ?? 'default';
     const existing = readProjectStudio(targetId);
     if (existing) {
-      // Avoid redundant hydration (and selection reset) if loadProject already loaded it
-      if (useStudioStore.getState().composition.id !== existing.id) {
+      // Compare full serialized content, not just composition.id, so any
+      // persisted update from another tab or prior session is reconciled before
+      // recording the save baseline.
+      const currentComp = useStudioStore.getState().composition;
+      let isSameContent = false;
+      try {
+        isSameContent = JSON.stringify(currentComp) === JSON.stringify(existing);
+      } catch {
+        isSameContent = false;
+      }
+      if (!isSameContent) {
         useStudioStore.getState().loadComposition(existing);
       }
       setStudioSaveTarget(targetId, existing);

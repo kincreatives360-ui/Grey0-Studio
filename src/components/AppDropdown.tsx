@@ -89,6 +89,24 @@ export default function AppDropdown({
     };
   }, [open, flatOptions.length]);
 
+  // Reset typeahead buffer/timer whenever the menu opens or closes, while
+  // preserving the query across selection-driven renders while open.
+  useEffect(() => {
+    const ta = typeaheadRef.current;
+    ta.query = '';
+    if (ta.timer) {
+      clearTimeout(ta.timer);
+      ta.timer = null;
+    }
+    return () => {
+      if (ta.timer) {
+        clearTimeout(ta.timer);
+        ta.timer = null;
+      }
+      ta.query = '';
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -111,6 +129,15 @@ export default function AppDropdown({
         if (next) onChange(next.value);
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        const active = document.activeElement as HTMLElement | null;
+        if (active && menuRef.current?.contains(active)) {
+          const optEl = active.closest<HTMLElement>('[role="option"][data-option-value]');
+          const optVal = optEl?.getAttribute('data-option-value');
+          if (optVal !== null && optVal !== undefined) {
+            const matched = flatOptions.find((o) => o.value === optVal && !o.disabled);
+            if (matched) onChange(matched.value);
+          }
+        }
         setOpen(false);
         triggerRef.current?.focus();
       } else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -188,6 +215,7 @@ export default function AppDropdown({
               key={opt.value}
               type="button"
               role="option"
+              data-option-value={opt.value}
               aria-selected={opt.value === value}
               disabled={opt.disabled}
               className={`app-dd-item ${opt.value === value ? 'is-selected' : ''}`}
@@ -204,6 +232,7 @@ export default function AppDropdown({
                   key={`${group.label}:${opt.value}`}
                   type="button"
                   role="option"
+                  data-option-value={opt.value}
                   aria-selected={opt.value === value}
                   disabled={opt.disabled}
                   className={`app-dd-item ${opt.value === value ? 'is-selected' : ''}`}

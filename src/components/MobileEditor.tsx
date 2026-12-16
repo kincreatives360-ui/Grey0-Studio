@@ -53,6 +53,8 @@ export default function MobileEditor() {
   const panelRef = useRef<HTMLElement>(null);
   const projectsRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
+  const motionTabRef = useRef<HTMLButtonElement>(null);
+  const effectsTabRef = useRef<HTMLButtonElement>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
 
   // Move focus into opened mobile overlays/sheets and restore on close
@@ -150,11 +152,61 @@ export default function MobileEditor() {
                 <AdjustMediaPanel presentation="inline" />
               ) : (
                 <>
-                  <div className="tabs mobile-adjust-tabs" role="tablist" aria-label="Adjust controls">
-                    <button type="button" role="tab" className={`tab ${adjustMode === 'motion' ? 'active' : ''}`} aria-selected={adjustMode === 'motion'} onClick={() => setAdjustMode('motion')}>Motion</button>
-                    <button type="button" role="tab" className={`tab ${adjustMode === 'effects' ? 'active' : ''}`} aria-selected={adjustMode === 'effects'} onClick={() => setAdjustMode('effects')}>Effects</button>
+                  <div
+                    className="tabs mobile-adjust-tabs"
+                    role="tablist"
+                    aria-label="Adjust controls"
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        const next = adjustMode === 'motion' ? 'effects' : 'motion';
+                        setAdjustMode(next);
+                        (next === 'motion' ? motionTabRef.current : effectsTabRef.current)?.focus();
+                      } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        setAdjustMode('motion');
+                        motionTabRef.current?.focus();
+                      } else if (e.key === 'End') {
+                        e.preventDefault();
+                        setAdjustMode('effects');
+                        effectsTabRef.current?.focus();
+                      }
+                    }}
+                  >
+                    <button
+                      ref={motionTabRef}
+                      id="mobile-adjust-tab-motion"
+                      type="button"
+                      role="tab"
+                      tabIndex={adjustMode === 'motion' ? 0 : -1}
+                      aria-controls="mobile-adjust-panel-motion"
+                      className={`tab ${adjustMode === 'motion' ? 'active' : ''}`}
+                      aria-selected={adjustMode === 'motion'}
+                      onClick={() => setAdjustMode('motion')}
+                    >
+                      Motion
+                    </button>
+                    <button
+                      ref={effectsTabRef}
+                      id="mobile-adjust-tab-effects"
+                      type="button"
+                      role="tab"
+                      tabIndex={adjustMode === 'effects' ? 0 : -1}
+                      aria-controls="mobile-adjust-panel-effects"
+                      className={`tab ${adjustMode === 'effects' ? 'active' : ''}`}
+                      aria-selected={adjustMode === 'effects'}
+                      onClick={() => setAdjustMode('effects')}
+                    >
+                      Effects
+                    </button>
                   </div>
-                  {adjustMode === 'motion' ? <ScenePanel /> : <EffectsPanel />}
+                  <div
+                    id={adjustMode === 'motion' ? 'mobile-adjust-panel-motion' : 'mobile-adjust-panel-effects'}
+                    role="tabpanel"
+                    aria-labelledby={adjustMode === 'motion' ? 'mobile-adjust-tab-motion' : 'mobile-adjust-tab-effects'}
+                  >
+                    {adjustMode === 'motion' ? <ScenePanel /> : <EffectsPanel />}
+                  </div>
                 </>
               )}
             </div>

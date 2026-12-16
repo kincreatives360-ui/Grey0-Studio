@@ -190,35 +190,59 @@ export class SceneRenderer {
     return promise;
   }
 
+  private isTextureBoundToActiveSlot(tex: PIXI.Texture | undefined): boolean {
+    if (!tex) return false;
+    for (const rt of this.trackRTs.values()) {
+      for (const slot of rt.slots) {
+        if (slot.sprite.texture === tex || slot.sprite.texture?.source === tex.source) return true;
+        if (slot.mesh && (slot.mesh.texture === tex || slot.mesh.texture?.source === tex.source)) return true;
+      }
+    }
+    return false;
+  }
+
   private markVideoAccessed(url: string): void {
     // Move to end (most recently used)
     const idx = this.videoAccessOrder.indexOf(url);
     if (idx >= 0) this.videoAccessOrder.splice(idx, 1);
     this.videoAccessOrder.push(url);
-    
-    // Evict LRU if over capacity
-    while (this.videoAccessOrder.length > this.MAX_VIDEO_ELEMENTS) {
-      const lruUrl = this.videoAccessOrder.shift()!;
-      const video = this.videoEls.get(lruUrl);
+
+    // Evict oldest unbound video(s) when over capacity; never destroy a texture
+    // currently bound to an active slot.
+    let scanIdx = 0;
+    while (this.videoAccessOrder.length > this.MAX_VIDEO_ELEMENTS && scanIdx < this.videoAccessOrder.length) {
+      const candidateUrl = this.videoAccessOrder[scanIdx];
+      if (candidateUrl === url) {
+        scanIdx++;
+        continue;
+      }
+      const cachedTex = this.textureCache.get(candidateUrl);
+      const liveTex = this.liveVideoTextures.get(candidateUrl);
+      if (this.isTextureBoundToActiveSlot(cachedTex) || this.isTextureBoundToActiveSlot(liveTex)) {
+        scanIdx++;
+        continue;
+      }
+
+      this.videoAccessOrder.splice(scanIdx, 1);
+      const video = this.videoEls.get(candidateUrl);
       if (video) {
         try { video.pause(); video.removeAttribute('src'); video.load(); } catch { /* noop */ }
-        this.videoEls.delete(lruUrl);
+        this.videoEls.delete(candidateUrl);
       }
-      this.liveVideoTextures.get(lruUrl)?.destroy(true);
-      this.liveVideoTextures.delete(lruUrl);
-      const cachedTex = this.textureCache.get(lruUrl);
+      liveTex?.destroy(true);
+      this.liveVideoTextures.delete(candidateUrl);
       if (cachedTex) {
         try { cachedTex.destroy(true); } catch { /* noop */ }
-        this.textureCache.delete(lruUrl);
+        this.textureCache.delete(candidateUrl);
       }
-      const cropPrefix = `${lruUrl}|`;
+      const cropPrefix = `${candidateUrl}|`;
       for (const [ck, ctex] of this.croppedCache) {
         if (ck.startsWith(cropPrefix)) {
           try { ctex.destroy(false); } catch { /* noop */ }
           this.croppedCache.delete(ck);
         }
       }
-      this.lastSyncAssetsRef = null;
+      this.invalidateTracks();
     }
   }
 
@@ -280,6 +304,8 @@ export class SceneRenderer {
   private lastSyncAssetsRef: unknown = null;
   private lastSyncBgUrl: string | null = null;
   private lastSyncLogoUrl: string | null = null;
+  private lastSyncDims = '';
+  private lastSyncCardShape: unknown = null;
 
   // Reconcile the GPU track list against the store, then rebuild each track's
   // sprite pool. Container order inside `motion` is the stacking order, so a
@@ -287,12 +313,15 @@ export class SceneRenderer {
   syncAssets(force = false) {
     if (!this.ready) return;
     const s = useSceneStore.getState();
+    const dimsKey = `${s.width}x${s.height}`;
     if (
       !force &&
       s.tracks === this.lastSyncTracksRef &&
       s.assets === this.lastSyncAssetsRef &&
       (s.background.imageUrl ?? null) === this.lastSyncBgUrl &&
-      (s.logo.url ?? null) === this.lastSyncLogoUrl
+      (s.logo.url ?? null) === this.lastSyncLogoUrl &&
+      dimsKey === this.lastSyncDims &&
+      s.cardShape === this.lastSyncCardShape
     ) {
       return;
     }
@@ -300,6 +329,8 @@ export class SceneRenderer {
     this.lastSyncAssetsRef = s.assets;
     this.lastSyncBgUrl = s.background.imageUrl ?? null;
     this.lastSyncLogoUrl = s.logo.url ?? null;
+    this.lastSyncDims = dimsKey;
+    this.lastSyncCardShape = s.cardShape;
 
     // drop runtimes for tracks that no longer exist
     const activeTrackIds = new Set(s.tracks.map((t) => t.id));
@@ -484,8 +515,10 @@ export class SceneRenderer {
   }
 
   // Force every track to rebuild its pool on the next syncAssets — used when the
-  // texture cache is swapped wholesale (video export begin/end).
+  // texture cache is swapped wholesale (video export begin/end) or evicted.
   private invalidateTracks() {
+    this.lastSyncTracksRef = null;
+    this.lastSyncAssetsRef = null;
     this.trackRTs.forEach((rt) => { rt.assetSig = ''; rt.countSig = -1; });
   }
 
@@ -1897,7 +1930,7 @@ export class SceneRenderer {
     this.croppedCache.forEach((tex) => tex.destroy(false));
     this.croppedCache.clear();
     this.invalidateTracks();
-    this.syncAssets();
+    this.syncAssets(true);
     await Promise.resolve();
   }
 
@@ -1909,7 +1942,7 @@ export class SceneRenderer {
     this.exportVideoFrames.forEach(({ texture }) => texture.destroy(true));
     this.exportVideoFrames.clear();
     this.invalidateTracks();
-    this.syncAssets();
+    this.syncAssets(true);
   }
 
   // Live preview plays videos on wall-clock; export is frame-indexed. Seek every
