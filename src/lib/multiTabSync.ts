@@ -75,8 +75,8 @@ export function useMultiTabSync(): void {
           console.debug('[MultiTab] Active project Studio composition changed externally');
           const comp = readProjectStudio(projectId);
           if (comp) {
-            useStudioStore.getState().loadComposition(comp);
             setStudioSaveTarget(projectId, comp);
+            useStudioStore.getState().loadComposition(comp);
           }
         }
         return;

@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import {
   DEFAULT_CUSTOM_GLSL,
   deleteCustomMaterial,
@@ -34,6 +35,8 @@ export default function StudioCustomMaterialModal({
   const [noiseScale, setNoiseScale] = useState(initial?.noiseScale ?? 0.35);
   const [customGlsl, setCustomGlsl] = useState(initial?.customGlsl ?? DEFAULT_CUSTOM_GLSL);
   const [showGlsl, setShowGlsl] = useState(Boolean(initial?.customGlsl));
+  const modalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(modalRef, { onEscape: onClose });
 
   const buildPreset = (): CustomMaterialPreset => ({
     id: id || `cmat_${Date.now().toString(36)}`,
@@ -71,6 +74,8 @@ export default function StudioCustomMaterialModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={modalRef}
+        tabIndex={-1}
         className="modal st-cmat-modal"
         role="dialog"
         aria-modal="true"

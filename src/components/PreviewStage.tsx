@@ -594,12 +594,16 @@ export default function PreviewStage() {
       return;
     }
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      const ids = st.assets.map((a) => a.id);
+      const ids = st.assets.filter((a) => a.visible !== false).map((a) => a.id);
       if (ids.length === 0) return;
       e.preventDefault();
       const idx = st.selectedCardId ? ids.indexOf(st.selectedCardId) : -1;
-      const delta = e.key === 'ArrowRight' ? 1 : -1;
-      const next = ids[(idx + delta + ids.length) % ids.length];
+      const next =
+        idx === -1
+          ? e.key === 'ArrowRight'
+            ? ids[0]
+            : ids[ids.length - 1]
+          : ids[(idx + (e.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
       if (next) st.setSelectedCardId(next);
     }
   };

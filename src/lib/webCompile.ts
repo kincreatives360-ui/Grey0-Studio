@@ -59,6 +59,41 @@ function wrapExpression(src: string): string {
   return `export default function __Preview() {\n  return (\n${body}\n  );\n}`;
 }
 
+// Static deny-list preventing user-pasted preview snippets from accessing
+// sensitive origin storage, cookies, or parent-window escape hatches.
+const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /\b(localStorage|sessionStorage|indexedDB)\b/, label: 'browser storage' },
+  { pattern: /\bdocument\s*\.\s*cookie\b/, label: 'document.cookie' },
+  { pattern: /\b(window|self|globalThis)\s*\.\s*(parent|top|opener)\b/, label: 'parent window' },
+  { pattern: /\bconstructor\s*\.\s*constructor\b/, label: 'Function constructor escape' },
+  { pattern: /\bnew\s+Function\b|\beval\s*\(/, label: 'dynamic code evaluation' },
+  { pattern: /\b(fetch|XMLHttpRequest|WebSocket|EventSource|navigator\s*\.\s*sendBeacon)\b/, label: 'network requests' },
+];
+
+const SHADOWED_GLOBALS = [
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'navigator',
+  'parent',
+  'top',
+  'opener',
+  'Function',
+] as const;
+
+export function validateWebSourceSecurity(src: string): string | null {
+  for (const { pattern, label } of FORBIDDEN_PATTERNS) {
+    if (pattern.test(src)) {
+      return `Blocked in Web Mode sandbox: access to ${label} is not allowed.`;
+    }
+  }
+  return null;
+}
+
 function evaluateModule(code: string, React: any): { exports: any } | { error: string } {
   // Only 'react' resolves; anything else fails loudly rather than silently
   // handing back undefined and blowing up mid-render.
@@ -68,9 +103,23 @@ function evaluateModule(code: string, React: any): { exports: any } | { error: s
   };
   const module = { exports: {} as any };
   try {
+    // Shadow sensitive globals with undefined inside the module scope so
+    // pasted preview components cannot read origin storage or issue network calls.
     // eslint-disable-next-line no-new-func
-    new Function('require', 'module', 'exports', 'React', code)(
-      require, module, module.exports, React,
+    const fn = new Function(
+      'require',
+      'module',
+      'exports',
+      'React',
+      ...SHADOWED_GLOBALS,
+      `"use strict";\n${code}`,
+    );
+    fn(
+      require,
+      module,
+      module.exports,
+      React,
+      ...SHADOWED_GLOBALS.map(() => undefined),
     );
   } catch (e: any) {
     return { error: `Run error: ${e?.message ?? String(e)}` };
@@ -81,6 +130,9 @@ function evaluateModule(code: string, React: any): { exports: any } | { error: s
 export function compileSource(src: string, React: any): CompileResult {
   const kind = detectKind(src);
   if (kind === 'html') return { ok: true, kind, html: src };
+
+  const secErr = validateWebSourceSecurity(src);
+  if (secErr) return { ok: false, error: secErr };
 
   const moduleSrc = kind === 'expression' ? wrapExpression(src) : src;
 

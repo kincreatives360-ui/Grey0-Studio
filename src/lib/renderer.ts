@@ -206,7 +206,19 @@ export class SceneRenderer {
       }
       this.liveVideoTextures.get(lruUrl)?.destroy(true);
       this.liveVideoTextures.delete(lruUrl);
-      this.textureCache.delete(lruUrl);
+      const cachedTex = this.textureCache.get(lruUrl);
+      if (cachedTex) {
+        try { cachedTex.destroy(true); } catch { /* noop */ }
+        this.textureCache.delete(lruUrl);
+      }
+      const cropPrefix = `${lruUrl}|`;
+      for (const [ck, ctex] of this.croppedCache) {
+        if (ck.startsWith(cropPrefix)) {
+          try { ctex.destroy(false); } catch { /* noop */ }
+          this.croppedCache.delete(ck);
+        }
+      }
+      this.lastSyncAssetsRef = null;
     }
   }
 
@@ -264,16 +276,35 @@ export class SceneRenderer {
     }
   }
 
+  private lastSyncTracksRef: unknown = null;
+  private lastSyncAssetsRef: unknown = null;
+  private lastSyncBgUrl: string | null = null;
+  private lastSyncLogoUrl: string | null = null;
+
   // Reconcile the GPU track list against the store, then rebuild each track's
   // sprite pool. Container order inside `motion` is the stacking order, so a
   // track later in the array draws over the ones before it.
-  syncAssets() {
+  syncAssets(force = false) {
     if (!this.ready) return;
     const s = useSceneStore.getState();
+    if (
+      !force &&
+      s.tracks === this.lastSyncTracksRef &&
+      s.assets === this.lastSyncAssetsRef &&
+      (s.background.imageUrl ?? null) === this.lastSyncBgUrl &&
+      (s.logo.url ?? null) === this.lastSyncLogoUrl
+    ) {
+      return;
+    }
+    this.lastSyncTracksRef = s.tracks;
+    this.lastSyncAssetsRef = s.assets;
+    this.lastSyncBgUrl = s.background.imageUrl ?? null;
+    this.lastSyncLogoUrl = s.logo.url ?? null;
 
     // drop runtimes for tracks that no longer exist
+    const activeTrackIds = new Set(s.tracks.map((t) => t.id));
     for (const [id, rt] of this.trackRTs) {
-      if (!s.tracks.some((t) => t.id === id)) {
+      if (!activeTrackIds.has(id)) {
         rt.container.destroy({ children: true });
         this.trackRTs.delete(id);
       }

@@ -9,7 +9,9 @@ const WORKER_TIMEOUT_MS = 15_000;
 let maxCacheEntries = DEFAULT_MAX_CACHE_ENTRIES;
 const lruCache = new Map<string, PaperBakeResult>();
 const pendingKeys = new Set<string>();
+const pendingRequests = new Map<string, PaperBakeRequest>();
 const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const abortCleanups = new Map<string, () => void>();
 const listeners = new Set<() => void>();
 let worker: Worker | null = null;
 let workerFailed = false;
@@ -25,17 +27,26 @@ export function setMaxPaperBakeCacheEntries(limit: number): void {
 
 function clearPendingKey(key: string): void {
   pendingKeys.delete(key);
+  pendingRequests.delete(key);
   const timer = pendingTimers.get(key);
   if (timer !== undefined) {
     clearTimeout(timer);
     pendingTimers.delete(key);
+  }
+  const cleanup = abortCleanups.get(key);
+  if (cleanup) {
+    cleanup();
+    abortCleanups.delete(key);
   }
 }
 
 function clearAllPending(): void {
   for (const timer of pendingTimers.values()) clearTimeout(timer);
   pendingTimers.clear();
+  for (const cleanup of abortCleanups.values()) cleanup();
+  abortCleanups.clear();
   pendingKeys.clear();
+  pendingRequests.clear();
 }
 
 export function paperBakeKey(sheetAspect: number, density: number, sharpness: number, variants: number): string {
@@ -141,17 +152,37 @@ export function requestPaperBake(
   const w = getWorker();
   if (w) {
     pendingKeys.add(key);
-    const timer = setTimeout(() => {
-      if (!pendingKeys.has(key)) return;
-      // Worker timed out — terminate and reset so future requests can recover
-      worker?.terminate();
-      worker = null;
-      clearAllPending();
-    }, WORKER_TIMEOUT_MS);
-    pendingTimers.set(key, timer);
+    pendingRequests.set(key, req);
+    const armTimer = (targetKey: string) => {
+      const timer = setTimeout(() => {
+        if (!pendingKeys.has(targetKey)) return;
+        // Timed-out key is dropped; restart worker and re-dispatch any other queued requests
+        clearPendingKey(targetKey);
+        const remaining = Array.from(pendingRequests.values());
+        worker?.terminate();
+        worker = null;
+        if (remaining.length > 0) {
+          const fresh = getWorker();
+          if (fresh) {
+            for (const r of remaining) {
+              const oldTimer = pendingTimers.get(r.key);
+              if (oldTimer !== undefined) clearTimeout(oldTimer);
+              pendingTimers.set(r.key, armTimer(r.key));
+              fresh.postMessage(r);
+            }
+          } else {
+            clearAllPending();
+          }
+        }
+      }, WORKER_TIMEOUT_MS);
+      return timer;
+    };
+    pendingTimers.set(key, armTimer(key));
 
     if (signal) {
-      signal.addEventListener('abort', () => cancelPaperBake(key), { once: true });
+      const onAbort = () => cancelPaperBake(key);
+      signal.addEventListener('abort', onAbort, { once: true });
+      abortCleanups.set(key, () => signal.removeEventListener('abort', onAbort));
     }
     w.postMessage(req);
     return undefined;

@@ -20,6 +20,7 @@ import {
 } from '@/lib/studio';
 import { StudioRenderer3D } from '@/lib/studio/studioRenderer';
 import AppDropdown from '@/components/AppDropdown';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 interface StudioExportModalProps {
   onClose: () => void;
@@ -40,6 +41,8 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
 
   const jobsRef = useRef<RenderQueueJob[]>([]);
   jobsRef.current = jobs;
+  const modalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(modalRef, { onEscape: onClose });
 
   useEffect(() => {
     return () => {
@@ -183,6 +186,8 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={modalRef}
+        tabIndex={-1}
         className="modal st-exp-modal"
         role="dialog"
         aria-modal="true"

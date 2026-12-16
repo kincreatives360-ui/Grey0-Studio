@@ -17,6 +17,7 @@ import {
 import { applyBehaviorStack, type BehaviorEvalContext, type Pose3D } from '@/lib/behaviors';
 import { evaluateLayout } from '@/lib/layouts';
 import { StudioDofPass } from './dofPass';
+import { AOVPassController, type AOVPassMode } from './aovPasses';
 import { buildPortalClippingPlane, buildStudioAlphaMaskTexture } from './maskRenderer';
 import { interpolateMorphCamera, interpolateMorphPose } from './shotSequencer';
 import { evaluateLayerTransformAtFrame } from './studioKeyframes';
@@ -201,6 +202,8 @@ export class StudioRenderer3D {
   private raycaster = new THREE.Raycaster();
   private tmpColor = new THREE.Color();
   private dofPass: StudioDofPass | null = null;
+  private aovController = new AOVPassController();
+  private orthoCam = new THREE.OrthographicCamera(-500, 500, 500, -500, 1, 20000);
   private maskTexCache = new Map<string, { sig: string; tex: THREE.CanvasTexture | null }>();
   private gizmo: TransformControls | null = null;
   private gizmoHelper: THREE.Object3D | null = null;
@@ -211,12 +214,33 @@ export class StudioRenderer3D {
   private height = 1350;
   private destroyed = false;
 
+  quadView = false;
+  aovMode: AOVPassMode = 'beauty';
+
   // Director orbit camera offsets (radians + distance multiplier)
   directorAzimuth = 0.42;
   directorElevation = 0.22;
   directorZoom = 1.25;
   directorPanX = 0;
   directorPanY = 0;
+  directorPanZ = 0;
+
+  /** Pan the director camera target in screen space (right/up relative to current orbit). */
+  panDirector(dx: number, dy: number): void {
+    const scale = this.directorZoom * 1.4;
+    const az = this.directorAzimuth;
+    const el = clamp(this.directorElevation, -1.25, 1.25);
+    const cosAz = Math.cos(az);
+    const sinAz = Math.sin(az);
+    const cosEl = Math.cos(el);
+    const sinEl = Math.sin(el);
+    // Camera right = (cosAz, 0, -sinAz); camera up = (-sinAz*sinEl, cosEl, -cosAz*sinEl)
+    const rightMove = -dx * scale;
+    const upMove = dy * scale;
+    this.directorPanX += cosAz * rightMove + (-sinAz * sinEl) * upMove;
+    this.directorPanY += cosEl * upMove;
+    this.directorPanZ += (-sinAz) * rightMove + (-cosAz * sinEl) * upMove;
+  }
 
   init(canvas: HTMLCanvasElement, width: number, height: number): void {
     this.width = width;
@@ -473,12 +497,13 @@ export class StudioRenderer3D {
       const el = clamp(this.directorElevation, -1.25, 1.25);
       const px = this.directorPanX;
       const py = this.directorPanY;
+      const pz = this.directorPanZ;
       this.camera.position.set(
         px + Math.sin(az) * Math.cos(el) * r,
         py + Math.sin(el) * r,
-        Math.cos(az) * Math.cos(el) * r,
+        pz + Math.cos(az) * Math.cos(el) * r,
       );
-      this.camera.lookAt(px, py, 0);
+      this.camera.lookAt(px, py, pz);
       return;
     }
 
@@ -829,26 +854,92 @@ export class StudioRenderer3D {
       }
     }
 
-    if (shot.camera.dofEnabled && cameraView === 'active') {
-      if (!this.dofPass) {
-        this.dofPass = new StudioDofPass(this.width, this.height);
+    const restoreAov = this.aovController.applyPass(this.scene, this.aovMode);
+    try {
+      if (this.quadView) {
+        this.renderQuadView();
+      } else if (shot.camera.dofEnabled && cameraView === 'active' && this.aovMode === 'beauty') {
+        if (!this.dofPass) {
+          this.dofPass = new StudioDofPass(this.width, this.height);
+        } else {
+          this.dofPass.resize(this.width, this.height);
+        }
+        const prevGizmoVis = this.gizmoHelper?.visible ?? false;
+        if (this.gizmoHelper) this.gizmoHelper.visible = false;
+        this.dofPass.render(
+          this.renderer,
+          this.scene,
+          this.camera,
+          shot.camera.focusDistance,
+          shot.camera.aperture,
+          shot.camera.bokehShape,
+        );
+        if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
       } else {
-        this.dofPass.resize(this.width, this.height);
+        this.renderer.setScissorTest(false);
+        this.renderer.setViewport(0, 0, this.width, this.height);
+        this.renderer.render(this.scene, this.camera);
       }
-      const prevGizmoVis = this.gizmoHelper?.visible ?? false;
-      if (this.gizmoHelper) this.gizmoHelper.visible = false;
-      this.dofPass.render(
-        this.renderer,
-        this.scene,
-        this.camera,
-        shot.camera.focusDistance,
-        shot.camera.aperture,
-        shot.camera.bokehShape,
-      );
-      if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    } finally {
+      restoreAov();
     }
+  }
+
+  private renderQuadView(): void {
+    if (!this.renderer) return;
+    const hw = Math.max(1, Math.floor(this.width / 2));
+    const hh = Math.max(1, Math.floor(this.height / 2));
+    const aspect = hw / Math.max(1, hh);
+    const halfH = Math.max(240, this.height * 0.55 * clamp(this.directorZoom, 0.4, 3.0));
+    const halfW = halfH * aspect;
+
+    this.renderer.setScissorTest(true);
+
+    // Top-Left: Perspective / Active Camera
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setViewport(0, hh, hw, this.height - hh);
+    this.renderer.setScissor(0, hh, hw, this.height - hh);
+    this.renderer.render(this.scene, this.camera);
+
+    const prevGizmoVis = this.gizmoHelper?.visible ?? false;
+    if (this.gizmoHelper) this.gizmoHelper.visible = false;
+
+    this.orthoCam.left = -halfW;
+    this.orthoCam.right = halfW;
+    this.orthoCam.top = halfH;
+    this.orthoCam.bottom = -halfH;
+    this.orthoCam.updateProjectionMatrix();
+
+    // Top-Right: Top orthographic view (+Y looking down)
+    this.orthoCam.position.set(this.directorPanX, 2400, this.directorPanZ);
+    this.orthoCam.up.set(0, 0, -1);
+    this.orthoCam.lookAt(this.directorPanX, 0, this.directorPanZ);
+    this.renderer.setViewport(hw, hh, this.width - hw, this.height - hh);
+    this.renderer.setScissor(hw, hh, this.width - hw, this.height - hh);
+    this.renderer.render(this.scene, this.orthoCam);
+
+    // Bottom-Left: Front orthographic view (+Z)
+    this.orthoCam.position.set(this.directorPanX, this.directorPanY, 2400);
+    this.orthoCam.up.set(0, 1, 0);
+    this.orthoCam.lookAt(this.directorPanX, this.directorPanY, 0);
+    this.renderer.setViewport(0, 0, hw, hh);
+    this.renderer.setScissor(0, 0, hw, hh);
+    this.renderer.render(this.scene, this.orthoCam);
+
+    // Bottom-Right: Right orthographic view (+X)
+    this.orthoCam.position.set(2400, this.directorPanY, this.directorPanZ);
+    this.orthoCam.up.set(0, 1, 0);
+    this.orthoCam.lookAt(0, this.directorPanY, this.directorPanZ);
+    this.renderer.setViewport(hw, 0, this.width - hw, hh);
+    this.renderer.setScissor(hw, 0, this.width - hw, hh);
+    this.renderer.render(this.scene, this.orthoCam);
+
+    if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, this.width, this.height);
+    this.camera.aspect = this.width / Math.max(1, this.height);
+    this.camera.updateProjectionMatrix();
   }
 
   private sampleCardPose(
@@ -1052,6 +1143,7 @@ export class StudioRenderer3D {
     this.gizmoHelper = null;
     this.dofPass?.dispose();
     this.dofPass = null;
+    this.aovController.dispose();
     for (const m of this.maskTexCache.values()) m.tex?.dispose();
     this.maskTexCache.clear();
     for (const entry of this.entries.values()) {

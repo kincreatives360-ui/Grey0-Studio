@@ -144,14 +144,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   duplicate: (id) => {
-    const source = get().projects.find((p) => p.id === id);
-    if (id === get().activeId) flushProject(source);
+    const current = get().projects.find((p) => p.id === get().activeId);
+    flushProject(current);
     const meta = duplicateProject(id);
     if (!meta) return;
     copyPoster(id, meta.id);
     copyProjectStudio(id, meta.id);
-    setAutosaveTarget(meta.id, readProjectScene(meta.id));
-    setStudioSaveTarget(meta.id, readProjectStudio(meta.id));
+    setAutosaveTarget(null);
+    setThreeDSaveTarget(null);
+    setStudioSaveTarget(null);
+    loadProject(meta);
     resetHistory();
     resetSaveStatus(Date.now());
     set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));

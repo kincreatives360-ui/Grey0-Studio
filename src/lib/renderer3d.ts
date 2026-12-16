@@ -837,11 +837,35 @@ export class SceneRenderer3D implements IRenderer {
     return video;
   }
 
-  syncAssets() {
+  private lastSyncTracksRef: unknown = null;
+  private lastSyncAssetsRef: unknown = null;
+  private lastSyncCardShape: unknown = null;
+  private lastSyncLighting: unknown = null;
+  private lastSyncDims = '';
+
+  syncAssets(force = false) {
     if (!this.ready) return;
     const s = useSceneStore.getState();
+    const dimsKey = `${s.width}x${s.height}`;
+    if (
+      !force &&
+      s.tracks === this.lastSyncTracksRef &&
+      s.assets === this.lastSyncAssetsRef &&
+      s.cardShape === this.lastSyncCardShape &&
+      s.studioLighting === this.lastSyncLighting &&
+      dimsKey === this.lastSyncDims
+    ) {
+      return;
+    }
+    this.lastSyncTracksRef = s.tracks;
+    this.lastSyncAssetsRef = s.assets;
+    this.lastSyncCardShape = s.cardShape;
+    this.lastSyncLighting = s.studioLighting;
+    this.lastSyncDims = dimsKey;
+
+    const activeTrackIds = new Set(s.tracks.map((track) => track.id));
     for (const [id, rt] of this.trackRTs) {
-      if (!s.tracks.some((track) => track.id === id)) {
+      if (!activeTrackIds.has(id)) {
         this.r3f?.remove(id);
         this.destroyTrack(rt);
         this.trackRTs.delete(id);
@@ -977,6 +1001,7 @@ export class SceneRenderer3D implements IRenderer {
           queueMicrotask(() => {
             if (rt.r3fVersion !== version || !slot) return;
             rt.assetSig = '';
+            this.lastSyncAssetsRef = null;
             this.onDirty?.();
           });
         },

@@ -27,6 +27,9 @@ export default defineConfig(({ mode }) => {
       host: '0.0.0.0',
       allowedHosts: true as const,
       strictPort: true,
+      headers: {
+        'Cache-Control': 'no-store',
+      },
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },

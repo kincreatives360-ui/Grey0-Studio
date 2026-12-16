@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, Plus } from 'lucide-react';
 import { searchBehaviors, type BehaviorCategory } from '@/lib/behaviors';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 interface BehaviorPickerPopoverProps {
   anchorEl: HTMLElement | null;
@@ -43,20 +44,17 @@ export default function BehaviorPickerPopover({
     setPos({ top, left });
   }, [anchorEl]);
 
+  useFocusTrap(popRef, { active: !!pos, onEscape: onClose, autoFocus: false });
+
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (popRef.current?.contains(t) || anchorEl?.contains(t)) return;
       onClose();
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
     };
   }, [anchorEl, onClose]);
 

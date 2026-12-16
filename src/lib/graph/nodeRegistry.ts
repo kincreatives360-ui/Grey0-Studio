@@ -159,6 +159,31 @@ registerNodeType({
 });
 
 registerNodeType({
+  type: 'audioFft',
+  label: 'Audio FFT',
+  category: 'source',
+  inputs: [],
+  outputs: [
+    { id: 'bass', label: 'Bass', type: 'number' },
+    { id: 'mid', label: 'Mid', type: 'number' },
+    { id: 'treble', label: 'Treble', type: 'number' },
+    { id: 'rms', label: 'RMS', type: 'number' },
+    { id: 'peak', label: 'Peak', type: 'number' },
+  ],
+  evaluate: (_in, params, ctx) => {
+    const gain = Number(params.gain ?? 1);
+    const fft = ctx.audioFft;
+    return {
+      bass: (fft?.bass ?? 0) * gain,
+      mid: (fft?.mid ?? 0) * gain,
+      treble: (fft?.treble ?? 0) * gain,
+      rms: (fft?.rms ?? 0) * gain,
+      peak: (fft?.peak ?? 0) * gain,
+    };
+  },
+});
+
+registerNodeType({
   type: 'poseOutput',
   label: 'Layer Output',
   category: 'output',

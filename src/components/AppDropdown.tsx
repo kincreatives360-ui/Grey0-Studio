@@ -44,6 +44,10 @@ export default function AppDropdown({
   const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; flipUp: boolean } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const typeaheadRef = useRef<{ query: string; timer: ReturnType<typeof setTimeout> | null }>({
+    query: '',
+    timer: null,
+  });
 
   const flatOptions = useMemo(() => {
     const out: AppDropdownOption[] = [];
@@ -92,10 +96,9 @@ export default function AppDropdown({
       if (triggerRef.current?.contains(t) || menuRef.current?.contains(t)) return;
       setOpen(false);
     };
-    let typeahead = '';
-    let typeaheadTimer: ReturnType<typeof setTimeout> | null = null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -107,15 +110,17 @@ export default function AppDropdown({
         const next = enabled[(idx + delta + enabled.length) % enabled.length];
         if (next) onChange(next.value);
       } else if (e.key === 'Enter') {
+        e.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        typeahead += e.key.toLowerCase();
-        if (typeaheadTimer) clearTimeout(typeaheadTimer);
-        typeaheadTimer = setTimeout(() => { typeahead = ''; }, 600);
+      } else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const ta = typeaheadRef.current;
+        ta.query += e.key.toLowerCase();
+        if (ta.timer) clearTimeout(ta.timer);
+        ta.timer = setTimeout(() => { ta.query = ''; }, 600);
         const enabled = flatOptions.filter((o) => !o.disabled);
-        const match = enabled.find((o) => o.label.toLowerCase().startsWith(typeahead))
-          ?? enabled.find((o) => o.label.toLowerCase().includes(typeahead));
+        const match = enabled.find((o) => o.label.toLowerCase().startsWith(ta.query))
+          ?? enabled.find((o) => o.label.toLowerCase().includes(ta.query));
         if (match) {
           e.preventDefault();
           onChange(match.value);
@@ -125,7 +130,6 @@ export default function AppDropdown({
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
     return () => {
-      if (typeaheadTimer) clearTimeout(typeaheadTimer);
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };

@@ -38,15 +38,19 @@ export default function StudioShell() {
     const targetId = activeProjectId ?? getStudioSaveTarget() ?? 'default';
     const existing = readProjectStudio(targetId);
     if (existing) {
-      useStudioStore.getState().loadComposition(existing);
+      // Avoid redundant hydration (and selection reset) if loadProject already loaded it
+      if (useStudioStore.getState().composition.id !== existing.id) {
+        useStudioStore.getState().loadComposition(existing);
+      }
       setStudioSaveTarget(targetId, existing);
     } else {
-      setStudioSaveTarget(targetId, null);
       const comp = useStudioStore.getState().composition;
       const shot = comp.shots.find((s) => s.id === comp.activeShotId) ?? comp.shots[0];
       if (shot && shot.layers.length === 0 && shot.frames.length === 0) {
         loadTemplateIntoActiveShot('orbit-01');
       }
+      // Seed baseline AFTER optional starter template so untouched projects aren't dirty
+      setStudioSaveTarget(targetId, useStudioStore.getState().composition);
     }
     const stopAutosave = startStudioAutosave();
     const onBeforeUnload = () => {

@@ -39,6 +39,13 @@ import {
 } from '../src/lib/studioPersist';
 import { buildSheet } from '../src/lib/paper/sheetBuilder';
 import { bakePaperLayout } from '../src/lib/paper/pbdSolver';
+import { validateWebSourceSecurity } from '../src/lib/webCompile';
+import { resolvePreferredBackend } from '../src/lib/webgpu';
+import { cryptomatteColorForId } from '../src/lib/studio/aovPasses';
+import { extractFFTBands } from '../src/lib/audio/fftAnalyzer';
+import { DEFAULT_PARTICLE_CONFIG, evaluateParticleAtTime } from '../src/lib/studio/particleSystem';
+import { parseCubeLut, sampleCubeLut } from '../src/lib/color/colorPipeline';
+import { LWWMapCRDT } from '../src/lib/collab/crdtSync';
 
 const BASE_POSE: Pose3D = {
   x: 0,
@@ -344,7 +351,9 @@ try {
   const loadedA = readProjectStudio('proj_a');
   assert.ok(loadedA !== null && loadedA.shots.length === 2, 'readProjectStudio must round-trip shots');
   setStudioSaveTarget('proj_b', null);
-  assert.equal(isStudioDirty(), true, 'switching save target must reset lastSaved signature');
+  assert.equal(isStudioDirty(), false, 'freshly switched project must start clean until edited');
+  s0.addShot('Shot 3');
+  assert.equal(isStudioDirty(), true, 'editing composition must mark studio dirty');
   assert.equal(readProjectStudio('proj_b'), null, 'unsaved project B must not receive project A data');
   deleteProjectStudio('proj_a');
   assert.equal(readProjectStudio('proj_a'), null, 'deleteProjectStudio must remove stored entry');
@@ -360,5 +369,64 @@ assert.equal(bakedPaper.creased.length, testSheet.vertexCount * 3, 'baked crease
 for (let i = 0; i < bakedPaper.creased.length; i++) {
   assert.ok(Number.isFinite(bakedPaper.creased[i]), 'spatial-hash PBD solver must produce finite coordinates');
 }
+
+// 13. Web mode security deny-list
+assert.ok(validateWebSourceSecurity('const x = localStorage.getItem("k");') !== null, 'must block localStorage');
+assert.ok(validateWebSourceSecurity('fetch("https://evil.example")') !== null, 'must block fetch');
+assert.ok(validateWebSourceSecurity('const c = document.cookie;') !== null, 'must block document.cookie');
+assert.equal(validateWebSourceSecurity('export default function Card() { return <div className="p-4">Hi</div>; }'), null, 'safe JSX must pass');
+
+// 14. WebGPU probe, AOV Cryptomatte determinism, Audio FFT + Node Graph, Particles, 3D LUT, CRDT
+assert.ok(['webgpu', 'webgl2', 'webgl'].includes(resolvePreferredBackend()), 'backend resolver must return valid backend');
+const matte1 = cryptomatteColorForId('layer_hero');
+const matte2 = cryptomatteColorForId('layer_hero');
+assert.equal(matte1.getHex(), matte2.getHex(), 'cryptomatte color must be deterministic per layer ID');
+
+const fakeBins = new Uint8Array(256);
+fakeBins[1] = 255; // bass
+fakeBins[20] = 128; // mid
+const fft = extractFFTBands(fakeBins, 44100);
+assert.ok(fft.bass > 0 && fft.mid > 0 && fft.peak === 1, 'extractFFTBands must extract bass/mid/peak');
+
+const fftGraph: NodeGraph = {
+  id: 'g_fft',
+  nodes: [
+    { id: 'fft', type: 'audioFft', x: 0, y: 0, params: { gain: 2 } },
+    { id: 'xf', type: 'transform3d', x: 200, y: 0, params: {} },
+    { id: 'out', type: 'poseOutput', x: 400, y: 0, params: {} },
+  ],
+  edges: [
+    { id: 'fe1', fromNodeId: 'fft', fromPortId: 'peak', toNodeId: 'xf', toPortId: 'scale' },
+    { id: 'fe2', fromNodeId: 'xf', fromPortId: 'pose', toNodeId: 'out', toPortId: 'pose' },
+  ],
+};
+const fftRes = evaluateNodeGraph(fftGraph, { ...CTX, basePose: BASE_POSE, audioFft: fft });
+assert.equal(fftRes.finalPose.scale, 2, 'audioFft peak * gain=2 must drive transform3d scale');
+
+const pA = evaluateParticleAtTime(42, 1.5, DEFAULT_PARTICLE_CONFIG);
+const pB = evaluateParticleAtTime(42, 1.5, DEFAULT_PARTICLE_CONFIG);
+assert.deepEqual(pA, pB, 'particle evaluation must be deterministic for scrubbing/export');
+assert.ok(Number.isFinite(pA.x) && Number.isFinite(pA.y) && pA.scale > 0, 'particle sample must be finite');
+
+// Identity 2x2x2 .cube 3D LUT
+const identityCube = [
+  'TITLE "Identity 2"',
+  'LUT_3D_SIZE 2',
+  '0 0 0', '1 0 0', '0 1 0', '1 1 0',
+  '0 0 1', '1 0 1', '0 1 1', '1 1 1',
+].join('\n');
+const lut = parseCubeLut(identityCube);
+const sampled = sampleCubeLut(lut, 0.25, 0.5, 0.75);
+assert.ok(Math.abs(sampled[0] - 0.25) < 1e-5 && Math.abs(sampled[1] - 0.5) < 1e-5 && Math.abs(sampled[2] - 0.75) < 1e-5, '3D .cube LUT trilinear interpolation must match identity');
+
+// LWWMapCRDT commutative merge
+const peerA = new LWWMapCRDT('peer_a');
+const peerB = new LWWMapCRDT('peer_b');
+peerA.set('title', 'Draft A');
+peerB.set('title', 'Draft B'); // same clock=1, peer_b > peer_a wins deterministically
+peerA.merge(peerB.snapshot());
+peerB.merge(peerA.snapshot());
+assert.equal(peerA.get('title'), 'Draft B', 'CRDT tie-breaking must converge on peerA');
+assert.equal(peerB.get('title'), 'Draft B', 'CRDT tie-breaking must converge on peerB');
 
 console.log('✅ ALL PHASE 0–6 STUDIO RUNTIME TESTS PASSED.');

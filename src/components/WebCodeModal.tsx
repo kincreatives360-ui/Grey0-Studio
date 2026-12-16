@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { useWebStore } from '@/store/useWebStore';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 // Web mode (SPIKE) — the source editor, fullscreen.
 // It opens on first entry (there is nothing to do without source) and closes
@@ -23,18 +24,13 @@ export default function WebCodeModal() {
   const setCodeOpen = useWebStore((s) => s.setCodeOpen);
   const compileError = useWebStore((s) => s.compileError);
   const [showWarning, setShowWarning] = useState(true);
+  const modalRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCodeOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setCodeOpen]);
+  useFocusTrap(modalRef, { onEscape: () => setCodeOpen(false), autoFocus: false });
 
   return (
     <div className="modal-backdrop" onClick={() => setCodeOpen(false)}>
-      <div className="modal web-modal" role="dialog" aria-modal="true" aria-label="Web code editor" onClick={(e) => e.stopPropagation()}>
+      <div ref={modalRef} tabIndex={-1} className="modal web-modal" role="dialog" aria-modal="true" aria-label="Web code editor" onClick={(e) => e.stopPropagation()}>
         <header className="web-modal-head">
           <div className="tabs" role="tablist">
             <button

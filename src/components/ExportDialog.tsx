@@ -105,35 +105,40 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     abortRef.current?.abort();
   };
 
-  // Focus trap for modal accessibility
+  // Focus trap for modal accessibility (mount-only so state changes don't steal focus)
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const modal = modalRef.current;
     if (!modal) return;
 
-    // Save the previously focused element
     previousActiveElement.current = document.activeElement as HTMLElement;
 
-    // Focus the first focusable element in the modal
-    const focusableElements = modal.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    focusableElements[0]?.focus();
+    const getFocusables = () =>
+      modal.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+
+    getFocusables()[0]?.focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === 'Tab') {
+        const focusableElements = getFocusables();
+        if (focusableElements.length === 0) return;
         const firstElement = focusableElements[0];
         const lastElement = focusableElements[focusableElements.length - 1];
         if (e.shiftKey) {
-          if (document.activeElement === firstElement) {
+          if (document.activeElement === firstElement || !modal.contains(document.activeElement)) {
             e.preventDefault();
             lastElement?.focus();
           }
         } else {
-          if (document.activeElement === lastElement) {
+          if (document.activeElement === lastElement || !modal.contains(document.activeElement)) {
             e.preventDefault();
             firstElement?.focus();
           }
@@ -141,22 +146,23 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
       }
     };
 
-    const handleVisibilityChange = () => {
-      if (document.hidden && phase === 'capturing') {
-        // Pause export when tab goes to background
-        cancelExport();
-      }
-    };
-
     modal.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       modal.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      // Restore focus to the element that had it before the modal opened
       previousActiveElement.current?.focus();
     };
-  }, [onClose, phase, cancelExport]);
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'capturing') return;
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        abortRef.current?.abort();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [phase]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

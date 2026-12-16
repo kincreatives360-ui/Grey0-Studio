@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { ColorPickerTrigger } from './color-picker';
 import { EASING_OPTIONS, type KeyframeEasing, type Keyframe } from '@/lib/tracks';
 import { Trash2, ChevronLeft, ChevronRight, Activity, Clock, Sliders, Copy, Files, Clipboard } from 'lucide-react';
@@ -34,9 +35,12 @@ export default function KeyframePopover({
   const pasteKeyframe = useSceneStore((s) => s.pasteKeyframe);
   const keyframeClipboard = useSceneStore((s) => s.keyframeClipboard);
 
+  const popRef = useRef<HTMLDivElement>(null);
   const track = tracks.find((t) => t.id === trackId);
   const channel = track?.keyframes?.[property] ?? [];
   const kf = channel.find((k) => k.id === keyframeId);
+
+  useFocusTrap(popRef, { active: !!(track && kf), onEscape: onClose });
 
   if (!track || !kf) {
     return null;
@@ -92,6 +96,8 @@ export default function KeyframePopover({
   return (
     <div className="kf-popover-scrim" onClick={onClose}>
       <div
+        ref={popRef}
+        tabIndex={-1}
         className="kf-popover"
         onClick={(e) => e.stopPropagation()}
         role="dialog"

@@ -223,14 +223,16 @@ export default function StudioNodeGraph() {
             return (
               <div
                 key={node.id}
-                role="button"
+                role="group"
                 tabIndex={0}
                 aria-label={`${node.label ?? node.type} node${node.enabled === false ? ' (bypassed)' : ''}`}
-                aria-pressed={node.enabled !== false}
                 className={`st-graph-node is-${node.type} ${node.enabled === false ? 'is-disabled' : ''}`}
                 style={{ left: node.x, top: node.y, width: NODE_W }}
                 onPointerDown={(e) => handleNodePointerDown(e, node.id, node.x, node.y)}
                 onKeyDown={(e) => {
+                  // Only handle shortcuts when the node container itself has focus,
+                  // never hijack Enter/Space on nested action buttons.
+                  if (e.target !== e.currentTarget) return;
                   const nudge = e.shiftKey ? 40 : 12;
                   if (e.key === 'ArrowRight') {
                     e.preventDefault();

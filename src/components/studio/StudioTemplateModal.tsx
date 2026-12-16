@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Bookmark, Search, Trash2, X } from 'lucide-react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { catalogTemplateList } from '@/templates';
 import { deleteStudioMacro, listStudioMacros, type StudioMacro } from '@/lib/studio';
 import { useStudioStore } from '@/store/useStudioStore';
@@ -17,6 +18,8 @@ export default function StudioTemplateModal({ onClose }: StudioTemplateModalProp
   const [macros, setMacros] = useState<StudioMacro[]>(() => listStudioMacros());
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('all');
+  const modalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(modalRef, { onEscape: onClose, autoFocus: false });
 
   const groups = useMemo(() => {
     const set = new Set<string>();
@@ -40,6 +43,8 @@ export default function StudioTemplateModal({ onClose }: StudioTemplateModalProp
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={modalRef}
+        tabIndex={-1}
         className="modal st-tpl-modal"
         role="dialog"
         aria-modal="true"

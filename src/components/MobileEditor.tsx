@@ -151,8 +151,8 @@ export default function MobileEditor() {
               ) : (
                 <>
                   <div className="tabs mobile-adjust-tabs" role="tablist" aria-label="Adjust controls">
-                    <button type="button" className={`tab ${adjustMode === 'motion' ? 'active' : ''}`} aria-selected={adjustMode === 'motion'} onClick={() => setAdjustMode('motion')}>Motion</button>
-                    <button type="button" className={`tab ${adjustMode === 'effects' ? 'active' : ''}`} aria-selected={adjustMode === 'effects'} onClick={() => setAdjustMode('effects')}>Effects</button>
+                    <button type="button" role="tab" className={`tab ${adjustMode === 'motion' ? 'active' : ''}`} aria-selected={adjustMode === 'motion'} onClick={() => setAdjustMode('motion')}>Motion</button>
+                    <button type="button" role="tab" className={`tab ${adjustMode === 'effects' ? 'active' : ''}`} aria-selected={adjustMode === 'effects'} onClick={() => setAdjustMode('effects')}>Effects</button>
                   </div>
                   {adjustMode === 'motion' ? <ScenePanel /> : <EffectsPanel />}
                 </>

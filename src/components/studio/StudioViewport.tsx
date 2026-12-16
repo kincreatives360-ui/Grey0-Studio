@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { MousePointer, Move, RotateCw, Maximize2, Crosshair } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MousePointer, Move, RotateCw, Maximize2, Crosshair, LayoutGrid, Layers } from 'lucide-react';
 import { StudioRenderer3D, type GizmoMode } from '@/lib/studio/studioRenderer';
+import { AOV_PASS_OPTIONS, type AOVPassMode } from '@/lib/studio/aovPasses';
 import { resolveCompositionFrame, resolveCompositionTimeline } from '@/lib/studio';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -32,11 +33,46 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
 
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
   const [pickFocus, setPickFocus] = useState(false);
+  const [quadView, setQuadView] = useState(false);
+  const [aovMode, setAovMode] = useState<AOVPassMode>('beauty');
 
   const frameRef = useRef(frame);
   frameRef.current = frame;
   const bgColorRef = useRef(bgColor);
   bgColorRef.current = bgColor;
+  const wasInMorphRef = useRef(false);
+
+  const syncCurrentGizmo = useCallback((r: StudioRenderer3D) => {
+    const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
+    if (!shot) return;
+    const selLayer = shot.layers.find((l) => l.id === selectedLayerId);
+    if (selLayer && gizmoMode !== 'off' && !pickFocus) {
+      if (selLayer.kind === 'card-array' && selectedCardIndex !== null) {
+        const ov = selLayer.cardOverrides?.[selectedCardIndex];
+        r.syncGizmo(
+          gizmoMode,
+          {
+            x: ov?.x ?? 0,
+            y: ov?.y ?? 0,
+            z: ov?.z ?? 0,
+            rx: ov?.rx ?? 0,
+            ry: ov?.ry ?? 0,
+            rz: ov?.rz ?? 0,
+            scale: ov?.scale ?? 1,
+          },
+          (next) => updateCardOverride(selLayer.id, selectedCardIndex, next),
+        );
+      } else {
+        r.syncGizmo(
+          gizmoMode,
+          selLayer.transform,
+          (next) => updateLayerTransform(selLayer.id, next),
+        );
+      }
+    } else {
+      r.syncGizmo('off', null, null);
+    }
+  }, [composition, selectedLayerId, selectedCardIndex, gizmoMode, pickFocus, updateCardOverride, updateLayerTransform]);
 
   // W / E / R / Q gizmo shortcuts
   useEffect(() => {
@@ -74,48 +110,24 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
   useEffect(() => {
     const r = rendererRef.current;
     if (!r) return;
-    const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
-    if (!shot) return;
-
-    const selLayer = shot.layers.find((l) => l.id === selectedLayerId);
-    if (selLayer && gizmoMode !== 'off' && !pickFocus) {
-      if (selLayer.kind === 'card-array' && selectedCardIndex !== null) {
-        const ov = selLayer.cardOverrides?.[selectedCardIndex];
-        r.syncGizmo(
-          gizmoMode,
-          {
-            x: ov?.x ?? 0,
-            y: ov?.y ?? 0,
-            z: ov?.z ?? 0,
-            rx: ov?.rx ?? 0,
-            ry: ov?.ry ?? 0,
-            rz: ov?.rz ?? 0,
-            scale: ov?.scale ?? 1,
-          },
-          (next) => updateCardOverride(selLayer.id, selectedCardIndex, next),
-        );
-      } else {
-        r.syncGizmo(
-          gizmoMode,
-          selLayer.transform,
-          (next) => updateLayerTransform(selLayer.id, next),
-        );
-      }
-    } else {
-      r.syncGizmo('off', null, null);
+    if (!wasInMorphRef.current) {
+      syncCurrentGizmo(r);
     }
-  }, [composition, selectedLayerId, selectedCardIndex, gizmoMode, pickFocus, updateCardOverride, updateLayerTransform]);
+  }, [syncCurrentGizmo]);
 
   // Effect 2: Lightweight frame render pass
   useEffect(() => {
     const r = rendererRef.current;
     if (!r) return;
+    r.quadView = quadView;
+    r.aovMode = aovMode;
     const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
     if (!shot) return;
 
     if (playbackScope === 'sequence') {
       const resolved = resolveCompositionFrame(composition, frame);
       if (resolved.kind === 'morph') {
+        wasInMorphRef.current = true;
         r.syncGizmo('off', null, null);
         r.renderMorph(
           composition,
@@ -131,12 +143,20 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
         );
         return;
       }
+      if (wasInMorphRef.current) {
+        wasInMorphRef.current = false;
+        syncCurrentGizmo(r);
+      }
       r.render(composition, resolved.shot, resolved.localFrame, assets, cameraView, bgColor);
       return;
     }
 
+    if (wasInMorphRef.current) {
+      wasInMorphRef.current = false;
+      syncCurrentGizmo(r);
+    }
     r.render(composition, shot, frame, assets, cameraView, bgColor);
-  }, [composition, playbackScope, frame, assets, cameraView, bgColor]);
+  }, [composition, playbackScope, frame, assets, cameraView, bgColor, quadView, aovMode, syncCurrentGizmo]);
 
   // Playback rAF loop
   useEffect(() => {
@@ -185,9 +205,7 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     d.x = e.clientX;
     d.y = e.clientY;
     if (d.pan || e.shiftKey) {
-      const panScale = r.directorZoom * 1.4;
-      r.directorPanX -= dx * panScale;
-      r.directorPanY += dy * panScale;
+      r.panDirector(dx, dy);
     } else {
       r.directorAzimuth -= dx * 0.008;
       r.directorElevation = Math.max(-1.2, Math.min(1.2, r.directorElevation + dy * 0.008));
@@ -250,15 +268,46 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
           <Maximize2 size={13} />
         </button>
         <span className="st-gizmo-sep" />
-        <button type="button" className={pickFocus ? 'is-active' : ''} onClick={() => setPickFocus((p) => !p)} title="Click any object to rack Depth-of-Field focus">
+        <button type="button" className={pickFocus ? 'is-active' : ''} onClick={() => setPickFocus((p) => !p)} title="Click any object to rack Depth-of-Field focus" aria-label="Pick Depth-of-Field focus">
           <Crosshair size={13} />
+        </button>
+        <span className="st-gizmo-sep" />
+        <button
+          type="button"
+          className={quadView ? 'is-active' : ''}
+          onClick={() => setQuadView((q) => !q)}
+          title="Toggle 4-pane Quad View (Perspective / Top / Front / Right)"
+          aria-label="Toggle Quad View"
+          aria-pressed={quadView}
+        >
+          <LayoutGrid size={13} />
+        </button>
+        <button
+          type="button"
+          className={aovMode !== 'beauty' ? 'is-active' : ''}
+          onClick={() => {
+            const idx = AOV_PASS_OPTIONS.findIndex((o) => o.id === aovMode);
+            const next = AOV_PASS_OPTIONS[(idx + 1) % AOV_PASS_OPTIONS.length];
+            setAovMode(next.id);
+          }}
+          title={`Render Pass: ${AOV_PASS_OPTIONS.find((o) => o.id === aovMode)?.label ?? 'Beauty'} (click to cycle Beauty / Depth / Normal / ID Matte)`}
+          aria-label={`Cycle AOV render pass (current: ${aovMode})`}
+        >
+          <Layers size={13} />
         </button>
       </div>
 
       {pickFocus && (
         <div className="st-viewport-badge">Click any Card, Media, or Text to lock Bokeh Focus</div>
       )}
-      {!pickFocus && cameraView === 'director' && (
+      {!pickFocus && (quadView || aovMode !== 'beauty') && (
+        <div className="st-viewport-badge">
+          {quadView ? 'Quad View (Persp / Top / Front / Right)' : ''}
+          {quadView && aovMode !== 'beauty' ? ' · ' : ''}
+          {aovMode !== 'beauty' ? `AOV: ${AOV_PASS_OPTIONS.find((o) => o.id === aovMode)?.label}` : ''}
+        </div>
+      )}
+      {!pickFocus && !quadView && aovMode === 'beauty' && cameraView === 'director' && (
         <div className="st-viewport-badge">Director 3D Orbit · Drag to orbit, Shift+drag to pan, scroll to zoom</div>
       )}
       <canvas

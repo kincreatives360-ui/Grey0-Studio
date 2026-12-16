@@ -104,12 +104,18 @@ export function setStudioSaveTarget(
     lastSaved = '';
   }
   target = projectId;
-  if (seed) {
-    try {
-      lastSaved = JSON.stringify(seed);
-    } catch {
-      lastSaved = '';
-    }
+  if (projectId === null) {
+    lastSaved = '';
+    return;
+  }
+  // Seed lastSaved with the loaded composition (or the current baseline
+  // composition when seed is null) so opening a fresh project is not treated
+  // as dirty until the user actually edits it.
+  const baseline = seed ?? useStudioStore.getState().composition;
+  try {
+    lastSaved = JSON.stringify(baseline);
+  } catch {
+    lastSaved = '';
   }
 }
 

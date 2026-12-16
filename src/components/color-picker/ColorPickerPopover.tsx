@@ -5,6 +5,7 @@ import { ColorPickerFooter } from './ColorPickerFooter';
 import { clamp, hexToHsv, normalizeGradientStops } from './colorMath';
 import { pickColorWithEyedropper } from './eyedropper';
 import { GradientEditor } from './GradientEditor';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { SolidHsvPicker } from './SolidHsvPicker';
 import type { ColorPickerPopoverProps, ColorPickerTab, GradientStopItem, GradientValue } from './types';
 
@@ -77,6 +78,8 @@ export function ColorPickerPopover({
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose]);
+
+  useFocusTrap(popRef, { onEscape: onClose });
 
   const emitHex = (hex: string) => {
     setHexDraft(hex);

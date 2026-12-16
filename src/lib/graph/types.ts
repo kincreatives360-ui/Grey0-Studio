@@ -1,4 +1,5 @@
 import type { BehaviorEvalContext, Pose3D } from '@/lib/behaviors/types';
+import type { AudioFFTFrame } from '@/lib/audio/fftAnalyzer';
 
 export type PortType =
   | 'pose'
@@ -42,6 +43,7 @@ export interface NodeGraph {
 
 export interface NodeEvalContext extends BehaviorEvalContext {
   basePose: Pose3D;
+  audioFft?: AudioFFTFrame;
 }
 
 export interface NodeTypeDef {
