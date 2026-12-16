@@ -23,12 +23,14 @@ interface StudioTopBarProps {
   onOpenTemplates: () => void;
   onOpenProjects: () => void;
   onOpenExport: () => void;
+  onSwitchClassic: () => void;
 }
 
 export default function StudioTopBar({
   onOpenTemplates,
   onOpenProjects,
   onOpenExport,
+  onSwitchClassic,
 }: StudioTopBarProps) {
   const composition = useStudioStore((s) => s.composition);
   const selectedMorphId = useStudioStore((s) => s.selectedMorphId);
@@ -122,7 +124,7 @@ export default function StudioTopBar({
       </div>
 
       <div className="st-topbar-right">
-        <button type="button" className="st-action-btn is-primary" onClick={onOpenTemplates}>
+        <button type="button" className="btn primary" onClick={onOpenTemplates}>
           <Sparkles size={13} />
           <span>Templates</span>
         </button>
@@ -156,7 +158,7 @@ export default function StudioTopBar({
 
         <button
           type="button"
-          className={`st-action-btn ${cameraView === 'director' ? 'is-active' : ''}`}
+          className={`btn ${cameraView === 'director' ? 'primary' : ''}`}
           onClick={() => setCameraView(cameraView === 'active' ? 'director' : 'active')}
           title="Toggle Active Camera vs Director 3D Orbit View"
         >
@@ -164,14 +166,18 @@ export default function StudioTopBar({
           <span>{cameraView === 'director' ? 'Orbit 3D' : 'Camera'}</span>
         </button>
 
-        <button type="button" className="st-action-btn" onClick={onOpenExport} title="Batch Render Queue & .grey0 Archive">
+        <button type="button" className="btn" onClick={onSwitchClassic} title="Open Classic Library Editor">
+          <span>Classic</span>
+        </button>
+
+        <button type="button" className="btn" onClick={onOpenExport} title="Batch Render Queue & .grey0 Archive">
           <Download size={13} />
           <span>Export</span>
         </button>
 
         <button
           type="button"
-          className="st-icon-btn"
+          className="icon-btn"
           onClick={toggleTheme}
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
         >

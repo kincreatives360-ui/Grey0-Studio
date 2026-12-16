@@ -35,12 +35,12 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
-  border-radius: 9px;
+  padding: 5px 10px;
+  border-radius: var(--r-seg);
   background: var(--card-inset);
   border: 1px solid var(--line);
   color: var(--fg);
-  font-size: 12px;
+  font-size: var(--fs-label);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -56,7 +56,7 @@
 .st-shot-pill {
   display: inline-flex;
   align-items: center;
-  border-radius: 9px;
+  border-radius: var(--r-seg);
   background: var(--card-inset);
   border: 1px solid var(--line);
   padding: 2px;
@@ -70,12 +70,12 @@
   align-items: center;
   gap: 6px;
   padding: 4px 9px;
-  font-size: 11.5px;
+  font-size: var(--fs-ui);
   font-weight: 600;
   color: var(--fg);
 }
 .st-shot-dur {
-  font-size: 10.5px;
+  font-size: var(--fs-meta);
   color: var(--fg-muted);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -85,36 +85,36 @@
   height: 20px;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: var(--r-chip);
   color: var(--fg-muted);
 }
-.st-shot-del:hover { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
+.st-shot-del:hover { color: var(--error); background: var(--error-soft); }
 
 .st-morph-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px 7px;
-  border-radius: 8px;
+  border-radius: var(--r-seg);
   border: 1px dashed var(--line);
   color: var(--fg-muted);
-  font-size: 10.5px;
+  font-size: var(--fs-meta);
 }
 .st-morph-pill.has-morph {
   border-style: solid;
   border-color: var(--accent);
   color: var(--fg);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--accent-soft);
 }
 .st-morph-pill.is-active {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-fg);
 }
 .st-add-shot-btn,
 .st-icon-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  border-radius: var(--r-seg);
   border: 1px solid var(--line);
   background: var(--card-inset);
   color: var(--fg-muted);
@@ -125,49 +125,25 @@
 .st-add-shot-btn:hover,
 .st-icon-btn:hover { color: var(--fg); border-color: var(--fg-faint); }
 
-.st-action-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--card-inset);
-  color: var(--fg);
-  font-size: 11.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.st-action-btn.is-primary {
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
-  border-color: transparent;
-}
-.st-action-btn.is-active {
-  border-color: var(--accent);
-  color: var(--fg);
-}
-
 .st-seg-group {
   display: inline-flex;
-  padding: 2px;
-  border-radius: 9px;
+  padding: var(--seg-pad);
+  border-radius: var(--r-seg);
   background: var(--card-inset);
   border: 1px solid var(--line);
   gap: 2px;
 }
 .st-seg-group button {
   width: 26px;
-  height: 24px;
-  border-radius: 6px;
+  height: 22px;
+  border-radius: var(--r-chip);
   display: grid;
   place-items: center;
   color: var(--fg-muted);
 }
 .st-seg-group button.is-active {
-  background: var(--card);
-  color: var(--fg);
+  background: var(--seg-active-bg);
+  color: var(--seg-active-fg);
 }
 
 /* ---- Main 3-Column Studio Workspace ---- */
@@ -175,7 +151,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 292px;
+  grid-template-columns: 248px minmax(0, 1fr) var(--panel-w);
   overflow: hidden;
 }
 
@@ -288,7 +264,7 @@
   flex-shrink: 0;
 }
 .st-tree-act:hover { color: var(--fg); background: var(--card); }
-.st-tree-act.danger:hover { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
+.st-tree-act.danger:hover { color: var(--error); background: var(--error-soft); }
 
 .st-card-children {
   padding-left: 22px;
@@ -432,8 +408,8 @@
   max-height: 100%;
   width: auto;
   height: auto;
-  border-radius: 8px;
-  box-shadow: 0 0 0 1px var(--stage-edge), 0 12px 36px rgba(0, 0, 0, 0.32);
+  border-radius: var(--r-seg);
+  box-shadow: 0 0 0 1px var(--stage-edge), var(--shadow-lg);
   touch-action: none;
 }
 
@@ -461,10 +437,10 @@
 .st-graph-node {
   position: absolute;
   width: 196px;
-  border-radius: 10px;
+  border-radius: var(--r-ctrl);
   background: var(--card-inset);
   border: 1px solid var(--line);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 .st-graph-node.is-disabled { opacity: 0.45; }
@@ -535,10 +511,10 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border-radius: 12px;
+  border-radius: var(--r-card);
   background: var(--card);
   border: 1px solid var(--line);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-lg);
 }
 .st-beh-search {
   display: flex;
@@ -700,7 +676,10 @@
   width: 100%;
   height: 8px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 40%, var(--card-inset));
+  background: var(--tl-bar-idle);
+}
+.st-tl-lane.is-selected .st-tl-lane-bar {
+  background: var(--tl-bar-on);
 }
 .st-kf-diamond {
   position: absolute;
@@ -715,7 +694,7 @@
   z-index: 2;
 }
 .st-kf-diamond.is-active {
-  background: var(--accent, #60a5fa);
+  background: var(--accent);
   transform: translate(-50%, -50%) rotate(45deg) scale(1.2);
 }
 .st-tl-kf-tools {
@@ -798,8 +777,8 @@
   overflow: hidden;
   cursor: grab;
   background:
-    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.08) 1px, transparent 0) 0 0 / 22px 22px,
-    var(--bg);
+    radial-gradient(circle at 1px 1px, var(--stage-dot) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--stage);
 }
 .st-graph-viewport:active { cursor: grabbing; }
 .st-graph-stage {
@@ -834,8 +813,8 @@
   top: 29px;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
-  background: var(--accent, #60a5fa);
+  border-radius: var(--radius-full);
+  background: var(--accent);
   border: 2px solid var(--card);
 }
 .st-graph-port.is-in { left: -6px; }
@@ -899,7 +878,7 @@
   color: var(--fg-muted);
   border-left: 1px solid var(--line);
 }
-.st-cmat-del:hover { color: #ef4444; }
+.st-cmat-del:hover { color: var(--error); }
 .st-cmat-glsl-wrap {
   display: flex;
   flex-direction: column;
@@ -910,18 +889,18 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11.5px;
+  font-size: var(--fs-ui);
   color: var(--fg-muted);
   cursor: pointer;
 }
 .st-cmat-glsl {
   width: 100%;
-  border-radius: 8px;
+  border-radius: var(--r-seg);
   border: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--stage);
   color: var(--fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
   padding: 8px;
   resize: vertical;
 }
@@ -975,7 +954,7 @@
   color: var(--fg-muted);
   border-left: 1px solid var(--line);
 }
-.st-macro-del:hover { color: #ef4444; }
+.st-macro-del:hover { color: var(--error); }
 
 /* Phase 6: Export & Batch Multi-Aspect Render Queue Modal */
 .st-exp-modal {

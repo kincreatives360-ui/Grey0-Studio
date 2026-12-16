@@ -137,7 +137,7 @@ export default function StudioNodeGraph() {
           <button
             ref={addBtnRef}
             type="button"
-            className="st-btn st-btn-sm st-btn-accent"
+            className="btn primary"
             onClick={() => setPickerOpen((o) => !o)}
             title="Add Behavior Node (Tab)"
           >
@@ -145,7 +145,7 @@ export default function StudioNodeGraph() {
           </button>
           <button
             type="button"
-            className="st-icon-btn"
+            className="icon-btn"
             onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))))}
             aria-label="Zoom out"
             title="Zoom out"
@@ -155,7 +155,7 @@ export default function StudioNodeGraph() {
           <span className="st-graph-zoom-val">{Math.round(zoom * 100)}%</span>
           <button
             type="button"
-            className="st-icon-btn"
+            className="icon-btn"
             onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
             aria-label="Zoom in"
             title="Zoom in"
@@ -164,7 +164,7 @@ export default function StudioNodeGraph() {
           </button>
           <button
             type="button"
-            className="st-icon-btn"
+            className="icon-btn"
             onClick={resetView}
             aria-label="Reset graph view"
             title="Reset View"
@@ -200,7 +200,7 @@ export default function StudioNodeGraph() {
                   key={edge.id}
                   d={`M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`}
                   fill="none"
-                  stroke={to.enabled === false ? 'rgba(255,255,255,0.22)' : 'var(--accent, #60a5fa)'}
+                  stroke={to.enabled === false ? 'var(--line)' : 'var(--accent)'}
                   strokeWidth={2}
                   strokeDasharray={to.enabled === false ? '4 4' : undefined}
                   strokeOpacity={0.85}
@@ -236,7 +236,7 @@ export default function StudioNodeGraph() {
                     <div className="st-graph-node-actions">
                       <button
                         type="button"
-                        className="st-icon-btn"
+                        className="st-tree-act"
                         onClick={() => toggleBehavior(layer.id, instanceId)}
                         title={node.enabled === false ? 'Enable node' : 'Bypass node'}
                         aria-label="Toggle node bypass"
@@ -245,7 +245,7 @@ export default function StudioNodeGraph() {
                       </button>
                       <button
                         type="button"
-                        className="st-icon-btn is-danger"
+                        className="st-tree-act danger"
                         onClick={() => removeBehaviorFromLayer(layer.id, instanceId)}
                         title="Delete node"
                         aria-label="Delete node"

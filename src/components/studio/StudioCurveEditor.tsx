@@ -78,7 +78,7 @@ export default function StudioCurveEditor({ keyframe, onChangeCurve }: StudioCur
         <path
           d={`M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`}
           fill="none"
-          stroke="var(--accent, #60a5fa)"
+          stroke="var(--accent)"
           strokeWidth={2.2}
         />
         <circle

@@ -30,8 +30,7 @@ export interface NavSection {
 export const NAV_SECTIONS: NavSection[] = [
   { id: 'studio', label: 'Studio', href: '/studio' },
   { id: 'projects', label: 'Projects', href: '/projects' },
-  // Retired legacy library route — redirects to Studio when gated
-  { id: 'library', label: 'Classic', href: '/library', experimental: true, gated: true },
+  { id: 'library', label: 'Classic', href: '/library' },
   { id: '3d', label: '3D', href: '/3d', experimental: true, gated: true },
   { id: 'web', label: 'Web', href: '/web', experimental: true, gated: true },
   // Board mode — a DOM playground of arranged cards with hover interactions,
@@ -73,7 +72,7 @@ export function isSectionAvailable(id: string | null | undefined): boolean {
  */
 export function sectionFromPathname(pathname: string | null | undefined): NavSectionId {
   const segment = (pathname ?? '').split('?')[0].split('/').filter(Boolean)[0];
-  if (!segment || segment === 'library' || !SECTION_IDS.has(segment)) return DEFAULT_SECTION;
+  if (!segment || !SECTION_IDS.has(segment)) return DEFAULT_SECTION;
   return isSectionAvailable(segment) ? (segment as NavSectionId) : DEFAULT_SECTION;
 }
 

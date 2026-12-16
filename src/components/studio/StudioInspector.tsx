@@ -87,7 +87,7 @@ export default function StudioInspector() {
           <button
             type="button"
             className="btn full"
-            style={{ color: '#ef4444', marginTop: 6 }}
+            style={{ color: 'var(--error)', marginTop: 6 }}
             onClick={() => removeMorphBridge(morph.id)}
           >
             Remove Morph Bridge
@@ -124,7 +124,7 @@ export default function StudioInspector() {
                   window.setTimeout(() => setMacroSavedNotice(false), 1800);
                 }}
               >
-                <BookmarkPlus size={13} style={macroSavedNotice ? { color: '#34d399' } : undefined} />
+                <BookmarkPlus size={13} style={macroSavedNotice ? { color: 'var(--success)' } : undefined} />
               </button>
               <button
                 type="button"
@@ -356,7 +356,7 @@ export default function StudioInspector() {
             <label className="ctl-label">Shader</label>
             <button
               type="button"
-              className="st-btn st-btn-sm"
+              className="btn"
               style={{ flex: 1, justifyContent: 'center' }}
               onClick={() => setCustomMatOpen(true)}
             >

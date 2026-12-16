@@ -59,6 +59,7 @@ export default function StudioShell() {
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenProjects={() => navigateTo('projects', '/projects')}
         onOpenExport={() => setExportOpen(true)}
+        onSwitchClassic={() => navigateTo('library', '/library')}
       />
 
       <div className="st-workspace">

@@ -177,7 +177,7 @@ export default function StudioCustomMaterialModal({
             <button
               type="button"
               className="btn"
-              style={{ color: '#ef4444' }}
+              style={{ color: 'var(--error)' }}
               onClick={() => {
                 onApply(undefined);
                 onClose();
