@@ -21,6 +21,7 @@ export interface PeerPresence {
 export type CollabMessage =
   | { type: 'patch'; peerId: string; entries: Record<string, LWWEntry> }
   | { type: 'presence'; presence: PeerPresence }
+  | { type: 'leave'; peerId: string }
   | { type: 'sync-request'; peerId: string };
 
 export interface CollabTransport {
@@ -82,8 +83,19 @@ export class LWWMapCRDT {
    * Merges remote entries. Returns the list of keys whose winning value changed.
    */
   merge(remote: Record<string, LWWEntry>): string[] {
+    if (!remote || typeof remote !== 'object') return [];
     const changed: string[] = [];
     for (const [key, incoming] of Object.entries(remote)) {
+      if (
+        !incoming ||
+        typeof incoming !== 'object' ||
+        typeof incoming.clock !== 'number' ||
+        !Number.isFinite(incoming.clock) ||
+        incoming.clock < 0 ||
+        typeof incoming.peerId !== 'string'
+      ) {
+        continue;
+      }
       if (incoming.clock > this.clock) this.clock = incoming.clock;
       const cur = this.entries.get(key);
       const wins =
@@ -103,14 +115,25 @@ export function createBroadcastTransport(roomId: string): CollabTransport | null
   if (typeof BroadcastChannel === 'undefined') return null;
   const ch = new BroadcastChannel(`grey0-collab:${roomId}`);
   return {
-    send: (msg) => ch.postMessage(msg),
+    send: (msg) => {
+      try { ch.postMessage(msg); } catch { /* channel closed or unclonable payload */ }
+    },
     subscribe: (handler) => {
       const listener = (ev: MessageEvent<CollabMessage>) => handler(ev.data);
       ch.addEventListener('message', listener);
       return () => ch.removeEventListener('message', listener);
     },
-    close: () => ch.close(),
+    close: () => {
+      try { ch.close(); } catch {}
+    },
   };
+}
+
+function makePeerId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `peer_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `peer_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export class StudioCollabSession {
@@ -123,7 +146,7 @@ export class StudioCollabSession {
 
   constructor(
     roomId: string,
-    peerId = `peer_${Math.random().toString(36).slice(2, 9)}`,
+    peerId = makePeerId(),
     transport?: CollabTransport | null,
   ) {
     this.crdt = new LWWMapCRDT(peerId);
@@ -143,9 +166,13 @@ export class StudioCollabSession {
         this.onChangeListeners.forEach((fn) => fn(changed));
       }
     } else if (msg.type === 'presence') {
-      if (msg.presence.peerId === this.crdt.peerId) return;
+      if (!msg.presence || msg.presence.peerId === this.crdt.peerId) return;
       this.peers.set(msg.presence.peerId, msg.presence);
       this.emitPresence();
+    } else if (msg.type === 'leave') {
+      if (this.peers.delete(msg.peerId)) {
+        this.emitPresence();
+      }
     } else if (msg.type === 'sync-request' && msg.peerId !== this.crdt.peerId) {
       this.transport?.send({
         type: 'patch',
@@ -162,6 +189,15 @@ export class StudioCollabSession {
 
   setField<T>(key: string, value: T): void {
     const entry = this.crdt.set(key, value);
+    this.transport?.send({
+      type: 'patch',
+      peerId: this.crdt.peerId,
+      entries: { [key]: entry },
+    });
+  }
+
+  deleteField(key: string): void {
+    const entry = this.crdt.delete(key);
     this.transport?.send({
       type: 'patch',
       peerId: this.crdt.peerId,
@@ -199,6 +235,7 @@ export class StudioCollabSession {
   }
 
   dispose(): void {
+    this.transport?.send({ type: 'leave', peerId: this.crdt.peerId });
     this.unsub?.();
     this.unsub = null;
     this.transport?.close();

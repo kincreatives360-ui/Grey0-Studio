@@ -126,52 +126,63 @@ export async function encodeGifInBrowser(opts: GifExportOpts): Promise<Blob> {
   staging.width = width;
   staging.height = height;
   // willReadFrequently: every frame is a getImageData, which is the whole point
-  const ctx = staging.getContext('2d', { willReadFrequently: true })!;
+  const ctx = staging.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('2D staging canvas context unavailable');
 
   const gif = GIFEncoder();
   const delay = gifDelayMs(fps);
 
-  for (let f = 0; f < totalFrames; f++) {
-    if (signal?.aborted) {
-      throw new DOMException('Export cancelled', 'AbortError');
-    }
-    const src = await renderFrame(f);
-    ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(src, 0, 0, width, height);
-    const { data } = ctx.getImageData(0, 0, width, height);
-
-    // Check if frame has transparency (e.g. transparent background)
-    let hasAlpha = false;
-    for (let i = 3; i < data.length; i += 16) {
-      if (data[i] < 250) {
-        hasAlpha = true;
-        break;
+  try {
+    for (let f = 0; f < totalFrames; f++) {
+      if (signal?.aborted) {
+        throw new DOMException('Export cancelled', 'AbortError');
       }
+      const src = await renderFrame(f);
+      if (signal?.aborted) {
+        throw new DOMException('Export cancelled', 'AbortError');
+      }
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(src, 0, 0, width, height);
+      const { data } = ctx.getImageData(0, 0, width, height);
+
+      // Check every pixel for transparency (e.g. transparent background / thin edges)
+      let hasAlpha = false;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 250) {
+          hasAlpha = true;
+          break;
+        }
+      }
+
+      const format = hasAlpha ? 'rgba4444' : 'rgb565';
+      const palette = quantize(data, 256, hasAlpha ? { format: 'rgba4444', oneBitAlpha: true } : { format: 'rgb565' });
+      const index = (dither > 0 && !hasAlpha)
+        ? applyPaletteDithered(data, palette, width, height, nearestColorIndex, dither)
+        : applyPalette(data, palette, format);
+      const transparentIndex = hasAlpha ? palette.findIndex((c: number[]) => c[3] === 0) : -1;
+
+      gif.writeFrame(index, width, height, {
+        palette,
+        delay,
+        repeat: f === 0 ? 0 : undefined,
+        transparent: transparentIndex >= 0,
+        transparentIndex: Math.max(0, transparentIndex),
+        // Restore to background for transparent frames to prevent frame-bleed ghosting
+        dispose: transparentIndex >= 0 ? 2 : 0,
+      });
+
+      onProgress?.(f + 1);
+      // Quantising a 1080p frame is heavy synchronous work; yield every frame so
+      // the progress bar and the cancel affordance stay alive.
+      await new Promise((r) => setTimeout(r, 0));
     }
 
-    const format = hasAlpha ? 'rgba4444' : 'rgb565';
-    const palette = quantize(data, 256, hasAlpha ? { format: 'rgba4444', oneBitAlpha: true } : { format: 'rgb565' });
-    const index = (dither > 0 && !hasAlpha)
-      ? applyPaletteDithered(data, palette, width, height, nearestColorIndex, dither)
-      : applyPalette(data, palette, format);
-    const transparentIndex = hasAlpha ? palette.findIndex((c: number[]) => c[3] === 0) : -1;
-
-    gif.writeFrame(index, width, height, {
-      palette,
-      delay,
-      repeat: f === 0 ? 0 : undefined,
-      transparent: transparentIndex >= 0,
-      transparentIndex: Math.max(0, transparentIndex),
-    });
-
-    onProgress?.(f + 1);
-    // Quantising a 1080p frame is heavy synchronous work; yield every frame so
-    // the progress bar and the cancel affordance stay alive.
-    await new Promise((r) => setTimeout(r, 0));
+    gif.finish();
+    // bytes() hands back a copy already detached from the encoder's buffer
+    const bytes = gif.bytes();
+    return new Blob([bytes as unknown as BlobPart], { type: 'image/gif' });
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
   }
-
-  gif.finish();
-  // bytes() hands back a copy already detached from the encoder's buffer
-  const bytes = gif.bytes();
-  return new Blob([bytes as unknown as BlobPart], { type: 'image/gif' });
 }

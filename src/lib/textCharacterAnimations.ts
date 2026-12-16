@@ -53,11 +53,12 @@ function hash01(n: number): number {
 
 function mixColor(a: string, b: string, amount: number): string {
   const parse = (hex: string) => {
-    const clean = hex.replace(/^#/, '');
+    let clean = hex.trim().replace(/^#/, '');
+    if (clean.length === 3) clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
     return [0, 2, 4].map((offset) => parseInt(clean.slice(offset, offset + 2), 16) || 0);
   };
-  const ca = parse(a.length === 4 ? `#${[...a.slice(1)].map((c) => c + c).join('')}` : a);
-  const cb = parse(b.length === 4 ? `#${[...b.slice(1)].map((c) => c + c).join('')}` : b);
+  const ca = parse(a);
+  const cb = parse(b);
   const t = clamp(amount, 0, 1);
   return `#${ca.map((n, i) => Math.round(n + (cb[i] - n) * t).toString(16).padStart(2, '0')).join('')}`;
 }
@@ -70,11 +71,16 @@ export function sampleTextCharacter(ctx: TextCharacterContext): TextCharacterSam
   const { preset, unit, index, totalUnits, rawProgress, localTime, fontSize, color, accent, distance = 36, easedProgress } = ctx;
   if (!(TEXT_CHARACTER_ANIMATIONS as readonly string[]).includes(preset)) return null;
   const p = clamp(easedProgress ?? rawProgress, 0, 1);
-  const lineTime = Math.max(0, localTime - unit.lineIndex * 0.18);
-  const charP = clamp(lineTime / Math.max(0.12, unit.lineLength * 0.035), 0, 1);
-  const wordP = clamp((lineTime - unit.wordIndex * 0.08) / Math.max(0.12, unit.wordLength * 0.035), 0, 1);
+  const lineIndex = unit.lineIndex ?? 0;
+  const lineLength = Math.max(1, unit.lineLength ?? 1);
+  const wordIndex = unit.wordIndex ?? 0;
+  const wordLength = Math.max(1, unit.wordLength ?? 1);
+  const charIndex = unit.charIndex ?? 0;
+  const lineTime = Math.max(0, localTime - lineIndex * 0.18);
+  const charP = clamp(lineTime / Math.max(0.12, lineLength * 0.035), 0, 1);
+  const wordP = clamp((lineTime - wordIndex * 0.08) / Math.max(0.12, wordLength * 0.035), 0, 1);
   const char = unit.text;
-  const seed = unit.lineIndex * 101 + unit.charIndex * 17 + index;
+  const seed = lineIndex * 101 + charIndex * 17 + index;
 
   switch (preset as TextCharacterAnimation) {
     case 'cursorScramble': {
@@ -134,9 +140,9 @@ export function sampleTextCharacter(ctx: TextCharacterContext): TextCharacterSam
     }
     case 't9': {
       const composing = wordP > 0.05 && wordP < 0.72;
-      const step = Math.floor(localTime * 8 + unit.wordIndex) % 3;
-      const shown = composing && unit.wordCharIndex === 0 && /\p{L}/u.test(char)
-        ? String.fromCharCode(97 + ((char.toLowerCase().charCodeAt(0) - 96 + step) % 26))
+      const step = ((Math.floor(localTime * 8 + wordIndex) % 3) + 3) % 3;
+      const shown = composing && (unit.wordCharIndex ?? 0) === 0 && /\p{L}/u.test(char)
+        ? String.fromCharCode(97 + ((((char.toLowerCase().charCodeAt(0) - 96 + step) % 26) + 26) % 26))
         : char;
       return sample(shown, unit.restX, unit.restY, composing ? 1 : wordP >= 0.72 ? 1 : 0, composing ? accent : color);
     }

@@ -7,7 +7,7 @@ if (PIXI.deprecation) {
 import type { LayerTransform } from '@/lib/types';
 import { getTemplate, layerCountFor } from '@/templates';
 import { getEffect, effectDefaults } from '@/effects';
-import { applyPixiUniforms, dropPixiFilters, pixiFilterFor, pixiFiltersFor } from '@/effects/adapters/pixi';
+import { applyPixiUniforms, clearPixiFilterCache, dropPixiFilters, pixiFilterFor, pixiFiltersFor } from '@/effects/adapters/pixi';
 import { useSceneStore, type SceneState } from '@/store/useSceneStore';
 import { resolveEasing } from '@/lib/easing';
 import { assetIndexForSlot, clamp, hash2, lerp } from '@/lib/motion';
@@ -58,6 +58,8 @@ export class SceneRenderer {
   private safeGfx = new PIXI.Graphics();
   private lightboxGfx = new PIXI.Graphics();
   private logoSprite: PIXI.Sprite | null = null;
+  private logoUrl = '';
+  private logoTex: PIXI.Texture | null = null;
   private placeholder!: PIXI.Texture;
   private textureCache = new Map<string, PIXI.Texture>();
   private texturePromises = new Map<string, Promise<PIXI.Texture | null>>();
@@ -267,9 +269,10 @@ export class SceneRenderer {
         return tex;
       }
       const img = new Image();
+      img.crossOrigin = 'anonymous';
       img.src = url;
-      await img.decode().catch(() => null);
-      if (!this.ready) return null;
+      const decoded = await img.decode().then(() => true).catch(() => false);
+      if (!decoded || !this.ready || this.destroyed || img.naturalWidth === 0) return null;
       const tex = PIXI.Texture.from(img);
       this.textureCache.set(url, tex);
       return tex;
@@ -336,6 +339,16 @@ export class SceneRenderer {
     const activeTrackIds = new Set(s.tracks.map((t) => t.id));
     for (const [id, rt] of this.trackRTs) {
       if (!activeTrackIds.has(id)) {
+        rt.kineticUnits?.forEach((u) => { try { u.blurFilter?.destroy(); } catch {} });
+        if (rt.maskSprite) {
+          this.motion.removeChild(rt.maskSprite);
+          rt.maskSprite.destroy();
+          rt.maskSprite = undefined;
+        }
+        rt.maskTex?.destroy(true);
+        rt.maskTex = undefined;
+        try { rt.maskBlur?.destroy(); } catch {}
+        rt.maskBlur = undefined;
         rt.container.destroy({ children: true });
         this.trackRTs.delete(id);
       }
@@ -674,6 +687,7 @@ export class SceneRenderer {
     const sig = active.map((e) => e.instanceId + ':' + e.effectId).join('|');
     if (sig !== this.lastFxSig) {
       this.lastFxSig = sig;
+      dropPixiFilters(new Set(s.effects.map((e) => `${e.instanceId}:${e.effectId}`)));
       const filters: PIXI.Filter[] = [];
       for (const e of active) {
         const def = getEffect(e.effectId);
@@ -800,20 +814,32 @@ export class SceneRenderer {
         this.logoSprite.anchor.set(0.5);
         this.overlay.addChild(this.logoSprite);
       }
-      this.loadTexture(s.logo.url).then((tex) => {
-        if (!tex || !this.logoSprite || this.logoSprite.destroyed) return;
-        this.logoSprite.texture = tex;
-        const scale = s.logo.size / Math.max(tex.width, tex.height);
-        this.logoSprite.scale.set(scale);
-        this.onDirty?.();
-      }).catch(() => {});
+      if (this.logoUrl !== s.logo.url) {
+        const reqUrl = s.logo.url;
+        this.logoUrl = reqUrl;
+        this.logoTex = null;
+        this.loadTexture(reqUrl).then((tex) => {
+          if (!tex || this.destroyed || this.logoUrl !== reqUrl || !this.logoSprite || this.logoSprite.destroyed) return;
+          this.logoTex = tex;
+          this.logoSprite.texture = tex;
+          const maxDim = Math.max(1, tex.width, tex.height);
+          this.logoSprite.scale.set(useSceneStore.getState().logo.size / maxDim);
+          this.onDirty?.();
+        }).catch(() => {});
+      }
+      if (this.logoTex && this.logoSprite && !this.logoSprite.destroyed) {
+        const maxDim = Math.max(1, this.logoTex.width, this.logoTex.height);
+        this.logoSprite.scale.set(s.logo.size / maxDim);
+      }
       const pad = 32;
       const half = s.logo.size / 2;
       const px = s.logo.position.includes('r') ? width - pad - half : pad + half;
       const py = s.logo.position.startsWith('t') ? pad + half : height - pad - half;
       this.logoSprite.position.set(px, py);
-      this.logoSprite.visible = true;
+      this.logoSprite.visible = Boolean(this.logoTex);
     } else if (this.logoSprite) {
+      this.logoUrl = '';
+      this.logoTex = null;
       this.logoSprite.visible = false;
     }
 
@@ -903,9 +929,15 @@ export class SceneRenderer {
     let follow = false;
     if (bg.source === 'image') {
       if (bg.imageUrl && bg.imageUrl !== this.bgImageUrl) {
-        this.bgImageUrl = bg.imageUrl;
+        const reqUrl = bg.imageUrl;
+        this.bgImageUrl = reqUrl;
         this.bgImageTex = null;
-        this.loadTexture(bg.imageUrl).then((t) => { if (t) { this.bgImageTex = t; this.onDirty?.(); } }).catch(() => {});
+        this.loadTexture(reqUrl).then((t) => {
+          if (t && !this.destroyed && this.bgImageUrl === reqUrl) {
+            this.bgImageTex = t;
+            this.onDirty?.();
+          }
+        }).catch(() => {});
       }
       if (!bg.imageUrl) { this.bgImageUrl = ''; this.bgImageTex = null; }
       tex = this.bgImageTex;
@@ -1024,6 +1056,7 @@ export class SceneRenderer {
             } else {
               rt.maskSprite.texture = rt.maskTex;
             }
+            this.onDirty?.();
           };
           img.src = track.mask.dataUrl;
         }
@@ -2036,6 +2069,20 @@ export class SceneRenderer {
     if (!this.ready && !this.app) return; // already destroyed
     this.ready = false;
     this.destroyed = true;
+    if (this.syncAssetsTimer) {
+      clearTimeout(this.syncAssetsTimer);
+      this.syncAssetsTimer = null;
+    }
+    for (const rt of this.trackRTs.values()) {
+      rt.kineticUnits?.forEach((u) => { try { u.blurFilter?.destroy(); } catch {} });
+      if (rt.maskSprite) {
+        try { rt.maskSprite.destroy(); } catch {}
+      }
+      rt.maskTex?.destroy(true);
+      try { rt.maskBlur?.destroy(); } catch {}
+    }
+    this.trackRTs.clear();
+    clearPixiFilterCache();
     this.texturePromises.clear();
     this.textureCache.forEach((t) => t.destroy(true));
     this.textureCache.clear();

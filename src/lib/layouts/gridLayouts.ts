@@ -83,7 +83,7 @@ export const parallaxLayout: LayoutDef = {
     const ry01 = seedB - Math.floor(seedB);
 
     const speedMult = 1.35 - tierNorm * 0.85;
-    const wrapW = spreadX * 1.5;
+    const wrapW = Math.max(1, Math.abs(spreadX) * 1.5);
     const baseX = (rx01 - 0.5) * spreadX + ctx.timeSec * num(v.driftSpeed, 75) * speedMult;
     const x = ((((baseX + wrapW / 2) % wrapW) + wrapW) % wrapW) - wrapW / 2;
     const y = (ry01 - 0.5) * spreadY;

@@ -41,7 +41,7 @@ const RUNTIME = (lut: number[], duration: number) => `// Grey0 — hover interac
 // gliding to a halt.
 (function () {
   var EASE = ${JSON.stringify(lut)};
-  var MS = ${duration};
+  var MS = ${Math.max(1, Number.isFinite(duration) ? duration : 1)};
 
   // The scene's easing curve, sampled at author time and lerped here.
   function ease(t) {

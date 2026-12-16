@@ -6,8 +6,10 @@ import { useProjectStore } from '@/store/useProjectStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { use3DStore } from '@/store/use3DStore';
 import { useStudioStore } from '@/store/useStudioStore';
-import { readProjectScene } from '@/lib/projects';
-import { readProjectThreeD } from '@/lib/three3dPersist';
+import { useHistoryStore } from '@/store/useHistoryStore';
+import { activeProjectId, listProjects, readProjectScene } from '@/lib/projects';
+import { setAutosaveTarget } from '@/lib/scenePersist';
+import { readProjectThreeD, setThreeDSaveTarget } from '@/lib/three3dPersist';
 import {
   STUDIO_KEY_PREFIX,
   readProjectStudio,
@@ -28,7 +30,22 @@ export function useMultiTabSync(): void {
       // Project index changed (project created/deleted/renamed/reordered)
       if (event.key === PROJECTS_INDEX_KEY) {
         console.debug('[MultiTab] Project index changed externally');
-        useProjectStore.getState().refresh();
+        const prevActive = useProjectStore.getState().activeId;
+        const projects = listProjects();
+        const stillExists = prevActive ? projects.some((p) => p.id === prevActive) : true;
+        if (prevActive && !stillExists) {
+          // Active project was deleted in another tab — clear save targets so we don't resurrect it.
+          setAutosaveTarget(null);
+          setThreeDSaveTarget(null);
+          setStudioSaveTarget(null);
+          const nextId = activeProjectId();
+          useProjectStore.getState().refresh();
+          if (nextId) {
+            useProjectStore.getState().open(nextId);
+          }
+        } else {
+          useProjectStore.getState().refresh();
+        }
         return;
       }
 
@@ -41,7 +58,12 @@ export function useMultiTabSync(): void {
           console.debug('[MultiTab] Active project scene changed externally');
           const scene = readProjectScene(projectId);
           if (scene) {
+            // Seed autosave target before hydrating to prevent cross-tab write loops.
+            setAutosaveTarget(projectId, scene);
+            const prevFrame = useSceneStore.getState().frame;
             useSceneStore.getState().hydrate(scene);
+            useSceneStore.setState({ frame: Math.min(prevFrame, Math.max(0, useSceneStore.getState().totalFrames - 1)) });
+            useHistoryStore.getState().reset();
             void useSceneStore.getState().rehydrateUploads();
           }
         } else {
@@ -60,6 +82,7 @@ export function useMultiTabSync(): void {
           console.debug('[MultiTab] Active project 3D state changed externally');
           const threeD = readProjectThreeD(projectId);
           if (threeD) {
+            setThreeDSaveTarget(projectId, threeD);
             use3DStore.getState().hydrate3D(threeD);
           }
         }

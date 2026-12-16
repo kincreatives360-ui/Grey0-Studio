@@ -70,10 +70,14 @@ float sdRoundBox(vec2 p, vec2 b, float r) {
 
 float sdSquircleBox(vec2 p, vec2 b, float r) {
   r = min(r, min(b.x, b.y));
-  vec2 q = max(abs(p) - b + r, 0.0);
+  vec2 d = abs(p) - b + r;
+  vec2 q = max(d, 0.0);
   float n = 3.2;
-  float len = pow(pow(q.x, n) + pow(q.y, n), 1.0 / n);
-  return len + min(max(abs(p.x) - b.x + r, abs(p.y) - b.y + r), 0.0) - r;
+  // Avoid pow(0.0, n) which is undefined in strict GLSL ES drivers (Safari/Metal/ANGLE)
+  float len = (q.x > 0.0 || q.y > 0.0)
+    ? pow(pow(q.x, n) + pow(q.y, n), 1.0 / n)
+    : 0.0;
+  return len + min(max(d.x, d.y), 0.0) - r;
 }
 
 void main() {

@@ -16,7 +16,6 @@ export default function StageTransformOverlay() {
   const height = useSceneStore((s) => s.height);
   const tracks = useSceneStore((s) => s.tracks);
   const activeTrackId = useSceneStore((s) => s.activeTrackId);
-  const frame = useSceneStore((s) => s.frame);
   const patchTrack = useSceneStore((s) => s.patchTrack);
   const duplicateTrack = useSceneStore((s) => s.duplicateTrack);
   const splitTrackAtFrame = useSceneStore((s) => s.splitTrackAtFrame);
@@ -42,11 +41,14 @@ export default function StageTransformOverlay() {
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null);
+    };
     window.addEventListener('pointerdown', close);
-    window.addEventListener('keydown', close);
+    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('pointerdown', close);
-      window.removeEventListener('keydown', close);
+      window.removeEventListener('keydown', onKey);
     };
   }, [menu]);
 
@@ -55,7 +57,7 @@ export default function StageTransformOverlay() {
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('.stage-ctx-menu')) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     dragRef.current = {
       startClientX: e.clientX,
       startClientY: e.clientY,
@@ -121,7 +123,11 @@ export default function StageTransformOverlay() {
       onPointerCancel={onPointerUp}
       onContextMenu={(e) => {
         e.preventDefault();
-        setMenu({ x: e.clientX, y: e.clientY });
+        const menuW = 200;
+        const menuH = 260;
+        const x = Math.max(8, Math.min(window.innerWidth - menuW - 8, e.clientX));
+        const y = Math.max(8, Math.min(window.innerHeight - menuH - 8, e.clientY));
+        setMenu({ x, y });
       }}
       style={{
         position: 'absolute',
@@ -165,6 +171,8 @@ export default function StageTransformOverlay() {
       {menu && (
         <div
           className="stage-ctx-menu"
+          role="menu"
+          aria-label="Layer actions"
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
@@ -182,14 +190,15 @@ export default function StageTransformOverlay() {
             gap: 2,
           }}
         >
-          <button type="button" className="ctx-menu-item" onClick={() => { duplicateTrack(track.id); setMenu(null); }}>
+          <button type="button" role="menuitem" className="ctx-menu-item" onClick={() => { duplicateTrack(track.id); setMenu(null); }}>
             Duplicate Layer
           </button>
-          <button type="button" className="ctx-menu-item" onClick={() => { splitTrackAtFrame(track.id, frame); setMenu(null); }}>
+          <button type="button" role="menuitem" className="ctx-menu-item" onClick={() => { splitTrackAtFrame(track.id, useSceneStore.getState().frame); setMenu(null); }}>
             Split at Playhead (⌘B)
           </button>
           <button
             type="button"
+            role="menuitem"
             className="ctx-menu-item"
             disabled={trackIndex >= tracks.length - 1}
             onClick={() => { reorderTracks(trackIndex, tracks.length - 1); setMenu(null); }}
@@ -198,6 +207,7 @@ export default function StageTransformOverlay() {
           </button>
           <button
             type="button"
+            role="menuitem"
             className="ctx-menu-item"
             disabled={trackIndex <= 0}
             onClick={() => { reorderTracks(trackIndex, 0); setMenu(null); }}
@@ -206,16 +216,18 @@ export default function StageTransformOverlay() {
           </button>
           <button
             type="button"
+            role="menuitem"
             className="ctx-menu-item"
             onClick={() => { patchTrack(track.id, { transform: { x: 0, y: 0, scale: 1, rotation: 0 } }); setMenu(null); }}
           >
             Reset Transform
           </button>
-          <button type="button" className="ctx-menu-item" onClick={() => { void copyPng(); setMenu(null); }}>
+          <button type="button" role="menuitem" className="ctx-menu-item" onClick={() => { void copyPng(); setMenu(null); }}>
             Copy Frame as PNG
           </button>
           <button
             type="button"
+            role="menuitem"
             className="ctx-menu-item danger"
             onClick={() => { removeTrack(track.id); setMenu(null); }}
           >

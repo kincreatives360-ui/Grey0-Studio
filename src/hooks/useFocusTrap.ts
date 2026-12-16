@@ -23,9 +23,11 @@ export function useFocusTrap(
     const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const getFocusables = () =>
-      Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (el) => el.offsetParent !== null || el === document.activeElement,
-      );
+      Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+        if (el === document.activeElement) return true;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      });
 
     if (autoFocus && !container.contains(document.activeElement)) {
       const first = getFocusables()[0];
@@ -41,7 +43,11 @@ export function useFocusTrap(
       }
       if (e.key !== 'Tab') return;
       const focusables = getFocusables();
-      if (focusables.length === 0) return;
+      if (focusables.length === 0) {
+        e.preventDefault();
+        container.focus();
+        return;
+      }
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       if (e.shiftKey) {
@@ -57,9 +63,9 @@ export function useFocusTrap(
       }
     };
 
-    container.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      container.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown);
       if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
         prevFocus.focus();
       }

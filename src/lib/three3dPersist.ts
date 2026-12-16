@@ -1,7 +1,7 @@
 import { use3DStore, type ThreeDState } from '@/store/use3DStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { projectMode, touchProject } from './projects';
-import { markPending, markSaved, markSettled } from './saveStatus';
+import { markPending, markSaved, markSaveError, markSettled } from './saveStatus';
 
 // Per-project persistence for 3D state.
 //
@@ -90,8 +90,13 @@ export function readProjectThreeD(projectId: string): ThreeDPartial | null {
   }
 }
 
-export function writeProjectThreeD(projectId: string, partial: ThreeDPartial): void {
-  try { localStorage.setItem(keyFor(projectId), JSON.stringify(partial)); } catch { /* quota — non-fatal */ }
+export function writeProjectThreeD(projectId: string, partial: ThreeDPartial): boolean {
+  try {
+    localStorage.setItem(keyFor(projectId), JSON.stringify(partial));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function deleteProjectThreeD(projectId: string): void {
@@ -122,12 +127,17 @@ export function saveThreeD(): boolean {
   if (!target) return false;
   try {
     const partial = buildThreeDPartial(use3DStore.getState());
-    lastSaved = JSON.stringify(partial);
-    writeProjectThreeD(target, partial);
+    const serialized = JSON.stringify(partial);
+    if (!writeProjectThreeD(target, partial)) {
+      markSaveError('Storage full — could not save 3D state.');
+      return false;
+    }
+    lastSaved = serialized;
     touchProject(target);
     markSaved();
     return true;
   } catch {
+    markSaveError('Failed to save 3D state.');
     return false; // serialize or quota error
   }
 }
@@ -155,8 +165,10 @@ export function startThreeDAutosave(): () => void {
       clearTimeout(timer);
       timer = null;
     }
+    const wasScheduled = scheduled;
     scheduled = false;
     scheduledTarget = null;
+    if (wasScheduled) markSettled();
   };
   cancelPendingThreeD = cancelPending;
   const flush = () => {
@@ -168,9 +180,28 @@ export function startThreeDAutosave(): () => void {
       markSettled();
       return;
     }
-    if (!flushThreeD()) markSettled();
+    if (!isThreeDDirty()) {
+      markSettled();
+      return;
+    }
+    saveThreeD(); // reports markSaved or markSaveError itself
   };
-  const unsub = use3DStore.subscribe(() => {
+  const unsub = use3DStore.subscribe((state, prev) => {
+    if (
+      state.effectId === prev.effectId &&
+      state.params === prev.params &&
+      state.models === prev.models &&
+      state.partFills === prev.partFills &&
+      state.bgFill === prev.bgFill &&
+      state.bgTexAmount === prev.bgTexAmount &&
+      state.bgTexScale === prev.bgTexScale &&
+      state.sunIntensity === prev.sunIntensity &&
+      state.sunShadow === prev.sunShadow &&
+      state.sunMask === prev.sunMask &&
+      state.sunMaskScale === prev.sunMaskScale &&
+      state.sunMaskOffsetX === prev.sunMaskOffsetX &&
+      state.sunMaskOffsetY === prev.sunMaskOffsetY
+    ) return;
     if (!target || scheduled) return;
     scheduled = true;
     scheduledTarget = target;

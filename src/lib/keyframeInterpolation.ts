@@ -92,6 +92,30 @@ export function evaluateEasing(t: number, easing: KeyframeEasing = 'easeInOut', 
 /**
  * Evaluates numeric keyframes at an arbitrary frame using binary search & easing curves.
  */
+function ensureSortedKeyframes<T>(keyframes: Keyframe<T>[]): Keyframe<T>[] {
+  for (let i = 1; i < keyframes.length; i++) {
+    if (keyframes[i].frame < keyframes[i - 1].frame) {
+      return [...keyframes].sort((a, b) => a.frame - b.frame);
+    }
+  }
+  return keyframes;
+}
+
+function findBracketIndex<T>(sorted: Keyframe<T>[], frame: number): number {
+  let low = 0;
+  let high = sorted.length - 2;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (sorted[mid].frame <= frame) {
+      if (sorted[mid + 1].frame > frame) return mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return -1;
+}
+
 export function evaluateNumericKeyframes(
   keyframes: Keyframe<number>[] | undefined,
   frame: number,
@@ -100,36 +124,22 @@ export function evaluateNumericKeyframes(
   if (!keyframes || keyframes.length === 0) return fallback;
   if (keyframes.length === 1) return keyframes[0].value;
 
-  // Keyframes sorted by frame ascending
-  const sorted = [...keyframes].sort((a, b) => a.frame - b.frame);
+  const sorted = ensureSortedKeyframes(keyframes);
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
 
   if (frame <= first.frame) return first.value;
   if (frame >= last.frame) return last.value;
 
-  // Binary search for surrounding keyframes
-  let low = 0;
-  let high = sorted.length - 1;
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    if (sorted[mid].frame <= frame) {
-      if (mid === sorted.length - 1 || sorted[mid + 1].frame > frame) {
-        const kPrev = sorted[mid];
-        const kNext = sorted[mid + 1];
-        const span = kNext.frame - kPrev.frame;
-        if (span <= 0) return kPrev.value;
-        const alpha = (frame - kPrev.frame) / span;
-        const easedAlpha = evaluateEasing(alpha, kPrev.easing ?? 'easeInOut', kPrev.bezier);
-        return kPrev.value + (kNext.value - kPrev.value) * easedAlpha;
-      }
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  return fallback;
+  const idx = findBracketIndex(sorted, frame);
+  if (idx < 0) return fallback;
+  const kPrev = sorted[idx];
+  const kNext = sorted[idx + 1];
+  const span = kNext.frame - kPrev.frame;
+  if (span <= 0) return kPrev.value;
+  const alpha = (frame - kPrev.frame) / span;
+  const easedAlpha = evaluateEasing(alpha, kPrev.easing ?? 'easeInOut', kPrev.bezier);
+  return kPrev.value + (kNext.value - kPrev.value) * easedAlpha;
 }
 
 /**
@@ -143,32 +153,28 @@ export function evaluateAngleKeyframes(
   if (!keyframes || keyframes.length === 0) return fallback;
   if (keyframes.length === 1) return keyframes[0].value;
 
-  const sorted = [...keyframes].sort((a, b) => a.frame - b.frame);
+  const sorted = ensureSortedKeyframes(keyframes);
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
 
   if (frame <= first.frame) return first.value;
   if (frame >= last.frame) return last.value;
 
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const kPrev = sorted[i];
-    const kNext = sorted[i + 1];
-    if (frame >= kPrev.frame && frame <= kNext.frame) {
-      const span = kNext.frame - kPrev.frame;
-      if (span <= 0) return kPrev.value;
-      const alpha = (frame - kPrev.frame) / span;
-      const easedAlpha = evaluateEasing(alpha, kPrev.easing ?? 'easeInOut', kPrev.bezier);
+  const idx = findBracketIndex(sorted, frame);
+  if (idx < 0) return fallback;
+  const kPrev = sorted[idx];
+  const kNext = sorted[idx + 1];
+  const span = kNext.frame - kPrev.frame;
+  if (span <= 0) return kPrev.value;
+  const alpha = (frame - kPrev.frame) / span;
+  const easedAlpha = evaluateEasing(alpha, kPrev.easing ?? 'easeInOut', kPrev.bezier);
 
-      // Shortest path angular difference
-      let diff = (kNext.value - kPrev.value) % 360;
-      if (diff > 180) diff -= 360;
-      if (diff < -180) diff += 360;
+  // Shortest path angular difference
+  let diff = (kNext.value - kPrev.value) % 360;
+  if (diff > 180) diff -= 360;
+  if (diff < -180) diff += 360;
 
-      return kPrev.value + diff * easedAlpha;
-    }
-  }
-
-  return fallback;
+  return kPrev.value + diff * easedAlpha;
 }
 
 /**
@@ -182,48 +188,49 @@ export function evaluateColorKeyframes(
   if (!keyframes || keyframes.length === 0) return fallback;
   if (keyframes.length === 1) return keyframes[0].value;
 
-  const sorted = [...keyframes].sort((a, b) => a.frame - b.frame);
+  const sorted = ensureSortedKeyframes(keyframes);
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
 
   if (frame <= first.frame) return first.value;
   if (frame >= last.frame) return last.value;
 
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const kPrev = sorted[i];
-    const kNext = sorted[i + 1];
-    if (frame >= kPrev.frame && frame <= kNext.frame) {
-      const span = kNext.frame - kPrev.frame;
-      if (span <= 0) return kPrev.value;
-      const alpha = (frame - kPrev.frame) / span;
-      const easedAlpha = evaluateEasing(alpha, kPrev.easing ?? 'easeInOut', kPrev.bezier);
+  const idx = findBracketIndex(sorted, frame);
+  if (idx < 0) return fallback;
+  const kPrev = sorted[idx];
+  const kNext = sorted[idx + 1];
+  const span = kNext.frame - kPrev.frame;
+  if (span <= 0) return kPrev.value;
+  const alpha = (frame - kPrev.frame) / span;
+  const easedAlpha = evaluateEasing(alpha, kPrev.easing ?? 'easeInOut', kPrev.bezier);
 
-      const c1 = parseHexToRgb(kPrev.value);
-      const c2 = parseHexToRgb(kNext.value);
-      const r = Math.max(0, Math.min(255, Math.round(c1.r + (c2.r - c1.r) * easedAlpha)));
-      const g = Math.max(0, Math.min(255, Math.round(c1.g + (c2.g - c1.g) * easedAlpha)));
-      const b = Math.max(0, Math.min(255, Math.round(c1.b + (c2.b - c1.b) * easedAlpha)));
-      return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
-    }
-  }
-
-  return fallback;
+  const c1 = parseHexToRgb(kPrev.value);
+  const c2 = parseHexToRgb(kNext.value);
+  const r = Math.max(0, Math.min(255, Math.round(c1.r + (c2.r - c1.r) * easedAlpha)));
+  const g = Math.max(0, Math.min(255, Math.round(c1.g + (c2.g - c1.g) * easedAlpha)));
+  const b = Math.max(0, Math.min(255, Math.round(c1.b + (c2.b - c1.b) * easedAlpha)));
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
 function parseHexToRgb(hex: string): { r: number; g: number; b: number } {
-  const clean = hex.replace(/^#/, '');
-  if (clean.length === 3) {
-    const r = parseInt(clean[0] + clean[0], 16);
-    const g = parseInt(clean[1] + clean[1], 16);
-    const b = parseInt(clean[2] + clean[2], 16);
-    return { r, g, b };
+  const clean = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(clean)) {
+    return {
+      r: parseInt(clean[0] + clean[0], 16),
+      g: parseInt(clean[1] + clean[1], 16),
+      b: parseInt(clean[2] + clean[2], 16),
+    };
   }
-  const num = parseInt(clean, 16);
-  return {
-    r: (num >> 16) & 255,
-    g: (num >> 8) & 255,
-    b: num & 255,
-  };
+  if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(clean)) {
+    const rgb = clean.slice(0, 6);
+    const num = parseInt(rgb, 16);
+    return {
+      r: (num >> 16) & 255,
+      g: (num >> 8) & 255,
+      b: num & 255,
+    };
+  }
+  return { r: 255, g: 255, b: 255 };
 }
 
 export interface ResolvedTrackKeyframeState {

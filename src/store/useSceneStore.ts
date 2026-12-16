@@ -36,6 +36,7 @@ import {
   type KeyframeClipboard,
   type SceneState,
 } from './sceneTypes';
+import { isMediaReferencedInHistory } from './useHistoryStore';
 import {
   nid,
   seedIdCounter,
@@ -47,6 +48,28 @@ import {
   blankSceneState,
   initialSceneState,
 } from './sceneDefaults';
+
+function computeTotalFrames(duration: number, fps: number): number {
+  const d = Number.isFinite(duration) && duration > 0 ? duration : 8;
+  const f = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  return Math.max(1, Math.round(d * f));
+}
+
+function cloneTrackSubfields(src: MotionTrack): Partial<MotionTrack> {
+  return {
+    values: { ...src.values },
+    assetIds: [...src.assetIds],
+    transform: { ...src.transform },
+    ...(src.keyframes ? {
+      keyframes: Object.fromEntries(
+        Object.entries(src.keyframes).map(([k, ch]) => [k, ch.map((kf) => ({ ...kf, ...(kf.bezier ? { bezier: [...kf.bezier] as [number, number, number, number] } : {}) }))]),
+      ),
+    } : {}),
+    ...(src.kinetic ? { kinetic: { ...src.kinetic } } : {}),
+    ...(src.dynamics ? { dynamics: { ...src.dynamics } } : {}),
+    ...(src.morphTo ? { morphTo: { ...src.morphTo } } : {}),
+  };
+}
 
 export {
   makeTrack,
@@ -80,8 +103,11 @@ function persistFavorites(ids: string[]) {
 
 let rehydrateEpoch = 0;
 
-export const useSceneStore = create<SceneState>((set, get) => ({
-  ...initialSceneState(),
+export const useSceneStore = create<SceneState>((set, get) => {
+  const init = initialSceneState();
+  return {
+  ...init,
+  totalFrames: computeTotalFrames(init.duration, init.fps),
   customPresets: [],
   favoriteTemplateIds: [],
 
@@ -98,6 +124,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       const match = id.match(/^slot_(?:.*_)?(\d+)$/);
       if (match) {
         const slotIdx = parseInt(match[1], 10);
+        if (!Number.isInteger(slotIdx) || slotIdx < 0 || slotIdx > 500) return s;
         const next = s.assets.slice();
         while (next.length <= slotIdx) {
           const i = next.length;
@@ -219,23 +246,13 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       }
 
       const layers = projectActive(nextTracks, nextActiveId);
+      const nextDuration = isSpinnerPreset ? spinnerDuration : isStickerPreset ? stickerDuration : isPosterPreset ? posterDuration
+        : isPulseRefPreset ? pulseDuration : isFlipPreset ? 12 : refLayout.duration ?? s.duration;
       return {
         ...layers,
-        // These reconstructed families have an intrinsic source ratio, just as
-        // their reference presets do. Users can still change it afterwards.
-        // Spinner takes 'auto' rather than one ratio for the whole family: the
-        // reference authors the card shape PER PRESET — square for Spinner 01-05
-        // and every Hinge, 4:3 for Spinner 06, 4:5 for all three Fans — and
-        // 'auto' is what defers to each template's own declared cardAspect.
-        // Pinning the family to 4:3 made every square preset a wide slab.
-        // Orbit 3D takes 'auto' for the same reason Spinner does: the reference
-        // authors the card shape per preset (square for most, 4:5 for the
-        // Lightroom drums, 9:16 for Bloom 05), and 'auto' is what defers to each
-        // template's own declared cardAspect. Any fixed shape here overrides it
-        // and every preset comes out the same proportion.
         cardShape: group === 'Spinner' || refLayout.autoCardShape ? 'auto' : isStickerPreset ? '1:1' : isPosterPreset ? '4:5' : s.cardShape,
-        duration: isSpinnerPreset ? spinnerDuration : isStickerPreset ? stickerDuration : isPosterPreset ? posterDuration
-          : isPulseRefPreset ? pulseDuration : isFlipPreset ? 12 : refLayout.duration ?? s.duration,
+        duration: nextDuration,
+        totalFrames: computeTotalFrames(nextDuration, s.fps),
         ...((isSpinnerPreset || isStickerPreset || isPosterPreset) && !s.background.userSet ? {
           background: { ...s.background, source: 'color' as BackgroundSettings['source'], color: '#FFFFFF', gradient: false },
         } : {}),
@@ -356,11 +373,9 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       const src = s.tracks[i];
       const copy: MotionTrack = {
         ...src,
+        ...cloneTrackSubfields(src),
         id: nid('track'),
         name: `${src.name} copy`,
-        values: { ...src.values },
-        assetIds: [...src.assetIds],
-        transform: { ...src.transform },
         offset: (src.offset + 50) % 100,
       };
       const tracks = s.tracks.slice();
@@ -380,14 +395,13 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       const left: MotionTrack = {
         ...src,
         outFrame: f,
+        morphTo: undefined,
       };
       const right: MotionTrack = {
         ...src,
+        ...cloneTrackSubfields(src),
         id: nid('track'),
         name: `${src.name} (2)`,
-        values: { ...src.values },
-        assetIds: [...src.assetIds],
-        transform: { ...src.transform },
         inFrame: f,
       };
       const tracks = s.tracks.slice();
@@ -563,10 +577,11 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     const raw = Number(fps);
     const nextFps = Math.max(1, Math.min(120, Math.round(Number.isFinite(raw) ? raw : s.fps)));
     const currentTime = s.frame / Math.max(1, s.fps);
-    const maxFrame = Math.max(0, Math.round(s.duration * nextFps) - 1);
+    const nextTotal = computeTotalFrames(s.duration, nextFps);
     return {
       fps: nextFps,
-      frame: Math.min(maxFrame, Math.max(0, Math.round(currentTime * nextFps))),
+      totalFrames: nextTotal,
+      frame: Math.min(nextTotal - 1, Math.max(0, Math.round(currentTime * nextFps))),
     };
   }),
   setAspect: (aspect) =>
@@ -589,12 +604,25 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   setDuration: (d) => set((s) => {
     const raw = Number(d);
     const nextDuration = Number.isFinite(raw) && raw > 0 ? Math.max(0.1, Math.min(600, raw)) : s.duration;
-    return { duration: nextDuration };
+    const nextTotal = computeTotalFrames(nextDuration, s.fps);
+    return {
+      duration: nextDuration,
+      totalFrames: nextTotal,
+      frame: Math.min(nextTotal - 1, Math.max(0, s.frame)),
+    };
   }),
   toggleSafeArea: () => set((s) => ({ safeArea: !s.safeArea })),
   setSafeZoneMode: (mode) => set(() => ({ safeZoneMode: mode, safeArea: true })),
   setStudioLighting: (preset) => set(() => ({ studioLighting: preset })),
   setBackground: (patch) => set((s) => {
+    if (
+      'imageUrl' in patch &&
+      s.background.imageUrl?.startsWith('blob:') &&
+      s.background.imageUrl !== patch.imageUrl &&
+      !isMediaReferencedInHistory(null, s.background.imageUrl)
+    ) {
+      try { URL.revokeObjectURL(s.background.imageUrl); } catch {}
+    }
     if (patch.gradientSpec) {
       const gradientSpec = normalizeGradientSpec(patch.gradientSpec, s.background.color, s.background.color2);
       const legacy = legacyColorsForGradient(gradientSpec);
@@ -623,9 +651,23 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     }
     return { background: nextBackground };
   }),
-  setLogo: (patch) => set((s) => ({ logo: { ...s.logo, ...patch } })),
+  setLogo: (patch) => set((s) => {
+    if (
+      'url' in patch &&
+      s.logo.url?.startsWith('blob:') &&
+      s.logo.url !== patch.url &&
+      !isMediaReferencedInHistory(null, s.logo.url)
+    ) {
+      try { URL.revokeObjectURL(s.logo.url); } catch {}
+    }
+    return { logo: { ...s.logo, ...patch } };
+  }),
   setAudioUrl: (url) => set((s) => {
-    if (s.audioUrl?.startsWith('blob:') && s.audioUrl !== url) {
+    if (
+      s.audioUrl?.startsWith('blob:') &&
+      s.audioUrl !== url &&
+      !isMediaReferencedInHistory(null, s.audioUrl)
+    ) {
       try { URL.revokeObjectURL(s.audioUrl); } catch {}
     }
     return { audioUrl: url };
@@ -652,6 +694,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   // Set the image at a specific slot; appends if the slot is the next empty one.
   // A new image gets a fresh (centre) crop — the old focal point rarely fits it.
   replaceAssetAt: (index, item) => {
+    if (!Number.isInteger(index) || index < 0 || index > 500) return;
     const { blob, ...it } = item;
     const origin: 'remote' | 'upload' = blob || it.url.startsWith('blob:') ? 'upload' : 'remote';
     set((s) => {
@@ -661,8 +704,9 @@ export const useSceneStore = create<SceneState>((set, get) => ({
         next.push({ id: nid('asset'), name: `Slot ${idx + 1}`, url: '', kind: 'image', visible: true, origin: 'remote' });
       }
       const prev = next[index];
-      if (prev?.url?.startsWith('blob:')) URL.revokeObjectURL(prev.url);
-      const prevShared = prev?.origin === 'upload' && isAssetReferencedInOtherProjects(prev.id, activeProjectId());
+      const inHistory = prev ? isMediaReferencedInHistory(prev.id, prev.url) : false;
+      if (prev?.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(prev.url);
+      const prevShared = prev?.origin === 'upload' && (inHistory || isAssetReferencedInOtherProjects(prev.id, activeProjectId()));
       if (prev?.origin === 'upload' && !prevShared) idbDelete(prev.id).catch(() => { });
       const targetId = prevShared ? nid('asset') : (prev?.id ?? nid('asset'));
       if (blob) idbPut(targetId, blob).catch(() => { });
@@ -677,8 +721,9 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     const current = get().assets;
     const index = current.findIndex((asset) => asset.id === id);
     const a = current[index];
-    if (a?.url?.startsWith('blob:')) URL.revokeObjectURL(a.url);
-    if (a?.origin === 'upload' && !isAssetReferencedInOtherProjects(id, activeProjectId())) {
+    const inHistory = a ? isMediaReferencedInHistory(a.id, a.url) : false;
+    if (a?.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(a.url);
+    if (a?.origin === 'upload' && !inHistory && !isAssetReferencedInOtherProjects(id, activeProjectId())) {
       idbDelete(id).catch(() => { });
     }
     if (index < 0) return;
@@ -691,15 +736,18 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     })),
   reorderAssets: (from, to) =>
     set((s) => {
+      if (from === to || from < 0 || from >= s.assets.length) return {};
       const next = s.assets.slice();
       const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
+      const clampedTo = Math.max(0, Math.min(next.length, to));
+      next.splice(clampedTo, 0, moved);
       return { assets: next };
     }),
   clearAssets: () => {
     for (const a of get().assets) {
-      if (a.url?.startsWith('blob:')) URL.revokeObjectURL(a.url);
-      if (a.origin === 'upload' && !isAssetReferencedInOtherProjects(a.id, activeProjectId())) {
+      const inHistory = isMediaReferencedInHistory(a.id, a.url);
+      if (a.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(a.url);
+      if (a.origin === 'upload' && !inHistory && !isAssetReferencedInOtherProjects(a.id, activeProjectId())) {
         idbDelete(a.id).catch(() => { });
       }
     }
@@ -715,11 +763,19 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   // Apply a persisted scene (from lib/scenePersist). Each track's `values` is
   // merged over its template's current defaults so a saved scene survives
   // added/removed controls.
-  hydrate: (partial) =>
+  hydrate: (partial) => {
+    rehydrateEpoch++;
     set((s) => {
-      const assets = (partial.assets ?? s.assets).filter((asset) => asset.url && !isDemoAssetSource(asset));
+      // Preserve uploaded assets even when their persisted url is '' so rehydrateUploads()
+      // can rebuild their blob: URLs from IndexedDB.
+      const assets = (partial.assets ?? s.assets).filter(
+        (asset) => asset.origin === 'upload' || (Boolean(asset.url) && !isDemoAssetSource(asset)),
+      );
       const realAssetIds = new Set(assets.map((asset) => asset.id));
       seedIdCounter(assets);
+      if (Array.isArray(partial.effects)) {
+        seedIdCounter(partial.effects.map((e) => ({ id: e.instanceId })));
+      }
 
       // Scenes saved before motion tracks existed carry only the flat
       // activeTemplateId/values/easing triple — fold it into a single track so
@@ -801,16 +857,21 @@ export const useSceneStore = create<SceneState>((set, get) => ({
 
       const captions = partial.captions ? { ...s.captions, ...partial.captions } : s.captions;
 
+      const nextDuration = partial.duration ?? s.duration;
+      const nextFps = partial.fps ?? s.fps;
+
       return {
         ...s,
         ...partial,
+        totalFrames: computeTotalFrames(nextDuration, nextFps),
         background,
         assets,
         captions,
         ...projectActive(safeTracks, activeId),
         frame: 0, // always start at the clip head
       };
-    }),
+    });
+  },
 
   // Back to the built-in defaults, for "new project". Uploaded bytes in
   // IndexedDB are deliberately NOT deleted: they still belong to the scenes of
@@ -818,12 +879,14 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   resetScene: () => {
     revokeSceneBlobUrls(get());
     rehydrateEpoch++;
-    set(() => initialSceneState());
+    const next = initialSceneState();
+    set(() => ({ ...next, totalFrames: computeTotalFrames(next.duration, next.fps) }));
   },
   blankScene: () => {
     revokeSceneBlobUrls(get());
     rehydrateEpoch++;
-    set(() => blankSceneState());
+    const next = blankSceneState();
+    set(() => ({ ...next, totalFrames: computeTotalFrames(next.duration, next.fps) }));
   },
 
   // Rebuild object URLs for uploaded assets from their IndexedDB bytes. Runs after
@@ -846,11 +909,22 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       return;
     }
     const urls = new Map(resolved.map((r) => [r.id, r.url]));
+    const applied = new Set<string>();
     set((s) => ({
-      assets: s.assets.map((a) =>
-        a.origin === 'upload' && urls.get(a.id) ? { ...a, url: urls.get(a.id)! } : a,
-      ),
+      assets: s.assets.map((a) => {
+        const u = urls.get(a.id);
+        if (a.origin === 'upload' && u) {
+          applied.add(a.id);
+          return { ...a, url: u };
+        }
+        return a;
+      }),
     }));
+    for (const r of resolved) {
+      if (r.url.startsWith('blob:') && !applied.has(r.id)) {
+        try { URL.revokeObjectURL(r.url); } catch {}
+      }
+    }
   },
 
   // Loaded lazily on the client (localStorage isn't available during SSR,
@@ -967,9 +1041,11 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     })),
   reorderEffects: (from, to) =>
     set((s) => {
+      if (from === to || from < 0 || from >= s.effects.length) return {};
       const next = s.effects.slice();
       const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
+      const clampedTo = Math.max(0, Math.min(next.length, to));
+      next.splice(clampedTo, 0, moved);
       return { effects: next };
     }),
   setEffectValue: (instanceId, key, val) =>
@@ -1051,7 +1127,8 @@ export const useSceneStore = create<SceneState>((set, get) => ({
 
     const destProp = targetProperty || clip.property;
     const destFrame = targetFrame !== undefined ? targetFrame : s.frame;
-    const clampedFrame = Math.max(0, Math.min(s.totalFrames - 1, Math.round(destFrame)));
+    const totalFrames = computeTotalFrames(s.duration, s.fps);
+    const clampedFrame = Math.max(0, Math.min(totalFrames - 1, Math.round(destFrame)));
 
     const keyframes = { ...(track.keyframes ?? {}) };
     const currentChannel = keyframes[destProp] ?? [];
@@ -1084,14 +1161,36 @@ export const useSceneStore = create<SceneState>((set, get) => ({
 
   duplicateSelectedKeyframe: (frameOffset = 5) => {
     const s = get();
-    if (!s.selectedKeyframe) return false;
-    const copied = s.copySelectedKeyframe();
-    if (!copied) return false;
-    const nextState = get();
-    const clip = nextState.keyframeClipboard;
-    if (!clip) return false;
-    const targetF = Math.min(s.totalFrames - 1, (clip.sourceFrame ?? s.frame) + frameOffset);
-    return s.pasteKeyframe(targetF, clip.sourceTrackId, clip.property);
+    const sel = s.selectedKeyframe;
+    if (!sel) return false;
+    const track = s.tracks.find((t) => t.id === sel.trackId);
+    const channel = track?.keyframes?.[sel.property];
+    const kf = channel?.find((k) => k.id === sel.keyframeId);
+    if (!track || !kf) return false;
+
+    const totalFrames = computeTotalFrames(s.duration, s.fps);
+    const targetF = Math.max(0, Math.min(totalFrames - 1, Math.round(kf.frame + frameOffset)));
+    const keyframes = { ...(track.keyframes ?? {}) };
+    const updatedChannel = addOrUpdateKeyframe(
+      keyframes[sel.property] ?? [],
+      targetF,
+      kf.value,
+      kf.easing ?? 'easeInOut',
+      kf.bezier,
+    );
+    keyframes[sel.property] = updatedChannel;
+    const dupKf = updatedChannel.find((k) => k.frame === targetF);
+    const propLabel = sel.property.startsWith('values.')
+      ? sel.property.replace('values.', '')
+      : sel.property.replace('transform.', '');
+    set({
+      ...withTrack(s, track.id, { keyframes }),
+      selectedKeyframe: dupKf
+        ? { trackId: track.id, property: sel.property, keyframeId: dupKf.id }
+        : s.selectedKeyframe,
+      keyframeNotification: `Duplicated ${propLabel} keyframe to Frame ${targetF}`,
+    });
+    return true;
   },
 
   cutSelectedKeyframe: () => {
@@ -1181,7 +1280,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       if (!track || !track.keyframes) return s;
       const channel = track.keyframes[property];
       if (!channel) return s;
-      const totalFrames = s.totalFrames;
+      const totalFrames = computeTotalFrames(s.duration, s.fps);
       const clampedFrame = Math.max(0, Math.min(totalFrames - 1, Math.round(newFrame)));
       const updatedChannel = moveKeyframeToFrame(channel, keyframeId, clampedFrame);
       return withTrack(s, trackId, {
@@ -1267,10 +1366,5 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     }
   },
 
-  get totalFrames() {
-    const d = get().duration;
-    const fps = get().fps;
-    const total = Math.round((Number.isFinite(d) && d > 0 ? d : 8) * (Number.isFinite(fps) && fps > 0 ? fps : 30));
-    return Math.max(1, total);
-  },
-}));
+  };
+});

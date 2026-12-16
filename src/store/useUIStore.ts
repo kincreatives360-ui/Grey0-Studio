@@ -58,14 +58,18 @@ const DEFAULT_PALETTE = ['#0f172a', '#6366f1', '#22d3ee', '#f43f5e', '#fef08a', 
 
 function savePreferences(prefs: UIPreferences) {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(PREFS_KEY, JSON.stringify({
-    theme: prefs.theme,
-    leftCollapsed: prefs.leftCollapsed,
-    rightCollapsed: prefs.rightCollapsed,
-    tplCollapsed: prefs.tplCollapsed,
-    customPalette: prefs.customPalette,
-  }));
   document.documentElement.dataset.theme = prefs.theme;
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      theme: prefs.theme,
+      leftCollapsed: prefs.leftCollapsed,
+      rightCollapsed: prefs.rightCollapsed,
+      tplCollapsed: prefs.tplCollapsed,
+      customPalette: prefs.customPalette,
+    }));
+  } catch {
+    // QuotaExceededError or restricted storage — non-fatal
+  }
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -79,7 +83,9 @@ export const useUIStore = create<UIState>((set) => ({
   audioVolume: 1,
   audioMuted: false,
   customPalette: DEFAULT_PALETTE,
-  setAudioVolume: (audioVolume) => set({ audioVolume: Math.max(0, Math.min(1, audioVolume)) }),
+  setAudioVolume: (audioVolume) => set((state) => (
+    Number.isFinite(audioVolume) ? { audioVolume: Math.max(0, Math.min(1, audioVolume)) } : { audioVolume: state.audioVolume }
+  )),
   setAudioMuted: (audioMuted) => set({ audioMuted }),
   addPaletteColor: (hex) => set((state) => {
     const clean = hex.trim().toLowerCase();
@@ -133,12 +139,15 @@ export const useUIStore = create<UIState>((set) => ({
     const theme = saved.theme === 'dark' || saved.theme === 'light'
       ? saved.theme
       : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    const validPalette = Array.isArray(saved.customPalette)
+      ? saved.customPalette.filter((c): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c.trim())).map((c) => c.trim().toLowerCase())
+      : [];
     const next = {
       theme,
-      leftCollapsed: saved.leftCollapsed ?? state.leftCollapsed,
-      rightCollapsed: saved.rightCollapsed ?? state.rightCollapsed,
-      tplCollapsed: saved.tplCollapsed ?? state.tplCollapsed,
-      customPalette: Array.isArray(saved.customPalette) && saved.customPalette.length > 0 ? saved.customPalette : state.customPalette,
+      leftCollapsed: typeof saved.leftCollapsed === 'boolean' ? saved.leftCollapsed : state.leftCollapsed,
+      rightCollapsed: typeof saved.rightCollapsed === 'boolean' ? saved.rightCollapsed : state.rightCollapsed,
+      tplCollapsed: typeof saved.tplCollapsed === 'boolean' ? saved.tplCollapsed : state.tplCollapsed,
+      customPalette: validPalette.length > 0 ? validPalette : state.customPalette,
     };
     savePreferences({ ...state, ...next });
     return next;

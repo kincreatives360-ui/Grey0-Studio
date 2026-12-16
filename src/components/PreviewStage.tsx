@@ -201,19 +201,24 @@ export default function PreviewStage() {
     });
 
     (async () => {
+      let localRenderer: IRenderer | null = null;
       try {
         if (engine === 'webgl') {
           // three stays out of the bundle for 2D-only sessions
           const { SceneRenderer3D } = await import('@/lib/renderer3d');
-          renderer = new SceneRenderer3D();
+          localRenderer = new SceneRenderer3D();
         } else {
-          renderer = new SceneRenderer();
+          localRenderer = new SceneRenderer();
         }
         if (!mounted || initGeneration !== initGenerationRef.current) return;
         // async texture loads (images/videos) also need a redraw when they arrive
-        renderer.onDirty = () => { dirtyRef.current = true; };
-        await renderer.init(canvas);
-        if (!mounted || initGeneration !== initGenerationRef.current) { renderer.destroy(); return; }
+        localRenderer.onDirty = () => { dirtyRef.current = true; };
+        await localRenderer.init(canvas);
+        if (!mounted || initGeneration !== initGenerationRef.current) {
+          localRenderer.destroy();
+          return;
+        }
+        renderer = localRenderer;
         rendererRef.current = renderer;
         setRendererInstance(renderer);
         setIsInitializing(false);
@@ -669,38 +674,6 @@ export default function PreviewStage() {
           </div>
         )}
       </div>
-
-      {/* Floating camera status & reset control when custom camera is active */}
-      {customCamEnabled && (
-        <div
-          id="custom-camera-stage-indicator"
-          className="absolute bottom-4 left-4 z-20 px-2.5 py-1.5 rounded-lg bg-neutral-900/85 backdrop-blur-md border border-white/10 text-[11px] text-neutral-300 flex items-center gap-2 shadow-lg select-none"
-        >
-          <div className="flex items-center gap-1.5 text-cyan-400 font-medium">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M14 4.5l-3.5 2.5v2l3.5 2.5V4.5zM2 4h8.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span>Custom Camera</span>
-          </div>
-          <span className="text-neutral-600">|</span>
-          <span className="text-[10px] text-neutral-400 hidden sm:inline">Drag: Orbit · Shift+Drag: Pan · Wheel: Dolly</span>
-          <button
-            type="button"
-            id="btn-stage-reset-camera"
-            className="ml-1 px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              useSceneStore.getState().resetCamera();
-            }}
-            title="Reset all camera parameters to default"
-          >
-            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M2.5 8a5.5 5.5 0 1 1 1.6 3.9M2.5 12V8h4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span>Reset</span>
-          </button>
-        </div>
-      )}
 
       {isPickFocusActive && (
         <div

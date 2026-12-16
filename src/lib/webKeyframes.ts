@@ -33,7 +33,7 @@ export function bakeCss(o: BakeOpts): string {
   // Cap the stops: at 30fps an 8s clip is 240 frames per layer, and CSS
   // interpolates linearly between stops anyway. ~120 is past the point where
   // more stops are visible, and keeps the file readable.
-  const samples = Math.min(o.samples ?? 120, totalFrames);
+  const samples = Math.max(1, Math.min(o.samples ?? 120, totalFrames));
   const count = o.selectors.length;
 
   const ctx: TransformCtx = {

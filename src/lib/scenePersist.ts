@@ -107,30 +107,36 @@ export function setAutosaveTarget(projectId: string | null, seedSig?: SceneParti
   if (seedSig) lastSig = JSON.stringify(seedSig);
 }
 
+export type FlushResult = 'saved' | 'unchanged' | 'error';
+
 /**
  * Write the live scene into the active project now, bypassing the throttle.
- * Call before switching projects, or the last edits land in the wrong one.
- * Returns whether it actually wrote — the autosave uses that to settle the
- * "saving…" state when the slice turned out to be unchanged.
+ * Returns `'saved'`, `'unchanged'`, or `'error'` so callers can distinguish
+ * a no-op from a storage failure without double-settling saveStatus.
  */
-export function flushScene(): boolean {
-  if (!autosaveTarget) return false;
+export function flushSceneResult(): FlushResult {
+  if (!autosaveTarget) return 'unchanged';
   try {
     const partial = buildScenePartial(useSceneStore.getState());
     const sig = JSON.stringify(partial);
-    if (sig === lastSig) return false;
+    if (sig === lastSig) return 'unchanged';
     const ok = writeProjectScene(autosaveTarget, partial);
     if (!ok) {
       markSaveError('Storage full — could not save project to localStorage.');
-      return false;
+      return 'error';
     }
     lastSig = sig;
     markSaved();
-    return true;
-  } catch (err: any) {
-    markSaveError(err?.name === 'QuotaExceededError' ? 'Storage full — could not save project.' : 'Failed to save project.');
-    return false;
+    return 'saved';
+  } catch (err: unknown) {
+    const name = err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name) : '';
+    markSaveError(name === 'QuotaExceededError' ? 'Storage full — could not save project.' : 'Failed to save project.');
+    return 'error';
   }
+}
+
+export function flushScene(): boolean {
+  return flushSceneResult() === 'saved';
 }
 
 // Start throttled auto-save into the active project. Returns an unsubscribe. At
@@ -164,8 +170,8 @@ export function startSceneAutosave(): () => void {
       announced = false;
       return;
     }
-    const wrote = flushScene();          // reports markSaved itself
-    if (announced && !wrote) markSettled();
+    const res = flushSceneResult();          // reports markSaved / markSaveError itself
+    if (announced && res === 'unchanged') markSettled();
     announced = false;
   };
   const unsub = useSceneStore.subscribe((state, prev) => {

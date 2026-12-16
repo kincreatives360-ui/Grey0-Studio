@@ -68,12 +68,12 @@ export function parseCubeLut(source: string): ParsedCubeLut {
     }
     if (line.startsWith('DOMAIN_MIN')) {
       const p = line.split(/\s+/).slice(1).map(Number);
-      if (p.length >= 3) domainMin = [p[0], p[1], p[2]];
+      if (p.length >= 3 && p.slice(0, 3).every(Number.isFinite)) domainMin = [p[0], p[1], p[2]];
       continue;
     }
     if (line.startsWith('DOMAIN_MAX')) {
       const p = line.split(/\s+/).slice(1).map(Number);
-      if (p.length >= 3) domainMax = [p[0], p[1], p[2]];
+      if (p.length >= 3 && p.slice(0, 3).every(Number.isFinite)) domainMax = [p[0], p[1], p[2]];
       continue;
     }
     const parts = line.split(/\s+/);
@@ -87,8 +87,8 @@ export function parseCubeLut(source: string): ParsedCubeLut {
     }
   }
 
-  if (size < 2 || values.length < size * size * size * 3) {
-    throw new Error(`Invalid .cube 3D LUT: expected size >= 2 and ${size ** 3} entries`);
+  if (!Number.isInteger(size) || size < 2 || values.length < size * size * size * 3) {
+    throw new Error(`Invalid .cube 3D LUT: expected integer size >= 2 and ${Number.isInteger(size) ? size ** 3 : '?'} entries`);
   }
 
   return {

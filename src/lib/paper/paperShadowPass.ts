@@ -57,6 +57,7 @@ export class PaperShadowPass {
   private blurRT: THREE.WebGLRenderTarget;
   private maskMat: THREE.MeshBasicMaterial;
   private blurScene: THREE.Scene;
+  private compScene: THREE.Scene;
   private blurCam: THREE.OrthographicCamera;
   private blurMat: THREE.ShaderMaterial;
   private compositeQuad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
@@ -76,6 +77,7 @@ export class PaperShadowPass {
     });
 
     this.blurScene = new THREE.Scene();
+    this.compScene = new THREE.Scene();
     this.blurCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.blurMat = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
@@ -106,6 +108,7 @@ export class PaperShadowPass {
     this.compositeQuad = new THREE.Mesh(quadGeo, compMat);
     this.compositeQuad.renderOrder = -1e6;
     this.compositeQuad.frustumCulled = false;
+    this.compScene.add(this.compositeQuad);
   }
 
   private makeRT(w: number, h: number): THREE.WebGLRenderTarget {
@@ -149,11 +152,14 @@ export class PaperShadowPass {
     // 1. Render silhouette mask
     const prevOverride = scene.overrideMaterial;
     scene.overrideMaterial = this.maskMat;
-    renderer.setRenderTarget(this.maskRT);
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear(true, false, false);
-    renderer.render(scene, camera);
-    scene.overrideMaterial = prevOverride;
+    try {
+      renderer.setRenderTarget(this.maskRT);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, false, false);
+      renderer.render(scene, camera);
+    } finally {
+      scene.overrideMaterial = prevOverride;
+    }
 
     // 2. Separable 9-tap Gaussian blur passes
     const blurPx = clamp(cfg.blur, 0, 60);
@@ -187,10 +193,8 @@ export class PaperShadowPass {
     u.uColor.value.set(cfg.color || '#000000');
     u.uOpacity.value = clamp(cfg.opacity / 100, 0, 1);
 
-    const compScene = new THREE.Scene();
-    compScene.add(this.compositeQuad);
     renderer.setRenderTarget(target);
-    renderer.render(compScene, this.blurCam);
+    renderer.render(this.compScene, this.blurCam);
   }
 
   dispose(): void {

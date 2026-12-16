@@ -32,9 +32,16 @@ export default function MaskPaintOverlay() {
 
   const maskSpec = track?.mask ?? { enabled: true, mode: 'reveal' as const, invert: false, feather: 0 };
 
+  const lastCommittedDataUrlRef = useRef<string | null>(null);
+
   // Initialize / sync offscreen mask canvas from track.mask.dataUrl
   useEffect(() => {
     if (!maskTool.active || !track) return;
+    // Skip re-initializing when this dataUrl was just committed by our own stroke
+    if (track.mask?.dataUrl && track.mask.dataUrl === lastCommittedDataUrlRef.current) {
+      return;
+    }
+    let cancelled = false;
     let c = maskCanvasRef.current;
     if (!c) {
       c = document.createElement('canvas');
@@ -63,6 +70,7 @@ export default function MaskPaintOverlay() {
     if (track.mask?.dataUrl) {
       const img = new Image();
       img.onload = () => {
+        if (cancelled) return;
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         drawPreview();
@@ -73,6 +81,9 @@ export default function MaskPaintOverlay() {
       ctx.fillRect(0, 0, width, height);
       drawPreview();
     }
+    return () => {
+      cancelled = true;
+    };
   }, [maskTool.active, track?.id, track?.mask?.dataUrl, width, height, maskSpec.mode]);
 
   if (!maskTool.active || !track) return null;
@@ -111,6 +122,7 @@ export default function MaskPaintOverlay() {
     const c = maskCanvasRef.current;
     if (!c || !activeTrackId) return;
     const dataUrl = c.toDataURL('image/png');
+    lastCommittedDataUrlRef.current = dataUrl;
     patchTrack(activeTrackId, {
       mask: {
         ...maskSpec,

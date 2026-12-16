@@ -9,7 +9,8 @@ const cache = new Map<string, THREE.ShaderMaterial[]>();
 
 /** Um material por PASSE desta instancia, na ordem em que rodam. */
 export function threeMaterialsFor(effect: Effect, instanceId = effect.meta.id): THREE.ShaderMaterial[] {
-  const hit = cache.get(instanceId);
+  const key = `${instanceId}:${effect.meta.id}`;
+  const hit = cache.get(key);
   if (hit) return hit;
 
   const materiais = passesOf(effect).map((pass) => {
@@ -35,7 +36,7 @@ export function threeMaterialsFor(effect: Effect, instanceId = effect.meta.id): 
     });
   });
 
-  cache.set(instanceId, materiais);
+  cache.set(key, materiais);
   return materiais;
 }
 
@@ -63,6 +64,15 @@ export function applyThreeUniforms(
     if (!slot) continue;
     if (Array.isArray(value)) (slot.value as any).fromArray(value);
     else slot.value = value;
+  }
+}
+
+export function dropThreeMaterials(activeKeys: Set<string>): void {
+  for (const key of [...cache.keys()]) {
+    if (!activeKeys.has(key)) {
+      cache.get(key)?.forEach((m) => m.dispose());
+      cache.delete(key);
+    }
   }
 }
 

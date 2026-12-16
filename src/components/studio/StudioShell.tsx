@@ -22,7 +22,6 @@ import StudioExportModal from './StudioExportModal';
 
 export default function StudioShell() {
   const viewMode = useStudioStore((s) => s.viewMode);
-  const composition = useStudioStore((s) => s.composition);
   const loadTemplateIntoActiveShot = useStudioStore((s) => s.loadTemplateIntoActiveShot);
   const setNav = useUIStore((s) => s.setNav);
 
@@ -76,9 +75,22 @@ export default function StudioShell() {
   // Space bar play/pause
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code !== 'Space' || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        tag === 'BUTTON' ||
+        tag === 'A' ||
+        tag === 'SUMMARY' ||
+        target?.isContentEditable ||
+        target?.getAttribute('role') === 'button' ||
+        target?.getAttribute('role') === 'tab'
+      ) {
+        return;
+      }
       e.preventDefault();
       setPlaying((p) => !p);
     };

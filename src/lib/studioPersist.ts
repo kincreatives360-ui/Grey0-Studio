@@ -1,7 +1,7 @@
 import { useStudioStore } from '@/store/useStudioStore';
 import type { StudioComposition } from '@/lib/studio/types';
 import { touchProject } from './projects';
-import { markPending, markSaved, markSettled } from './saveStatus';
+import { markPending, markSaved, markSaveError, markSettled } from './saveStatus';
 
 // Per-project persistence for Studio Mode compositions.
 // Mirrors three3dPersist.ts: stored under its own localStorage key prefix,
@@ -56,14 +56,16 @@ export function readProjectStudio(projectId: string): StudioComposition | null {
   }
 }
 
-export function writeProjectStudio(projectId: string, composition: StudioComposition): boolean {
+export function writeProjectStudio(projectId: string, composition: StudioComposition, preSerializedComp?: string): boolean {
   if (!hasStorage()) return false;
   try {
-    const payload: PersistedStudioPayload = {
-      schemaVersion: CURRENT_STUDIO_SCHEMA_VERSION,
-      composition,
-    };
-    localStorage.setItem(keyFor(projectId), JSON.stringify(payload));
+    const body = preSerializedComp !== undefined
+      ? `{"schemaVersion":${CURRENT_STUDIO_SCHEMA_VERSION},"composition":${preSerializedComp}}`
+      : JSON.stringify({
+          schemaVersion: CURRENT_STUDIO_SCHEMA_VERSION,
+          composition,
+        } satisfies PersistedStudioPayload);
+    localStorage.setItem(keyFor(projectId), body);
     return true;
   } catch {
     // Quota or unavailable storage — non-fatal
@@ -120,17 +122,21 @@ export function setStudioSaveTarget(
 }
 
 /** Write the current Studio composition into the active project. */
-export function saveStudio(): boolean {
+export function saveStudio(preSerialized?: string): boolean {
   if (!target) return false;
   try {
     const comp = useStudioStore.getState().composition;
-    const serialized = JSON.stringify(comp);
-    if (!writeProjectStudio(target, comp)) return false;
+    const serialized = preSerialized ?? JSON.stringify(comp);
+    if (!writeProjectStudio(target, comp, serialized)) {
+      markSaveError('Storage full — could not save Studio composition.');
+      return false;
+    }
     lastSaved = serialized;
     touchProject(target);
     markSaved();
     return true;
   } catch {
+    markSaveError('Failed to save Studio composition.');
     return false;
   }
 }
@@ -145,10 +151,24 @@ export function isStudioDirty(): boolean {
   }
 }
 
+export type StudioFlushResult = 'saved' | 'unchanged' | 'error';
+
+export function flushStudioResult(): StudioFlushResult {
+  if (!target) return 'unchanged';
+  try {
+    const comp = useStudioStore.getState().composition;
+    const serialized = JSON.stringify(comp);
+    if (serialized === lastSaved) return 'unchanged';
+    return saveStudio(serialized) ? 'saved' : 'error';
+  } catch {
+    markSaveError('Failed to serialize Studio composition.');
+    return 'error';
+  }
+}
+
 /** Flush now if the Studio composition has unsaved edits. */
 export function flushStudio(): boolean {
-  if (!target || !isStudioDirty()) return false;
-  return saveStudio();
+  return flushStudioResult() === 'saved';
 }
 
 /**
@@ -165,8 +185,10 @@ export function startStudioAutosave(): () => void {
       clearTimeout(timer);
       timer = null;
     }
+    const wasScheduled = scheduled;
     scheduled = false;
     scheduledTarget = null;
+    if (wasScheduled) markSettled();
   };
   cancelPendingStudio = cancelPending;
 
@@ -179,7 +201,7 @@ export function startStudioAutosave(): () => void {
       markSettled();
       return;
     }
-    if (!flushStudio()) markSettled();
+    if (flushStudioResult() === 'unchanged') markSettled();
   };
 
   const unsub = useStudioStore.subscribe((state, prev) => {

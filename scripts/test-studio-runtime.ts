@@ -41,7 +41,6 @@ import { buildSheet } from '../src/lib/paper/sheetBuilder';
 import { bakePaperLayout } from '../src/lib/paper/pbdSolver';
 import { validateWebSourceSecurity } from '../src/lib/webCompile';
 import { resolvePreferredBackend } from '../src/lib/webgpu';
-import { cryptomatteColorForId } from '../src/lib/studio/aovPasses';
 import { extractFFTBands } from '../src/lib/audio/fftAnalyzer';
 import { DEFAULT_PARTICLE_CONFIG, evaluateParticleAtTime } from '../src/lib/studio/particleSystem';
 import { parseCubeLut, sampleCubeLut } from '../src/lib/color/colorPipeline';
@@ -376,11 +375,8 @@ assert.ok(validateWebSourceSecurity('fetch("https://evil.example")') !== null, '
 assert.ok(validateWebSourceSecurity('const c = document.cookie;') !== null, 'must block document.cookie');
 assert.equal(validateWebSourceSecurity('export default function Card() { return <div className="p-4">Hi</div>; }'), null, 'safe JSX must pass');
 
-// 14. WebGPU probe, AOV Cryptomatte determinism, Audio FFT + Node Graph, Particles, 3D LUT, CRDT
+// 14. WebGPU probe, Audio FFT + Node Graph, Particles, 3D LUT, CRDT
 assert.ok(['webgpu', 'webgl2', 'webgl'].includes(resolvePreferredBackend()), 'backend resolver must return valid backend');
-const matte1 = cryptomatteColorForId('layer_hero');
-const matte2 = cryptomatteColorForId('layer_hero');
-assert.equal(matte1.getHex(), matte2.getHex(), 'cryptomatte color must be deterministic per layer ID');
 
 const fakeBins = new Uint8Array(256);
 fakeBins[1] = 255; // bass

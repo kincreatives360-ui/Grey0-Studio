@@ -1,7 +1,9 @@
 'use client';
 
 import type { RefObject } from 'react';
-import { ChevronLeft, ChevronRight, ChevronUp, SkipBack } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronUp, Columns2, GitBranch, LayoutGrid, SkipBack } from 'lucide-react';
+import { useUIStore } from '@/store/useUIStore';
+import { useStudioStore } from '@/store/useStudioStore';
 import AudioWaveform from '../AudioWaveform';
 import { ExportIcon, PauseIcon, PlayIcon } from '../EditorIcons';
 
@@ -54,6 +56,10 @@ export function CompactTimeline({
   onOpenExport,
   exportModal,
 }: CompactTimelineProps) {
+  const isStudio = useUIStore((s) => s.nav === 'studio');
+  const studioViewMode = useStudioStore((s) => s.viewMode);
+  const setStudioViewMode = useStudioStore((s) => s.setViewMode);
+
   return (
     <div className="compact-timeline-container" ref={shellRef}>
       {keyframeNotification && (
@@ -63,7 +69,46 @@ export function CompactTimeline({
         </div>
       )}
 
-      <div className="compact-tl-pill-row">
+      <div className="compact-tl-pill-row" style={{ position: 'relative' }}>
+        {isStudio && (
+          <div
+            className="workspace-studio-views"
+            role="group"
+            aria-label="Studio view mode"
+            style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+          >
+            <button
+              type="button"
+              className={`floating-dock-item ${studioViewMode === 'studio' ? 'active' : ''}`}
+              onClick={() => setStudioViewMode('studio')}
+              title="3D Studio Viewport"
+              aria-label="3D Studio Viewport"
+              aria-pressed={studioViewMode === 'studio'}
+            >
+              <LayoutGrid size={12} />
+            </button>
+            <button
+              type="button"
+              className={`floating-dock-item ${studioViewMode === 'split' ? 'active' : ''}`}
+              onClick={() => setStudioViewMode('split')}
+              title="Split Viewport + Node Graph"
+              aria-label="Split Viewport and Node Graph"
+              aria-pressed={studioViewMode === 'split'}
+            >
+              <Columns2 size={12} />
+            </button>
+            <button
+              type="button"
+              className={`floating-dock-item ${studioViewMode === 'graph' ? 'active' : ''}`}
+              onClick={() => setStudioViewMode('graph')}
+              title="Node Graph View"
+              aria-label="Node Graph View"
+              aria-pressed={studioViewMode === 'graph'}
+            >
+              <GitBranch size={12} />
+            </button>
+          </div>
+        )}
         <div className="compact-tl-pill-group">
           <button
             type="button"

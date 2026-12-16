@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { getTemplate } from '@/templates';
+import { getEffect } from '@/effects';
+import { applyThreeUniforms, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
 import { resolveEasing } from '@/lib/easing';
+import { gradientSignature, normalizeGradientSpec, paintGradientCanvas } from '@/lib/gradient';
 import { clamp } from '@/lib/motion';
+import type { ActiveEffect, BackgroundSettings } from '@/store/sceneTypes';
 import { SPRITE_BASE } from '@/lib/renderer3d/helpers';
 import { loadImage } from '@/lib/textureLoad';
 import {
@@ -17,7 +21,6 @@ import {
 import { applyBehaviorStack, type BehaviorEvalContext, type Pose3D } from '@/lib/behaviors';
 import { evaluateLayout } from '@/lib/layouts';
 import { StudioDofPass } from './dofPass';
-import { AOVPassController, type AOVPassMode } from './aovPasses';
 import { buildPortalClippingPlane, buildStudioAlphaMaskTexture } from './maskRenderer';
 import { interpolateMorphCamera, interpolateMorphPose } from './shotSequencer';
 import { evaluateLayerTransformAtFrame } from './studioKeyframes';
@@ -202,8 +205,6 @@ export class StudioRenderer3D {
   private raycaster = new THREE.Raycaster();
   private tmpColor = new THREE.Color();
   private dofPass: StudioDofPass | null = null;
-  private aovController = new AOVPassController();
-  private orthoCam = new THREE.OrthographicCamera(-500, 500, 500, -500, 1, 20000);
   private maskTexCache = new Map<string, { sig: string; tex: THREE.CanvasTexture | null }>();
   private gizmo: TransformControls | null = null;
   private gizmoHelper: THREE.Object3D | null = null;
@@ -214,8 +215,21 @@ export class StudioRenderer3D {
   private height = 1350;
   private destroyed = false;
 
-  quadView = false;
-  aovMode: AOVPassMode = 'beauty';
+  // Classic Background (gradient/image) & Post-FX ping-pong pipeline
+  private bgGradCanvas: HTMLCanvasElement | null = null;
+  private bgGradTex: THREE.CanvasTexture | null = null;
+  private bgGradSig = '';
+  private fxTargetA: THREE.WebGLRenderTarget | null = null;
+  private fxTargetB: THREE.WebGLRenderTarget | null = null;
+  private fxRawTarget: THREE.WebGLRenderTarget | null = null;
+  private fxScene = new THREE.Scene();
+  private fxCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+  private fxQuad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
+  private fxOutputMat: THREE.ShaderMaterial | null = null;
+
+  fxBypass = false;
+  /** When non-null (0..1), splits the Studio viewport vertically: left = Raw 3D, right = Classic Post-FX */
+  fxSplitX: number | null = null;
 
   // Director orbit camera offsets (radians + distance multiplier)
   directorAzimuth = 0.42;
@@ -333,9 +347,19 @@ export class StudioRenderer3D {
   ): { alphaMap: THREE.CanvasTexture | null; clippingPlanes: THREE.Plane[] } {
     const mask: StudioMaskConfig | undefined = layer.mask;
     if (!mask || !mask.enabled || mask.kind === 'none') {
+      const prev = this.maskTexCache.get(layer.id);
+      if (prev) {
+        prev.tex?.dispose();
+        this.maskTexCache.delete(layer.id);
+      }
       return { alphaMap: null, clippingPlanes: [] };
     }
     if (mask.kind === 'portal3d') {
+      const prev = this.maskTexCache.get(layer.id);
+      if (prev) {
+        prev.tex?.dispose();
+        this.maskTexCache.delete(layer.id);
+      }
       const plane = buildPortalClippingPlane(mask);
       return { alphaMap: null, clippingPlanes: plane ? [plane] : [] };
     }
@@ -480,6 +504,21 @@ export class StudioRenderer3D {
     }
   }
 
+  /** Compute the live 3D center of all visible scene meshes (for accurate camera framing). */
+  getSceneFocusCenter(): { x: number; y: number; z: number } {
+    const box = new THREE.Box3();
+    let count = 0;
+    for (const entry of this.entries.values()) {
+      if (!entry.mesh.visible) continue;
+      box.expandByObject(entry.mesh);
+      count += 1;
+    }
+    if (count === 0 || box.isEmpty()) return { x: 0, y: 0, z: 0 };
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    return { x: center.x, y: center.y, z: center.z };
+  }
+
   private syncCamera(shot: StudioShot, timeSec: number, cameraView: 'active' | 'director'): void {
     const cam = shot.camera;
     const fov = clamp(cam.fov || 45, 12, 110);
@@ -489,12 +528,13 @@ export class StudioRenderer3D {
       this.camera.aspect = aspect;
       this.camera.updateProjectionMatrix();
     }
+    this.camera.up.set(0, 1, 0);
     const baseDist = (this.height / 2) / Math.tan((fov * DEG) / 2);
 
     if (cameraView === 'director') {
       const r = baseDist * clamp(this.directorZoom, 0.4, 3.2);
       const az = this.directorAzimuth;
-      const el = clamp(this.directorElevation, -1.25, 1.25);
+      const el = clamp(this.directorElevation, -1.52, 1.52);
       const px = this.directorPanX;
       const py = this.directorPanY;
       const pz = this.directorPanZ;
@@ -598,6 +638,104 @@ export class StudioRenderer3D {
     }
   }
 
+  private ensureFxPipeline(rw: number, rh: number): void {
+    const makeRt = () =>
+      new THREE.WebGLRenderTarget(rw, rh, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: THREE.UnsignedByteType,
+        depthBuffer: true,
+      });
+    if (!this.fxTargetA) this.fxTargetA = makeRt();
+    else if (this.fxTargetA.width !== rw || this.fxTargetA.height !== rh) this.fxTargetA.setSize(rw, rh);
+    if (!this.fxTargetB) this.fxTargetB = makeRt();
+    else if (this.fxTargetB.width !== rw || this.fxTargetB.height !== rh) this.fxTargetB.setSize(rw, rh);
+    if (!this.fxRawTarget) this.fxRawTarget = makeRt();
+    else if (this.fxRawTarget.width !== rw || this.fxRawTarget.height !== rh) this.fxRawTarget.setSize(rw, rh);
+
+    if (!this.fxOutputMat) {
+      this.fxOutputMat = new THREE.ShaderMaterial({
+        depthTest: false,
+        depthWrite: false,
+        uniforms: {
+          tRaw: { value: null },
+          tFx: { value: null },
+          uSplitX: { value: -1.0 },
+        },
+        vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+        fragmentShader: `
+          uniform sampler2D tRaw;
+          uniform sampler2D tFx;
+          uniform float uSplitX;
+          varying vec2 vUv;
+          void main() {
+            if (uSplitX >= 0.0 && vUv.x < uSplitX) {
+              gl_FragColor = texture2D(tRaw, vUv);
+            } else {
+              gl_FragColor = texture2D(tFx, vUv);
+            }
+          }
+        `,
+      });
+    }
+    if (!this.fxQuad) {
+      this.fxQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fxOutputMat);
+      this.fxScene.add(this.fxQuad);
+    }
+  }
+
+  private applyBackground(bgColor: string, background?: BackgroundSettings): void {
+    if (!this.renderer) return;
+    if (!background) {
+      this.scene.background = null;
+      this.renderer.setClearColor(this.tmpColor.set(bgColor || '#0c0c0f'), 1);
+      return;
+    }
+    if (background.source === 'transparent') {
+      this.scene.background = null;
+      this.renderer.setClearColor(0x000000, 0);
+      return;
+    }
+    const rawAlpha = background.alpha ?? 100;
+    const alphaPct = rawAlpha > 0 && rawAlpha <= 1 ? rawAlpha * 100 : rawAlpha;
+    const bgAlpha = clamp(alphaPct / 100, 0, 1);
+
+    if (background.source === 'image' && background.imageUrl) {
+      const loaded = this.getTextureForUrl(background.imageUrl);
+      if (loaded) {
+        this.scene.background = loaded.tex;
+        this.renderer.setClearColor(this.tmpColor.set(background.color || '#0c0c0f'), bgAlpha);
+        return;
+      }
+    }
+
+    if (background.source === 'color' && background.gradient) {
+      const spec = normalizeGradientSpec(background.gradientSpec, background.color, background.color2);
+      const sig = `${gradientSignature(spec)}|${this.width}x${this.height}`;
+      if (sig !== this.bgGradSig || !this.bgGradTex) {
+        this.bgGradSig = sig;
+        const gw = Math.min(1024, Math.max(256, Math.round(this.width * 0.5)));
+        const gh = Math.min(1024, Math.max(256, Math.round(this.height * 0.5)));
+        if (!this.bgGradCanvas) this.bgGradCanvas = document.createElement('canvas');
+        this.bgGradCanvas.width = gw;
+        this.bgGradCanvas.height = gh;
+        paintGradientCanvas(this.bgGradCanvas, spec, gw, gh);
+        if (!this.bgGradTex) {
+          this.bgGradTex = new THREE.CanvasTexture(this.bgGradCanvas);
+          this.bgGradTex.colorSpace = THREE.SRGBColorSpace;
+        }
+        this.bgGradTex.needsUpdate = true;
+      }
+      this.scene.background = this.bgGradTex;
+      this.renderer.setClearColor(this.tmpColor.set(background.color || '#0c0c0f'), bgAlpha);
+      return;
+    }
+
+    this.scene.background = null;
+    this.renderer.setClearColor(this.tmpColor.set(background.color || bgColor || '#0c0c0f'), bgAlpha);
+  }
+
   render(
     comp: StudioComposition,
     shot: StudioShot,
@@ -605,10 +743,12 @@ export class StudioRenderer3D {
     assets: StudioAssetRef[],
     cameraView: 'active' | 'director',
     bgColor = '#0c0c0f',
+    effects?: ActiveEffect[],
+    background?: BackgroundSettings,
   ): void {
     if (!this.renderer || this.destroyed) return;
     this.resize(comp.width, comp.height);
-    this.renderer.setClearColor(new THREE.Color(bgColor), 1);
+    this.applyBackground(bgColor, background);
 
     const fps = Math.max(1, comp.fps);
     const totalFrames = Math.max(1, Math.round(shot.durationSec * fps));
@@ -619,11 +759,20 @@ export class StudioRenderer3D {
     this.syncCamera(shot, timeSec, cameraView);
 
     const usedKeys = new Set<string>();
+    const activeLayerIds = new Set<string>();
     const visibleAssets = assets.filter((a) => a.visible !== false && a.url);
+    const liveAssetUrls = new Set(visibleAssets.map((a) => a.url));
     const frameMap = new Map(shot.frames.map((f) => [f.id, f]));
 
     for (const layer of shot.layers) {
       if (!layer.visible) continue;
+      if (
+        (typeof layer.inFrame === 'number' && Number.isFinite(layer.inFrame) && localFrame < layer.inFrame) ||
+        (typeof layer.outFrame === 'number' && Number.isFinite(layer.outFrame) && localFrame >= layer.outFrame)
+      ) {
+        continue;
+      }
+      activeLayerIds.add(layer.id);
       const parentFrame = layer.parentFrameId ? frameMap.get(layer.parentFrameId) : undefined;
       if (parentFrame && !parentFrame.visible) continue;
 
@@ -844,7 +993,7 @@ export class StudioRenderer3D {
       }
     }
 
-    // Hide & prune unused meshes
+    // Hide & prune unused meshes, mask textures, and evicted asset textures
     for (const [key, entry] of this.entries) {
       if (!usedKeys.has(key)) {
         this.worldGroup.remove(entry.mesh);
@@ -853,93 +1002,102 @@ export class StudioRenderer3D {
         this.entries.delete(key);
       }
     }
-
-    const restoreAov = this.aovController.applyPass(this.scene, this.aovMode);
-    try {
-      if (this.quadView) {
-        this.renderQuadView();
-      } else if (shot.camera.dofEnabled && cameraView === 'active' && this.aovMode === 'beauty') {
-        if (!this.dofPass) {
-          this.dofPass = new StudioDofPass(this.width, this.height);
-        } else {
-          this.dofPass.resize(this.width, this.height);
-        }
-        const prevGizmoVis = this.gizmoHelper?.visible ?? false;
-        if (this.gizmoHelper) this.gizmoHelper.visible = false;
-        this.dofPass.render(
-          this.renderer,
-          this.scene,
-          this.camera,
-          shot.camera.focusDistance,
-          shot.camera.aperture,
-          shot.camera.bokehShape,
-        );
-        if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
-      } else {
-        this.renderer.setScissorTest(false);
-        this.renderer.setViewport(0, 0, this.width, this.height);
-        this.renderer.render(this.scene, this.camera);
+    for (const [layerId, entry] of this.maskTexCache) {
+      if (!activeLayerIds.has(layerId)) {
+        entry.tex?.dispose();
+        this.maskTexCache.delete(layerId);
       }
-    } finally {
-      restoreAov();
     }
-  }
+    if (this.texCache.size > 48) {
+      for (const [url, entry] of this.texCache) {
+        if (!liveAssetUrls.has(url)) {
+          entry.tex.dispose();
+          this.texCache.delete(url);
+        }
+      }
+    }
 
-  private renderQuadView(): void {
-    if (!this.renderer) return;
-    const hw = Math.max(1, Math.floor(this.width / 2));
-    const hh = Math.max(1, Math.floor(this.height / 2));
-    const aspect = hw / Math.max(1, hh);
-    const halfH = Math.max(240, this.height * 0.55 * clamp(this.directorZoom, 0.4, 3.0));
-    const halfW = halfH * aspect;
+    const activeEffects = !this.fxBypass && Array.isArray(effects)
+      ? effects.filter((e) => e.enabled && getEffect(e.effectId))
+      : [];
+    const runPostFx = activeEffects.length > 0;
 
-    this.renderer.setScissorTest(true);
+    if (runPostFx) {
+      const dbSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const rw = Math.max(1, Math.round(dbSize.x || this.width));
+      const rh = Math.max(1, Math.round(dbSize.y || this.height));
+      this.ensureFxPipeline(rw, rh);
 
-    // Top-Left: Perspective / Active Camera
-    this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setViewport(0, hh, hw, this.height - hh);
-    this.renderer.setScissor(0, hh, hw, this.height - hh);
-    this.renderer.render(this.scene, this.camera);
+      // Render raw 3D scene (without gizmo so transform handles stay crisp)
+      const prevGizmoVis = this.gizmoHelper?.visible ?? false;
+      if (this.gizmoHelper) this.gizmoHelper.visible = false;
+      this.renderer.setScissorTest(false);
+      this.renderer.setRenderTarget(this.fxRawTarget!);
+      this.renderer.clear(true, true, true);
+      this.renderer.render(this.scene, this.camera);
 
-    const prevGizmoVis = this.gizmoHelper?.visible ?? false;
-    if (this.gizmoHelper) this.gizmoHelper.visible = false;
+      // Ping-pong Classic post-processing shaders
+      let read: THREE.WebGLRenderTarget = this.fxRawTarget!;
+      let write: THREE.WebGLRenderTarget = this.fxTargetA!;
+      const fxCtx = { width: rw, height: rh, time: timeSec };
+      const liveFxKeys = new Set<string>();
+      for (const active of activeEffects) {
+        liveFxKeys.add(`${active.instanceId}:${active.effectId}`);
+        const def = getEffect(active.effectId);
+        if (!def) continue;
+        try {
+          const mats = threeMaterialsFor(def, active.instanceId);
+          for (let i = 0; i < mats.length; i++) {
+            const mat = mats[i];
+            applyThreeUniforms(mat, def, active.values, fxCtx, i);
+            mat.uniforms.map.value = read.texture;
+            this.fxQuad!.material = mat;
+            this.renderer.setRenderTarget(write);
+            this.renderer.clear(true, false, false);
+            this.renderer.render(this.fxScene, this.fxCam);
+            read = write;
+            write = read === this.fxTargetA ? this.fxTargetB! : this.fxTargetA!;
+          }
+        } catch { /* shader compile error must not crash studio viewport */ }
+      }
+      dropThreeMaterials(liveFxKeys);
 
-    this.orthoCam.left = -halfW;
-    this.orthoCam.right = halfW;
-    this.orthoCam.top = halfH;
-    this.orthoCam.bottom = -halfH;
-    this.orthoCam.updateProjectionMatrix();
-
-    // Top-Right: Top orthographic view (+Y looking down)
-    this.orthoCam.position.set(this.directorPanX, 2400, this.directorPanZ);
-    this.orthoCam.up.set(0, 0, -1);
-    this.orthoCam.lookAt(this.directorPanX, 0, this.directorPanZ);
-    this.renderer.setViewport(hw, hh, this.width - hw, this.height - hh);
-    this.renderer.setScissor(hw, hh, this.width - hw, this.height - hh);
-    this.renderer.render(this.scene, this.orthoCam);
-
-    // Bottom-Left: Front orthographic view (+Z)
-    this.orthoCam.position.set(this.directorPanX, this.directorPanY, 2400);
-    this.orthoCam.up.set(0, 1, 0);
-    this.orthoCam.lookAt(this.directorPanX, this.directorPanY, 0);
-    this.renderer.setViewport(0, 0, hw, hh);
-    this.renderer.setScissor(0, 0, hw, hh);
-    this.renderer.render(this.scene, this.orthoCam);
-
-    // Bottom-Right: Right orthographic view (+X)
-    this.orthoCam.position.set(2400, this.directorPanY, this.directorPanZ);
-    this.orthoCam.up.set(0, 1, 0);
-    this.orthoCam.lookAt(0, this.directorPanY, this.directorPanZ);
-    this.renderer.setViewport(hw, 0, this.width - hw, hh);
-    this.renderer.setScissor(hw, 0, this.width - hw, hh);
-    this.renderer.render(this.scene, this.orthoCam);
-
-    if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
-    this.renderer.setScissorTest(false);
-    this.renderer.setViewport(0, 0, this.width, this.height);
-    this.camera.aspect = this.width / Math.max(1, this.height);
-    this.camera.updateProjectionMatrix();
+      // Composite final output (supporting interactive A/B Split-Wipe)
+      this.fxOutputMat!.uniforms.tRaw.value = this.fxRawTarget!.texture;
+      this.fxOutputMat!.uniforms.tFx.value = read.texture;
+      this.fxOutputMat!.uniforms.uSplitX.value = this.fxSplitX !== null ? clamp(this.fxSplitX, 0, 1) : -1.0;
+      this.fxQuad!.material = this.fxOutputMat!;
+      this.renderer.setRenderTarget(null);
+      this.renderer.setViewport(0, 0, this.width, this.height);
+      this.renderer.clear(true, true, true);
+      this.renderer.render(this.fxScene, this.fxCam);
+      if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
+    } else if (shot.camera.dofEnabled && cameraView === 'active') {
+      const dbSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const dofW = Math.max(1, Math.round(dbSize.x || this.width));
+      const dofH = Math.max(1, Math.round(dbSize.y || this.height));
+      if (!this.dofPass) {
+        this.dofPass = new StudioDofPass(dofW, dofH);
+      } else {
+        this.dofPass.resize(dofW, dofH);
+      }
+      const prevGizmoVis = this.gizmoHelper?.visible ?? false;
+      if (this.gizmoHelper) this.gizmoHelper.visible = false;
+      this.dofPass.render(
+        this.renderer,
+        this.scene,
+        this.camera,
+        shot.camera.focusDistance,
+        shot.camera.aperture,
+        shot.camera.bokehShape,
+      );
+      if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
+    } else {
+      this.renderer.setScissorTest(false);
+      this.renderer.setRenderTarget(null);
+      this.renderer.setViewport(0, 0, this.width, this.height);
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private sampleCardPose(
@@ -1143,7 +1301,19 @@ export class StudioRenderer3D {
     this.gizmoHelper = null;
     this.dofPass?.dispose();
     this.dofPass = null;
-    this.aovController.dispose();
+    this.fxTargetA?.dispose();
+    this.fxTargetA = null;
+    this.fxTargetB?.dispose();
+    this.fxTargetB = null;
+    this.fxRawTarget?.dispose();
+    this.fxRawTarget = null;
+    this.fxQuad?.geometry.dispose();
+    this.fxQuad = null;
+    this.fxOutputMat?.dispose();
+    this.fxOutputMat = null;
+    this.bgGradTex?.dispose();
+    this.bgGradTex = null;
+    this.bgGradCanvas = null;
     for (const m of this.maskTexCache.values()) m.tex?.dispose();
     this.maskTexCache.clear();
     for (const entry of this.entries.values()) {

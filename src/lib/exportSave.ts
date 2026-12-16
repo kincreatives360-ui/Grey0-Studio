@@ -69,8 +69,13 @@ export async function saveOutputsToDirectory(outputs: OutputFile[]): Promise<str
     for (const file of outputs) {
       const handle = await dir.getFileHandle(file.name, { create: true });
       const writable = await handle.createWritable();
-      await writable.write(await readOutputBytes(file));
-      await writable.close();
+      try {
+        await writable.write(await readOutputBytes(file));
+        await writable.close();
+      } catch (writeErr) {
+        await writable.abort?.().catch(() => {});
+        throw writeErr;
+      }
     }
     return dir.name as string;
   } catch (e: any) {
@@ -80,11 +85,21 @@ export async function saveOutputsToDirectory(outputs: OutputFile[]): Promise<str
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const showSave = (window as any).showSaveFilePicker;
   if (!showSave) throw new Error('showSaveFilePicker unavailable');
-  for (const file of outputs) {
-    const handle = await showSave({ suggestedName: file.name });
-    const writable = await handle.createWritable();
-    await writable.write(await readOutputBytes(file));
-    await writable.close();
+  try {
+    for (const file of outputs) {
+      const handle = await showSave({ suggestedName: file.name });
+      const writable = await handle.createWritable();
+      try {
+        await writable.write(await readOutputBytes(file));
+        await writable.close();
+      } catch (writeErr) {
+        await writable.abort?.().catch(() => {});
+        throw writeErr;
+      }
+    }
+  } catch (e: any) {
+    if (e?.name === 'AbortError') return null;
+    throw e;
   }
   return outputs.map((o) => o.name).join(', ');
 }

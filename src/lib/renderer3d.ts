@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { getTemplate, layerCountFor } from '@/templates';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getEffect } from '@/effects';
-import { applyThreeUniforms, disposeThreeMaterials, threeMaterialFor, threeMaterialsFor } from '@/effects/adapters/three';
+import { applyThreeUniforms, disposeThreeMaterials, dropThreeMaterials, threeMaterialFor, threeMaterialsFor } from '@/effects/adapters/three';
 import { resolveEasing } from '@/lib/easing';
 import { assetIndexForSlot, clamp, hash2, lerp } from '@/lib/motion';
 import { loadImage } from '@/lib/textureLoad';
@@ -113,12 +113,17 @@ export class SceneRenderer3D implements IRenderer {
   private cardPlaneGeometry = new THREE.PlaneGeometry(1, 1);
   private cardBodyGeometry = new RoundedBoxGeometry(1, 1, 1, 3, 0.055);
   private bentCardGeometries = new Map<string, THREE.BufferGeometry>();
+  private readonly MAX_BENT_GEOMETRIES = 256;
   private resolution = 1;
   private r3f: import('@/lib/r3fSceneBridge').R3FSceneBridge | null = null;
   private width = 810;
   private height = 1080;
   private pmrem: THREE.PMREMGenerator | null = null;
-  private envMapCache = new Map<string, THREE.Texture>();
+  private envMapCache = new Map<string, THREE.WebGLRenderTarget>();
+  private contextCanvas: HTMLCanvasElement | null = null;
+  private onContextLost: ((e: Event) => void) | null = null;
+  private onContextRestored: (() => void) | null = null;
+  private tmpBgColor = new THREE.Color();
   ready = false;
   private destroyed = false;
 
@@ -145,14 +150,17 @@ export class SceneRenderer3D implements IRenderer {
         this.renderer = new THREE.WebGLRenderer({ ...baseOpts, antialias: false });
       }
     }
-    canvas.addEventListener('webglcontextlost', (e) => {
+    this.contextCanvas = canvas;
+    this.onContextLost = (e: Event) => {
       e.preventDefault();
       this.ready = false;
-    });
-    canvas.addEventListener('webglcontextrestored', () => {
+    };
+    this.onContextRestored = () => {
       if (this.destroyed) return;
       this.rebuildContextResources();
-    });
+    };
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -195,7 +203,7 @@ export class SceneRenderer3D implements IRenderer {
       this.composeQuad?.geometry.dispose();
       this.composeQuad?.material.dispose();
       this.fxQuad?.geometry.dispose();
-      this.fxQuad?.material.dispose();
+      disposeThreeMaterials();
       this.outputQuad?.geometry.dispose();
       this.outputQuad?.material.dispose();
       this.composeScene.clear();
@@ -203,17 +211,10 @@ export class SceneRenderer3D implements IRenderer {
       this.outputScene.clear();
       this.createCompositor();
 
-      const rw = Math.max(1, Math.round(this.width * this.resolution));
-      const rh = Math.max(1, Math.round(this.height * this.resolution));
       this.trackRTs.forEach((rt) => {
+        const hadDepthTex = Boolean(rt.target.depthTexture);
         rt.target.dispose();
-        rt.target = new THREE.WebGLRenderTarget(rw, rh, {
-          minFilter: THREE.LinearFilter,
-          magFilter: THREE.LinearFilter,
-          format: THREE.RGBAFormat,
-          type: THREE.UnsignedByteType,
-          depthBuffer: true,
-        });
+        rt.target = this.makeTarget(true, hadDepthTex);
         rt.currentLighting = undefined;
       });
 
@@ -226,7 +227,7 @@ export class SceneRenderer3D implements IRenderer {
 
       this.ready = true;
       this.invalidateTracks();
-      this.syncAssets();
+      this.syncAssets(true);
       this.onDirty?.();
     } catch (err) {
       console.error('Failed to rebuild WebGL resources after context restore:', err);
@@ -239,15 +240,15 @@ export class SceneRenderer3D implements IRenderer {
     this.width = width;
     this.height = height;
     this.resolution = resolution ?? getLivePreviewScale();
-    this.renderer.setPixelRatio(resolution);
+    this.renderer.setPixelRatio(this.resolution);
     this.renderer.setSize(width, height, false);
     // R3F is only the Box scene-graph reconciler. It must never own the CSS
     // size of this canvas, otherwise a later Aspect change updates pixels but
     // leaves the visible frame pinned to the initial dimensions.
     this.renderer.domElement.style.removeProperty('width');
     this.renderer.domElement.style.removeProperty('height');
-    const rw = Math.max(1, Math.round(width * resolution));
-    const rh = Math.max(1, Math.round(height * resolution));
+    const rw = Math.max(1, Math.round(width * this.resolution));
+    const rh = Math.max(1, Math.round(height * this.resolution));
     this.composeA?.setSize(rw, rh);
     this.composeB?.setSize(rw, rh);
     this.dofTarget?.setSize(rw, rh);
@@ -771,19 +772,44 @@ export class SceneRenderer3D implements IRenderer {
     return { tex, fw: fw || iw, fh: fh || ih };
   }
 
+  private isVideoUrlInUse(url: string): boolean {
+    const baseTex = this.textureCache.get(url);
+    for (const rt of this.trackRTs.values()) {
+      for (const slot of rt.slots) {
+        const map = slot.front.material.map;
+        if (!map) continue;
+        if (baseTex && map === baseTex) return true;
+        for (const [key, cTex] of this.croppedCache.entries()) {
+          if (cTex === map && key.startsWith(url + '|')) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   private markVideoAccessed(url: string): void {
     // Move to end (most recently used)
     const idx = this.videoAccessOrder.indexOf(url);
     if (idx >= 0) this.videoAccessOrder.splice(idx, 1);
     this.videoAccessOrder.push(url);
     
-    // Evict LRU if over capacity
-    while (this.videoAccessOrder.length > this.MAX_VIDEO_ELEMENTS) {
+    // Evict LRU if over capacity, skipping videos currently bound to active slots
+    let attempts = this.videoAccessOrder.length;
+    while (this.videoAccessOrder.length > this.MAX_VIDEO_ELEMENTS && attempts-- > 0) {
       const lruUrl = this.videoAccessOrder.shift()!;
+      if (this.isVideoUrlInUse(lruUrl)) {
+        this.videoAccessOrder.push(lruUrl);
+        continue;
+      }
       const video = this.videoEls.get(lruUrl);
       if (video) {
         try { video.pause(); video.removeAttribute('src'); video.load(); } catch { /* noop */ }
         this.videoEls.delete(lruUrl);
+      }
+      const baseTex = this.textureCache.get(lruUrl);
+      if (baseTex) {
+        baseTex.dispose();
+        this.textureCache.delete(lruUrl);
       }
       // Also clean up any cropped cache entries for this URL
       for (const [key, tex] of this.croppedCache.entries()) {
@@ -1011,8 +1037,13 @@ export class SceneRenderer3D implements IRenderer {
     rt.countSig = count;
     rt.assetSig = assetSig;
     const shadowSize = count <= 24 ? 1024 : 512;
-    rt.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
-    rt.keyLight.shadow.map?.dispose();
+    if (rt.keyLight.shadow.mapSize.x !== shadowSize || rt.keyLight.shadow.mapSize.y !== shadowSize) {
+      rt.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+      if (rt.keyLight.shadow.map) {
+        rt.keyLight.shadow.map.dispose();
+        rt.keyLight.shadow.map = null;
+      }
+    }
 
     while (!r3fManaged && rt.slots.length < count) {
       const frontMaterial = new THREE.MeshStandardMaterial({
@@ -1160,6 +1191,8 @@ export class SceneRenderer3D implements IRenderer {
   }
 
   private invalidateTracks() {
+    this.lastSyncTracksRef = null;
+    this.lastSyncAssetsRef = null;
     this.trackRTs.forEach((rt) => { rt.countSig = -1; rt.assetSig = ''; });
   }
 
@@ -1178,17 +1211,23 @@ export class SceneRenderer3D implements IRenderer {
       this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
     });
     rt.slots = [];
+    if (rt.keyLight.shadow.map) {
+      rt.keyLight.shadow.map.dispose();
+      rt.keyLight.shadow.map = null;
+    }
     rt.target.dispose();
   }
 
   private getEnvironmentTexture(preset: 'softbox' | 'twilight' | 'warm'): THREE.Texture | null {
     if (!this.pmrem) return null;
-    if (this.envMapCache.has(preset)) return this.envMapCache.get(preset)!;
+    const cached = this.envMapCache.get(preset);
+    if (cached) return cached.texture;
 
-    let envTex: THREE.Texture;
+    let envRT: THREE.WebGLRenderTarget;
     if (preset === 'softbox') {
       const room = new RoomEnvironment();
-      envTex = this.pmrem.fromScene(room, 0.04).texture;
+      envRT = this.pmrem.fromScene(room, 0.04);
+      room.dispose();
     } else if (preset === 'twilight') {
       const scene = new THREE.Scene();
       const cyanLight = new THREE.DirectionalLight(0x00e5ff, 4.0);
@@ -1197,7 +1236,7 @@ export class SceneRenderer3D implements IRenderer {
       magentaLight.position.set(3, -1, -2);
       const amb = new THREE.AmbientLight(0x0f0c29, 2.0);
       scene.add(cyanLight, magentaLight, amb);
-      envTex = this.pmrem.fromScene(scene, 0.04).texture;
+      envRT = this.pmrem.fromScene(scene, 0.04);
     } else {
       const scene = new THREE.Scene();
       const goldenLight = new THREE.DirectionalLight(0xffedd5, 4.5);
@@ -1206,11 +1245,11 @@ export class SceneRenderer3D implements IRenderer {
       skyLight.position.set(3, -2, -2);
       const amb = new THREE.AmbientLight(0x28231d, 2.0);
       scene.add(goldenLight, skyLight, amb);
-      envTex = this.pmrem.fromScene(scene, 0.04).texture;
+      envRT = this.pmrem.fromScene(scene, 0.04);
     }
 
-    this.envMapCache.set(preset, envTex);
-    return envTex;
+    this.envMapCache.set(preset, envRT);
+    return envRT.texture;
   }
 
   private applyStudioLighting(rt: TrackRT3D, preset: 'softbox' | 'twilight' | 'warm') {
@@ -1400,14 +1439,17 @@ export class SceneRenderer3D implements IRenderer {
         this.hud.add(this.logoMesh);
       }
       if (this.logoUrl !== s.logo.url) {
-        this.logoUrl = s.logo.url;
-        loadImage(s.logo.url).then((img) => {
-          if (!img || !this.ready || !this.logoMesh) return;
+        const reqUrl = s.logo.url;
+        this.logoUrl = reqUrl;
+        loadImage(reqUrl).then((img) => {
+          if (!img || !this.ready || this.destroyed || !this.logoMesh || this.logoUrl !== reqUrl) return;
+          const prevMap = this.logoMesh.material.map;
           const tex = new THREE.Texture(img);
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.needsUpdate = true;
           this.logoMesh.material.map = tex;
           this.logoMesh.material.needsUpdate = true;
+          if (prevMap) prevMap.dispose();
           this.logoMesh.userData.aspect = img.width / img.height;
           this.onDirty?.();
         }).catch(() => {});
@@ -1429,7 +1471,7 @@ export class SceneRenderer3D implements IRenderer {
 
   private disposeSlotCaption(slot: Slot3D) {
     if (slot.captionMesh) {
-      slot.captionMesh.geometry?.dispose();
+      // Do NOT dispose slot.captionMesh.geometry — it shares this.cardPlaneGeometry
       (slot.captionMesh.material as THREE.Material)?.dispose();
       slot.root.remove(slot.captionMesh);
       slot.captionMesh = undefined;
@@ -1440,6 +1482,31 @@ export class SceneRenderer3D implements IRenderer {
     }
     slot.captionCanvas = undefined;
     slot.captionSig = undefined;
+  }
+
+  private cacheBentGeometry(key: string, geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+    this.bentCardGeometries.set(key, geometry);
+    if (this.bentCardGeometries.size > this.MAX_BENT_GEOMETRIES) {
+      const oldestKey = this.bentCardGeometries.keys().next().value;
+      if (oldestKey !== undefined && oldestKey !== key) {
+        const oldGeo = this.bentCardGeometries.get(oldestKey);
+        // Only dispose if not currently bound to any active slot
+        let inUse = false;
+        if (oldGeo) {
+          for (const rt of this.trackRTs.values()) {
+            for (const sl of rt.slots) {
+              if (sl.front.geometry === oldGeo || sl.back.geometry === oldGeo) { inUse = true; break; }
+            }
+            if (inUse) break;
+          }
+          if (!inUse) {
+            oldGeo.dispose();
+            this.bentCardGeometries.delete(oldestKey);
+          }
+        }
+      }
+    }
+    return geometry;
   }
 
   private disposeSlotUnwoven(slot: Slot3D) {
@@ -1924,8 +1991,7 @@ export class SceneRenderer3D implements IRenderer {
       const key = `sticker-roll:${quantizedFront.toFixed(4)}:${quantizedRadius.toFixed(4)}:${quantizedDirection.toFixed(1)}`;
       let geometry = this.bentCardGeometries.get(key);
       if (!geometry) {
-        geometry = makeStickerRollGeometry(quantizedFront, quantizedRadius, quantizedDirection);
-        this.bentCardGeometries.set(key, geometry);
+        geometry = this.cacheBentGeometry(key, makeStickerRollGeometry(quantizedFront, quantizedRadius, quantizedDirection));
       }
       slot.front.geometry = geometry;
       slot.back.geometry = geometry;
@@ -1939,14 +2005,13 @@ export class SceneRenderer3D implements IRenderer {
       const key = `peel:${quantizedProgress.toFixed(3)}:${quantizedAngle.toFixed(3)}:${quantizedCurl.toFixed(3)}:${quantizedDirection.toFixed(1)}:${quantizedSoftness.toFixed(3)}`;
       let geometry = this.bentCardGeometries.get(key);
       if (!geometry) {
-        geometry = makeCornerPeelGeometry(
+        geometry = this.cacheBentGeometry(key, makeCornerPeelGeometry(
           quantizedProgress,
           quantizedAngle,
           quantizedCurl,
           quantizedDirection,
           quantizedSoftness,
-        );
-        this.bentCardGeometries.set(key, geometry);
+        ));
       }
       slot.front.geometry = geometry;
       slot.back.geometry = geometry;
@@ -1955,8 +2020,7 @@ export class SceneRenderer3D implements IRenderer {
       const key = `curl:${quantized.toFixed(3)}`;
       let geometry = this.bentCardGeometries.get(key);
       if (!geometry) {
-        geometry = makeCurlPlaneGeometry(quantized);
-        this.bentCardGeometries.set(key, geometry);
+        geometry = this.cacheBentGeometry(key, makeCurlPlaneGeometry(quantized));
       }
       slot.front.geometry = geometry;
       slot.back.geometry = geometry;
@@ -1964,8 +2028,7 @@ export class SceneRenderer3D implements IRenderer {
       const key = bend.toFixed(3);
       let geometry = this.bentCardGeometries.get(key);
       if (!geometry) {
-        geometry = makeBentPlaneGeometry(bend);
-        this.bentCardGeometries.set(key, geometry);
+        geometry = this.cacheBentGeometry(key, makeBentPlaneGeometry(bend));
       }
       slot.front.geometry = geometry;
       slot.back.geometry = geometry;
@@ -1976,7 +2039,7 @@ export class SceneRenderer3D implements IRenderer {
     slot.front.position.set(-pivotX, pivotY, physical ? 0.501 : 0);
     slot.front.material.side = customBackface ? THREE.FrontSide : THREE.DoubleSide;
     slot.front.material.opacity = alpha;
-    slot.front.material.depthWrite = alpha > 0.995;
+    slot.front.material.depthWrite = alpha > 0.995 && slot.front.material.blending === THREE.NormalBlending;
     // `dim` darkens a card that is merely FAR, without touching its opacity —
     // fading such a card on alpha lets whatever is behind it show through, and
     // a ring then reads as glass rather than as depth. It is deliberately
@@ -2967,7 +3030,7 @@ export class SceneRenderer3D implements IRenderer {
     this.croppedCache.forEach((tex) => tex.dispose());
     this.croppedCache.clear();
     this.invalidateTracks();
-    this.syncAssets();
+    this.syncAssets(true);
   }
 
   endVideoExport() {
@@ -2976,7 +3039,7 @@ export class SceneRenderer3D implements IRenderer {
     this.exportVideoFrames.forEach(({ texture }) => texture.dispose());
     this.exportVideoFrames.clear();
     this.invalidateTracks();
-    this.syncAssets();
+    this.syncAssets(true);
   }
 
   async seekVideos(frame: number) {
@@ -3024,7 +3087,7 @@ export class SceneRenderer3D implements IRenderer {
       const bgAlpha = isTransparent ? 0 : Math.max(0, Math.min(1, alphaPct / 100));
 
       this.renderer.setRenderTarget(this.composeA);
-      this.renderer.setClearColor(isTransparent ? 0x000000 : new THREE.Color(s.background.color), bgAlpha);
+      this.renderer.setClearColor(isTransparent ? 0x000000 : this.tmpBgColor.set(s.background.color), bgAlpha);
       this.renderer.clear(true, true, true);
       this.renderer.render(this.scene, this.camera);
 
@@ -3051,8 +3114,16 @@ export class SceneRenderer3D implements IRenderer {
             rt.paperShadow,
           );
           this.renderer.setRenderTarget(rt.target);
+          const prevAutoClear = this.renderer.autoClear;
+          this.renderer.autoClear = false;
+          try {
+            this.renderer.render(rt.scene, rt.camera);
+          } finally {
+            this.renderer.autoClear = prevAutoClear;
+          }
+        } else {
+          this.renderer.render(rt.scene, rt.camera);
         }
-        this.renderer.render(rt.scene, rt.camera);
 
         let layerTexture: THREE.Texture = rt.target.texture;
 
@@ -3171,8 +3242,17 @@ export class SceneRenderer3D implements IRenderer {
         height: this.height * this.resolution,
         time: frame / Math.max(1, s.fps),
       };
+      const totalFramesForFx = Math.max(1, Math.round(s.duration * s.fps));
+      const liveFxKeys = new Set<string>();
       for (const active of s.effects) {
+        liveFxKeys.add(`${active.instanceId}:${active.effectId}`);
         if (!active.enabled) continue;
+        if (active.scope?.startsWith('track:')) {
+          const tid = active.scope.slice(6);
+          const tr = s.tracks.find((t) => t.id === tid);
+          if (!tr || !tr.visible) continue;
+          if (!resolveTrackTime(tr, frame, totalFramesForFx).active) continue;
+        }
         const def = getEffect(active.effectId);
         if (!def) continue;
         try {
@@ -3189,6 +3269,7 @@ export class SceneRenderer3D implements IRenderer {
           }
         } catch { /* a shader that will not compile must not take the scene down */ }
       }
+      dropThreeMaterials(liveFxKeys);
 
       this.outputQuad.material.uniforms.map.value = read.texture;
       this.renderer.setRenderTarget(null);
@@ -3377,6 +3458,13 @@ export class SceneRenderer3D implements IRenderer {
     if (!this.ready && !this.renderer) return; // already destroyed
     this.ready = false;
     this.destroyed = true;
+    if (this.contextCanvas) {
+      if (this.onContextLost) this.contextCanvas.removeEventListener('webglcontextlost', this.onContextLost);
+      if (this.onContextRestored) this.contextCanvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+      this.contextCanvas = null;
+      this.onContextLost = null;
+      this.onContextRestored = null;
+    }
     this.texturePromises.clear();
     this.r3f?.destroy();
     this.r3f = null;

@@ -78,8 +78,13 @@ function readIndex(): ProjectsIndex {
   }
 }
 
-function writeIndex(ix: ProjectsIndex): void {
-  try { localStorage.setItem(INDEX_KEY, JSON.stringify(ix)); } catch { /* quota — non-fatal */ }
+function writeIndex(ix: ProjectsIndex): boolean {
+  try {
+    localStorage.setItem(INDEX_KEY, JSON.stringify(ix));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function listProjects(): ProjectMeta[] {
@@ -110,20 +115,18 @@ export function projectMode(id: string): ProjectMode | null {
 // Persist a project's scene and stamp it as the most recently touched.
 // Returns true if the write succeeded, false on quota/storage failure.
 export function writeProjectScene(id: string, partial: ScenePartial): boolean {
+  const ix = readIndex();
+  const i = ix.projects.findIndex((p) => p.id === id);
   // Defence in depth: only a 2D project may own a scene key.
-  if (projectMode(id) !== '2d') return false;
+  if (i < 0 || ix.projects[i].mode !== '2d') return false;
   try {
     localStorage.setItem(sceneKeyFor(id), JSON.stringify(partial));
   } catch (err) {
     console.warn(`Failed to write project scene ${id} (storage quota?):`, err);
     return false;
   }
-  const ix = readIndex();
-  const i = ix.projects.findIndex((p) => p.id === id);
-  if (i >= 0) {
-    ix.projects[i] = { ...ix.projects[i], updatedAt: Date.now() };
-    writeIndex(ix);
-  }
+  ix.projects[i] = { ...ix.projects[i], updatedAt: Date.now() };
+  writeIndex(ix);
   return true;
 }
 
@@ -152,7 +155,9 @@ export function createProject(
   const ix = readIndex();
   ix.projects.push(meta);
   ix.activeId = meta.id;
-  writeIndex(ix);
+  if (!writeIndex(ix)) {
+    throw new Error('QuotaExceededError: failed to persist project index');
+  }
   // No scene → the app keeps its current state / built-in defaults. Writing an
   // empty object here would hydrate a blank scene over the defaults.
   if (mode === '2d' && scene) {
@@ -230,7 +235,7 @@ export function openInitialProject(
     let legacy: ScenePartial | null = null;
     try {
       const raw = localStorage.getItem(LEGACY_SCENE_KEY);
-      if (raw) legacy = JSON.parse(raw) as ScenePartial;
+      if (raw) legacy = migrateScenePartial(JSON.parse(raw));
     } catch { /* corrupt legacy blob — start fresh instead of failing to boot */ }
     // A migrated scene keeps its own name so the user recognizes their work.
     const mode: ProjectMode = legacy ? '2d' : defaultMode;

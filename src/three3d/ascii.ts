@@ -156,6 +156,7 @@ export function initAscii(
     if (W === 0 || H === 0) return;
     const cols = Math.floor(W / PITCH);
     const rows = Math.floor(H / PITCH);
+    if (cols < 1 || rows < 1) return;
 
     renderer.setSize(cols, rows);
     readCanvas.width = cols;

@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
+import { useStudioStore } from '@/store/useStudioStore';
+import { useUIStore } from '@/store/useUIStore';
 
 interface State {
   error: Error | null;
@@ -64,6 +66,9 @@ export default class EditorErrorBoundary extends React.Component<{ children: Rea
               className="btn"
               onClick={() => {
                 useSceneStore.getState().blankScene();
+                if (useUIStore.getState().nav === 'studio') {
+                  useStudioStore.getState().resetStudio();
+                }
                 this.setState({ error: null });
               }}
             >

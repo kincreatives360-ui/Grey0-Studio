@@ -12,6 +12,9 @@ export interface VideoFramePumpOpts {
 
 /**
  * Fetch, decode, and loop-fit an audio file onto a Mediabunny Output track.
+ * Registers the AudioBufferSource on `output` before `output.start()`, and
+ * returns an async callback that feeds the decoded AudioBuffer *after*
+ * `output.start()` (Mediabunny requires `source.add()` to run after start).
  * Failures are non-fatal so video export still succeeds without audio.
  */
 export async function attachLoopedAudioTrack(opts: {
@@ -22,17 +25,21 @@ export async function attachLoopedAudioTrack(opts: {
   AudioBufferSource: any;
   output: { addAudioTrack: (source: any) => void };
   label: string;
-}): Promise<void> {
-  const { audioUrl, totalFrames, fps, codec, AudioBufferSource, output, label } = opts;
+  signal?: AbortSignal;
+}): Promise<(() => Promise<void>) | null> {
+  const { audioUrl, totalFrames, fps, codec, AudioBufferSource, output, label, signal } = opts;
   try {
-    const res = await fetch(audioUrl);
+    const res = await fetch(audioUrl, { signal });
+    if (!res.ok) throw new Error(`Audio fetch failed (${res.status})`);
     const ab = await res.arrayBuffer();
+    if (signal?.aborted) return null;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const actx = new AudioCtx();
     let fittedBuffer: AudioBuffer;
     try {
       const decodedBuffer = await actx.decodeAudioData(ab);
-      const targetDuration = totalFrames / fps;
+      if (decodedBuffer.length === 0 || decodedBuffer.numberOfChannels === 0) return null;
+      const targetDuration = totalFrames / Math.max(1, fps);
       const targetSamples = Math.max(1, Math.round(targetDuration * decodedBuffer.sampleRate));
       fittedBuffer = actx.createBuffer(
         decodedBuffer.numberOfChannels,
@@ -51,10 +58,17 @@ export async function attachLoopedAudioTrack(opts: {
       await actx.close().catch(() => {});
     }
     const audioBufferSource = new AudioBufferSource({ codec, bitrate: 128_000 });
-    await audioBufferSource.add(fittedBuffer);
     output.addAudioTrack(audioBufferSource);
+    return async () => {
+      try {
+        await audioBufferSource.add(fittedBuffer);
+      } catch (e) {
+        console.warn(`Could not feed audio samples to ${label} export:`, e);
+      }
+    };
   } catch (e) {
     console.warn(`Could not attach audio track to ${label} export:`, e);
+    return null;
   }
 }
 

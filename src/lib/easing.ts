@@ -42,7 +42,9 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (x:
   const cached = bezierCache.get(key);
   if (cached) return cached;
 
-  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cx1 = Math.max(0, Math.min(1, x1));
+  const cx2 = Math.max(0, Math.min(1, x2));
+  const cx = 3 * cx1, bx = 3 * (cx2 - cx1) - cx, ax = 1 - cx - bx;
   const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
 
   const sampleX = (t: number) => ((ax * t + bx) * t + cx) * t;
@@ -58,14 +60,14 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (x:
       if (Math.abs(d) < 1e-6) break;
       t -= dx / d;
     }
-    // bisection fallback
+    // bounded bisection fallback (prevents IEEE-754 float-adjacent infinite loop)
     let lo = 0, hi = 1;
-    t = x;
-    while (lo < hi) {
+    t = Math.max(0, Math.min(1, x));
+    for (let i = 0; i < 32 && hi - lo > 1e-7; i++) {
       const xm = sampleX(t);
       if (Math.abs(xm - x) < 1e-6) return t;
       if (x > xm) lo = t; else hi = t;
-      t = (lo + hi) / 2;
+      t = (lo + hi) * 0.5;
     }
     return t;
   };

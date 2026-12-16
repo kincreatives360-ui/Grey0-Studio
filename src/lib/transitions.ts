@@ -184,7 +184,7 @@ export function buildTransformLifecycle(
     cardProgress: (cardIndex: number, totalCards: number, staggerSec = 0.05, durationSec = 0.8) => {
       const rank = getCardStaggerRank(cardIndex, totalCards);
       const start = rank * staggerSec;
-      return clamp((trackTimeSec - start) / durationSec, 0, 1);
+      return clamp((trackTimeSec - start) / Math.max(1e-4, durationSec), 0, 1);
     },
   };
 }
@@ -202,8 +202,8 @@ export function applyEntrance3D(
   totalSec: number,
 ): LayerTransform3D {
   if (!spec || spec.preset === 'none') return base;
-  const { t, isBefore } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, false);
-  if (t >= 0.9999) return base;
+  const { t, isBefore, isAfter } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, false);
+  if (isAfter) return base;
 
   const dist = spec.distance ?? 1;
   const depthK = spec.depth ?? 1;
@@ -335,14 +335,14 @@ export function applyExit3D(
   totalSec: number,
 ): LayerTransform3D {
   if (!spec || spec.preset === 'none') return base;
-  const { t, isAfter } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, true);
-  if (t <= 0.0001) return base;
+  const { t, isBefore, isAfter } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, true);
+  if (isBefore) return base;
 
   const dist = spec.distance ?? 1;
   const depthK = spec.depth ?? 1;
 
   // If completed exit, hide completely
-  if (isAfter || t >= 0.9999) {
+  if (isAfter) {
     return { ...base, alpha: 0, scale: 0.0001 };
   }
 
@@ -441,8 +441,8 @@ export function applyEntrance2D(
   totalSec: number,
 ): LayerTransform {
   if (!spec || spec.preset === 'none') return base;
-  const { t, isBefore } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, false);
-  if (t >= 0.9999) return base;
+  const { t, isBefore, isAfter } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, false);
+  if (isAfter) return base;
 
   if (isBefore) {
     return { ...base, alpha: 0, scale: 0.0001 };
@@ -544,10 +544,10 @@ export function applyExit2D(
   totalSec: number,
 ): LayerTransform {
   if (!spec || spec.preset === 'none') return base;
-  const { t, isAfter } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, true);
-  if (t <= 0.0001) return base;
+  const { t, isBefore, isAfter } = evaluateCardTransitionProgress(cardIndex, totalCards, timeSec, totalSec, spec, true);
+  if (isBefore) return base;
 
-  if (isAfter || t >= 0.9999) {
+  if (isAfter) {
     return { ...base, alpha: 0, scale: 0.0001 };
   }
 

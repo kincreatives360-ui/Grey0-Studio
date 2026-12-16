@@ -8,6 +8,7 @@ export interface VideoProxyEntry {
 }
 
 const proxyCache = new Map<string, VideoProxyEntry>();
+const pendingProxies = new Map<string, Promise<VideoProxyEntry>>();
 
 /** Thresholds above which a video asset benefits from a lightweight 540p proxy. */
 export const PROXY_MAX_EDGE = 540;
@@ -54,6 +55,8 @@ export async function ensureVideoProxy(
 ): Promise<VideoProxyEntry> {
   const existing = proxyCache.get(sourceUrl);
   if (existing) return existing;
+  const inflight = pendingProxies.get(sourceUrl);
+  if (inflight) return inflight;
 
   const fallback: VideoProxyEntry = {
     sourceUrl,
@@ -73,84 +76,130 @@ export async function ensureVideoProxy(
     return fallback;
   }
 
-  try {
-    const video = document.createElement('video');
-    video.src = sourceUrl;
-    video.muted = true;
-    video.playsInline = true;
-    video.crossOrigin = 'anonymous';
+  const job = (async (): Promise<VideoProxyEntry> => {
+    let video: HTMLVideoElement | null = null;
+    let stream: MediaStream | null = null;
+    let recorder: MediaRecorder | null = null;
+    let rafId = 0;
+    try {
+      video = document.createElement('video');
+      video.src = sourceUrl;
+      video.muted = true;
+      video.playsInline = true;
+      video.crossOrigin = 'anonymous';
 
-    await new Promise<void>((resolve, reject) => {
-      video.onloadedmetadata = () => resolve();
-      video.onerror = () => reject(new Error('Video metadata failed'));
-    });
+      await new Promise<void>((resolve, reject) => {
+        video!.onloadedmetadata = () => resolve();
+        video!.onerror = () => reject(new Error('Video metadata failed'));
+      });
 
-    const dims = computeProxyDimensions(video.videoWidth || 1280, video.videoHeight || 720);
-    if (!shouldGenerateVideoProxy({ width: video.videoWidth, height: video.videoHeight, fileSizeBytes: meta?.fileSizeBytes })) {
-      const direct: VideoProxyEntry = {
-        ...fallback,
-        width: video.videoWidth,
-        height: video.videoHeight,
+      const dims = computeProxyDimensions(video.videoWidth || 1280, video.videoHeight || 720);
+      if (!shouldGenerateVideoProxy({ width: video.videoWidth, height: video.videoHeight, fileSizeBytes: meta?.fileSizeBytes })) {
+        const direct: VideoProxyEntry = {
+          ...fallback,
+          width: video.videoWidth,
+          height: video.videoHeight,
+        };
+        proxyCache.set(sourceUrl, direct);
+        return direct;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = dims.width;
+      canvas.height = dims.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || typeof canvas.captureStream !== 'function') {
+        proxyCache.set(sourceUrl, fallback);
+        return fallback;
+      }
+
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+        ? 'video/webm;codecs=vp8'
+        : MediaRecorder.isTypeSupported('video/webm')
+          ? 'video/webm'
+          : '';
+      if (!mime) {
+        proxyCache.set(sourceUrl, fallback);
+        return fallback;
+      }
+
+      stream = canvas.captureStream(24);
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1_200_000 });
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
       };
-      proxyCache.set(sourceUrl, direct);
-      return direct;
-    }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = dims.width;
-    canvas.height = dims.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx || typeof canvas.captureStream !== 'function') {
+      const done = new Promise<Blob>((resolve, reject) => {
+        recorder!.onstop = () => resolve(new Blob(chunks, { type: mime }));
+        recorder!.onerror = () => reject(new Error('MediaRecorder error'));
+      });
+
+      const maxPreviewSec = Math.min(video.duration || 6, 12);
+      const maxWallMs = Math.max(4000, (maxPreviewSec + 5) * 1000);
+      const startWall = performance.now();
+      recorder.start();
+      await video.play();
+
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+          try { video?.pause(); } catch {}
+          if (recorder && recorder.state !== 'inactive') {
+            try { recorder.stop(); } catch {}
+          }
+          resolve();
+        };
+        const draw = () => {
+          if (
+            !video ||
+            video.ended ||
+            video.error ||
+            video.paused ||
+            video.currentTime >= maxPreviewSec ||
+            performance.now() - startWall > maxWallMs
+          ) {
+            finish();
+            return;
+          }
+          ctx.drawImage(video, 0, 0, dims.width, dims.height);
+          rafId = requestAnimationFrame(draw);
+        };
+        rafId = requestAnimationFrame(draw);
+      });
+
+      const blob = await done;
+      const proxyUrl = URL.createObjectURL(blob);
+      const entry: VideoProxyEntry = {
+        sourceUrl,
+        proxyUrl,
+        width: dims.width,
+        height: dims.height,
+        isProxied: true,
+        createdAt: Date.now(),
+      };
+      proxyCache.set(sourceUrl, entry);
+      return entry;
+    } catch {
       proxyCache.set(sourceUrl, fallback);
       return fallback;
+    } finally {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (recorder && recorder.state !== 'inactive') {
+        try { recorder.stop(); } catch {}
+      }
+      if (stream) {
+        stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      }
+      if (video) {
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch {}
+      }
+      pendingProxies.delete(sourceUrl);
     }
+  })();
 
-    const stream = canvas.captureStream(24);
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm';
-    const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1_200_000 });
-    const chunks: Blob[] = [];
-    recorder.ondataavailable = (ev) => {
-      if (ev.data.size > 0) chunks.push(ev.data);
-    };
-
-    const done = new Promise<Blob>((resolve) => {
-      recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
-    });
-
-    const maxPreviewSec = Math.min(video.duration || 6, 12);
-    recorder.start();
-    await video.play();
-
-    await new Promise<void>((resolve) => {
-      const draw = () => {
-        if (video.ended || video.currentTime >= maxPreviewSec) {
-          video.pause();
-          recorder.stop();
-          resolve();
-          return;
-        }
-        ctx.drawImage(video, 0, 0, dims.width, dims.height);
-        requestAnimationFrame(draw);
-      };
-      requestAnimationFrame(draw);
-    });
-
-    const blob = await done;
-    const proxyUrl = URL.createObjectURL(blob);
-    const entry: VideoProxyEntry = {
-      sourceUrl,
-      proxyUrl,
-      width: dims.width,
-      height: dims.height,
-      isProxied: true,
-      createdAt: Date.now(),
-    };
-    proxyCache.set(sourceUrl, entry);
-    return entry;
-  } catch {
-    proxyCache.set(sourceUrl, fallback);
-    return fallback;
-  }
+  pendingProxies.set(sourceUrl, job);
+  return job;
 }
 
 export function clearVideoProxies(): void {

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { templateList } from '../src/templates';
 import { effectList } from '../src/effects';
 import { KINETIC_PRESETS } from '../src/lib/tracks';
-import { ALIGN_LOOKS } from '../src/lib/alignLooks';
 import { resolveCardOverrides } from '../src/lib/cardOverrides';
 import { resolveDesktopPanelState, resolveInspectorTab } from '../src/lib/editorWorkspace';
 import { useSceneStore } from '../src/store/useSceneStore';
@@ -25,7 +24,6 @@ assert(ids.has('cloth-carousel'), 'Cloth Carousel must remain available');
 for (const id of ['align-card-glass', 'align-edge-glass', 'align-liquid-lens', 'align-color-fx', 'align-backdrop']) {
   assert(effectIds.has(id), `${id} is missing from the effects registry`);
 }
-assert(ALIGN_LOOKS.length >= 9, 'The Align one-click looks must be available');
 assert.deepEqual(resolveCardOverrides({ cardRatio: '1:1', scale: 100 }, 0.8), {
   scale: 100, scaleX: Math.sqrt(1 / 0.8), scaleY: Math.sqrt(0.8), offsetX: 0, offsetY: 0, rotation: 0,
 });

@@ -13,10 +13,9 @@ import {
   type ProjectMode,
   type ProjectMeta,
 } from '@/lib/projects';
-import { idbDelete } from '@/lib/assetDb';
 import { capturePoster, copyPoster, deletePoster } from '@/lib/projectPoster';
 import { resetSaveStatus } from '@/lib/saveStatus';
-import { flushScene, setAutosaveTarget } from '@/lib/scenePersist';
+import { flushScene, flushSceneResult, setAutosaveTarget } from '@/lib/scenePersist';
 import {
   deleteProjectThreeD,
   flushThreeD,
@@ -71,7 +70,9 @@ const DEFAULT_NAME = 'Default project';
  */
 function flushProject(meta: ProjectMeta | undefined): boolean {
   if (!meta) return true;
-  flushScene();
+  if (flushSceneResult() === 'error') {
+    return false;
+  }
   flushThreeD();
   if (isStudioDirty() && !flushStudio()) {
     return false;
@@ -226,9 +227,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
           }));
         }
       }
+      resetHistory();
+      resetSaveStatus(Date.now());
     }
-    resetHistory();
-    if (wasActive) resetSaveStatus(Date.now());
     set(() => ({ projects: listProjects(), activeId: activeProjectId() }));
 
     if (deletedScene?.assets?.length) {

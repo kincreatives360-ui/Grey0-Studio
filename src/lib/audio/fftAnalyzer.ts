@@ -41,9 +41,9 @@ export function extractFFTBands(
     const hz = i * hzPerBin;
     sqSum += v * v;
     if (v > peak) peak = v;
-    if (hz < 250) { bassSum += v; bassCnt++; }
-    else if (hz < 2000) { midSum += v; midCnt++; }
-    else if (hz <= 16000) { trebleSum += v; trebleCnt++; }
+    if (i > 0 && hz >= 20 && hz < 250) { bassSum += v; bassCnt++; }
+    else if (hz >= 250 && hz < 2000) { midSum += v; midCnt++; }
+    else if (hz >= 2000 && hz <= 16000) { trebleSum += v; trebleCnt++; }
   }
 
   return {
@@ -55,6 +55,14 @@ export function extractFFTBands(
   };
 }
 
+// An HTMLMediaElement can only be bound to one MediaElementAudioSourceNode for
+// its entire lifetime. Cache the context + source per element so re-attaching
+// never throws InvalidStateError and silently mutes playback.
+const mediaElementCache = new WeakMap<
+  HTMLMediaElement,
+  { ctx: AudioContext; sourceNode: MediaElementAudioSourceNode }
+>();
+
 /**
  * Live Web Audio AnalyserNode wrapper that attaches to an HTMLAudioElement
  * or AudioNode and samples frequency bands on demand.
@@ -64,6 +72,7 @@ export class LiveAudioFFTAnalyzer {
   private analyser: AnalyserNode | null = null;
   private bins: Uint8Array<ArrayBuffer> | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
+  private ownedContext = false;
   private smoothing = 0.78;
   private lastFrame: AudioFFTFrame = SILENT_FFT_FRAME;
 
@@ -73,13 +82,24 @@ export class LiveAudioFFTAnalyzer {
     if (!AudioCtx) return false;
     try {
       this.dispose();
-      this.ctx = new AudioCtx();
+      let cached = mediaElementCache.get(el);
+      if (!cached || cached.ctx.state === 'closed') {
+        const ctx = new AudioCtx();
+        const sourceNode = ctx.createMediaElementSource(el);
+        cached = { ctx, sourceNode };
+        mediaElementCache.set(el, cached);
+      }
+      this.ctx = cached.ctx;
+      this.sourceNode = cached.sourceNode;
+      this.ownedContext = false;
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = fftSize;
       this.analyser.smoothingTimeConstant = this.smoothing;
-      this.sourceNode = this.ctx.createMediaElementSource(el);
       this.sourceNode.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
       this.bins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
       return true;
     } catch {
@@ -90,19 +110,29 @@ export class LiveAudioFFTAnalyzer {
 
   sample(): AudioFFTFrame {
     if (!this.analyser || !this.bins || !this.ctx) return this.lastFrame;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
     this.analyser.getByteFrequencyData(this.bins);
     this.lastFrame = extractFFTBands(this.bins, this.ctx.sampleRate);
     return this.lastFrame;
   }
 
   dispose(): void {
-    try { this.sourceNode?.disconnect(); } catch { /* noop */ }
+    try {
+      if (this.sourceNode && this.analyser) {
+        this.sourceNode.disconnect(this.analyser);
+      }
+    } catch { /* noop */ }
     try { this.analyser?.disconnect(); } catch { /* noop */ }
-    try { void this.ctx?.close(); } catch { /* noop */ }
+    if (this.ownedContext && this.ctx && this.ctx.state !== 'closed') {
+      void this.ctx.close().catch(() => {});
+    }
     this.sourceNode = null;
     this.analyser = null;
     this.ctx = null;
     this.bins = null;
+    this.ownedContext = false;
     this.lastFrame = SILENT_FFT_FRAME;
   }
 }

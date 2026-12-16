@@ -232,7 +232,7 @@ finalPose = board(i) ⊕ Σ(layers)
   interaction: the neighbours on the \`${b.hoverSide}\` side open to reveal the
   focused card, plus an optional Stack-01 lift (\`liftOn\`).
 
-Swap \`scene.activeTemplateId\` in \`config.ts\` to any id in \`scene/index.ts\`.
+Swap \`scene.activeTemplateId\` in \`config.ts\` to any id in \`scene/registry.ts\`.
 
 ## Extend it (add a scene layer)
 

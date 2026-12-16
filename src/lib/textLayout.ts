@@ -47,7 +47,8 @@ export function layoutKineticUnits(
   const lines = text.split('\n');
   const ctx = getMeasureCtx();
   if (ctx) {
-    ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+    const safeFamily = fontFamily.replace(/"/g, '').trim() || 'Inter';
+    ctx.font = `${fontWeight} ${fontSize}px "${safeFamily}", Inter, sans-serif`;
   }
   const measure = (str: string): number => {
     if (!str) return 0;
@@ -75,19 +76,27 @@ export function layoutKineticUnits(
     if (mode === 'char') {
       const words = [...line.matchAll(/\S+/g)];
       let wordCursor = 0;
-      for (let c = 0; c < line.length; c++) {
-        const char = line[c];
+      const chars = Array.from(line);
+      let left = 0;
+      let prefix = '';
+      let utf16Offset = 0;
+      for (let c = 0; c < chars.length; c++) {
+        const char = chars[c];
         const tIndex = timingCounter++;
-        const left = measure(line.slice(0, c));
-        const right = measure(line.slice(0, c + 1));
+        prefix += char;
+        const right = measure(prefix);
         const charW = Math.max(1, right - left);
-        while (wordCursor < words.length && c >= words[wordCursor].index! + words[wordCursor][0].length) {
+        while (wordCursor < words.length && utf16Offset >= words[wordCursor].index! + words[wordCursor][0].length) {
           wordCursor++;
         }
         const curWord = words[wordCursor];
-        const inWord = curWord && c >= curWord.index! && c < curWord.index! + curWord[0].length;
+        const inWord = curWord && utf16Offset >= curWord.index! && utf16Offset < curWord.index! + curWord[0].length;
         const wordIndex = inWord ? wordCursor : -1;
         const word = inWord ? curWord : undefined;
+        const curLeft = left;
+        left = right;
+        const curOffset = utf16Offset;
+        utf16Offset += char.length;
         if (/\s/.test(char)) {
           // whitespace occupies timing, but do not create a rendered unit
           continue;
@@ -97,11 +106,11 @@ export function layoutKineticUnits(
           charIndex: c,
           timingIndex: tIndex,
           lineIndex,
-          lineLength: line.length,
+          lineLength: chars.length,
           wordIndex: Math.max(0, wordIndex),
-          wordCharIndex: word ? c - word.index! : 0,
+          wordCharIndex: word ? curOffset - word.index! : 0,
           wordLength: word?.[0].length ?? 1,
-          restX: lineStartX + left + charW / 2,
+          restX: lineStartX + curLeft + charW / 2,
           restY: lineCenterY,
           width: charW,
           height: lineHeightPx,

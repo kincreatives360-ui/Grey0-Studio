@@ -34,7 +34,8 @@ const cache = new Map<string, Filter[]>();
 
 /** Um filtro por PASSE desta instancia, na ordem em que rodam. */
 export function pixiFiltersFor(effect: Effect, instanceId = effect.meta.id): Filter[] {
-  const hit = cache.get(instanceId);
+  const key = `${instanceId}:${effect.meta.id}`;
+  const hit = cache.get(key);
   if (hit) return hit;
 
   const filtros = passesOf(effect).map((pass, i) => {
@@ -57,7 +58,7 @@ export function pixiFiltersFor(effect: Effect, instanceId = effect.meta.id): Fil
     return new Filter({ glProgram: programa, resources: { fxUniforms: uniforms } });
   });
 
-  cache.set(instanceId, filtros);
+  cache.set(key, filtros);
   return filtros;
 }
 
@@ -68,11 +69,12 @@ export function pixiFilterFor(effect: Effect, instanceId = effect.meta.id): Filt
 
 /** Solta os filtros de instancias que sairam da cena. */
 export function dropPixiFilters(vivas: Set<string>): void {
-  for (const id of [...cache.keys()]) {
-    if (!vivas.has(id)) {
-      const filters = cache.get(id);
+  for (const key of [...cache.keys()]) {
+    const instanceId = key.split(':')[0];
+    if (!vivas.has(key) && !vivas.has(instanceId)) {
+      const filters = cache.get(key);
       filters?.forEach((f) => { try { f.destroy(); } catch {} });
-      cache.delete(id);
+      cache.delete(key);
     }
   }
 }

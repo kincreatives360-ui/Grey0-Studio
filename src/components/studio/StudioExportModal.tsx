@@ -41,11 +41,17 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
 
   const jobsRef = useRef<RenderQueueJob[]>([]);
   jobsRef.current = jobs;
+  const cancelledRef = useRef(false);
+  const mountedRef = useRef(true);
   const modalRef = useRef<HTMLDivElement>(null);
   useFocusTrap(modalRef, { onEscape: onClose });
 
   useEffect(() => {
+    mountedRef.current = true;
+    cancelledRef.current = false;
     return () => {
+      mountedRef.current = false;
+      cancelledRef.current = true;
       revokeJobOutputs(jobsRef.current);
     };
   }, []);
@@ -70,6 +76,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   };
 
   const updateJob = (jobId: string, patch: Partial<RenderQueueJob>) => {
+    if (!mountedRef.current) return;
     setJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, ...patch } : j)));
   };
 
@@ -77,6 +84,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
     if (running) return;
     const pending = jobsRef.current.filter((j) => j.status === 'queued');
     if (pending.length === 0) return;
+    cancelledRef.current = false;
     setRunning(true);
 
     const activeShot =
@@ -84,11 +92,14 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
     const assetRefs = assets.map((a) => ({ id: a.id, name: a.name, url: a.url, visible: a.visible }));
 
     for (const job of pending) {
+      if (cancelledRef.current) break;
       updateJob(job.id, { status: 'rendering', progress: 0, error: undefined });
       const canvas = document.createElement('canvas');
       canvas.width = job.width;
       canvas.height = job.height;
       const renderer = new StudioRenderer3D();
+      let stream: MediaStream | null = null;
+      let recorder: MediaRecorder | null = null;
 
       try {
         renderer.init(canvas, job.width, job.height);
@@ -101,11 +112,20 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
           const blob = await new Promise<Blob>((resolve, reject) =>
             canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG capture failed'))), 'image/png'),
           );
+          if (cancelledRef.current || !mountedRef.current) break;
           const url = URL.createObjectURL(blob);
           updateJob(job.id, { status: 'done', progress: 1, outputUrl: url });
         } else {
           if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
             throw new Error('MediaRecorder / captureStream is not supported in this browser.');
+          }
+          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+            ? 'video/webm;codecs=vp9'
+            : MediaRecorder.isTypeSupported('video/webm')
+              ? 'video/webm'
+              : '';
+          if (!mime) {
+            throw new Error('WebM recording is not supported in this browser.');
           }
           const tl = resolveCompositionTimeline(scaledComp);
           const totalFrames =
@@ -113,22 +133,21 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
               ? Math.max(1, tl.totalFrames)
               : Math.max(1, Math.round((activeShot?.durationSec ?? 4) * job.fps));
 
-          const stream = canvas.captureStream(job.fps);
-          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-            ? 'video/webm;codecs=vp9'
-            : 'video/webm';
-          const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+          stream = canvas.captureStream(job.fps);
+          recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
           const chunks: Blob[] = [];
           recorder.ondataavailable = (ev) => {
             if (ev.data.size > 0) chunks.push(ev.data);
           };
-          const finished = new Promise<Blob>((resolve) => {
-            recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
+          const finished = new Promise<Blob>((resolve, reject) => {
+            recorder!.onstop = () => resolve(new Blob(chunks, { type: mime }));
+            recorder!.onerror = () => reject(new Error('MediaRecorder failed during export.'));
           });
 
           recorder.start();
           const frameMs = Math.max(8, Math.round(1000 / job.fps));
           for (let f = 0; f < totalFrames; f++) {
+            if (cancelledRef.current) break;
             if (job.scope === 'sequence') {
               const res = resolveCompositionFrame(scaledComp, f);
               if (res.kind === 'morph') {
@@ -156,19 +175,28 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
             await new Promise((r) => window.setTimeout(r, frameMs));
           }
 
-          recorder.stop();
+          if (recorder.state !== 'inactive') recorder.stop();
           const blob = await finished;
+          if (cancelledRef.current || !mountedRef.current) break;
           const url = URL.createObjectURL(blob);
           updateJob(job.id, { status: 'done', progress: 1, outputUrl: url });
         }
       } catch (err: any) {
         updateJob(job.id, { status: 'error', error: err?.message ?? 'Render failed' });
       } finally {
+        if (recorder && recorder.state !== 'inactive') {
+          try { recorder.stop(); } catch {}
+        }
+        if (stream) {
+          stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+        }
         renderer.destroy();
+        canvas.width = 0;
+        canvas.height = 0;
       }
     }
 
-    setRunning(false);
+    if (mountedRef.current) setRunning(false);
   };
 
   const handleImportArchive = async (file: File) => {

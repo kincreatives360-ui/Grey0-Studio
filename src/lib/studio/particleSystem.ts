@@ -53,10 +53,12 @@ export function evaluateParticleAtTime(
   timeSec: number,
   cfg: ParticleEmitterConfig,
 ): ParticleSample {
-  const s0 = cfg.seed * 7919 + index * 104729;
-  const phaseOffset = hash01(s0 + 1) * Math.max(0.25, cfg.lifetimeSec);
-  const life = Math.max(0.25, cfg.lifetimeSec);
-  const age = ((timeSec + phaseOffset) % life + life) % life;
+  const safeLife = Number.isFinite(cfg.lifetimeSec) ? Math.max(0.25, cfg.lifetimeSec) : 3;
+  const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
+  const s0 = (Number.isFinite(cfg.seed) ? cfg.seed : 1) * 7919 + index * 104729;
+  const phaseOffset = hash01(s0 + 1) * safeLife;
+  const life = safeLife;
+  const age = ((safeTime + phaseOffset) % life + life) % life;
   const norm = age / life;
 
   const baseX = (hash01(s0 + 2) - 0.5) * cfg.spreadX;

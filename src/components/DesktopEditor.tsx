@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
-import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type } from 'lucide-react';
+import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import AssetsPanel from '@/components/AssetsPanel';
 
@@ -42,6 +42,15 @@ import SceneColorsPanel from '@/components/SceneColorsPanel';
 import { ExportIcon } from '@/components/EditorIcons';
 import { use3DStore } from '@/store/use3DStore';
 import { useUIStore } from '@/store/useUIStore';
+import { useStudioStore } from '@/store/useStudioStore';
+import { useProjectStore } from '@/store/useProjectStore';
+import {
+  flushStudio,
+  getStudioSaveTarget,
+  readProjectStudio,
+  setStudioSaveTarget,
+  startStudioAutosave,
+} from '@/lib/studioPersist';
 import { getRendererInstance } from '@/lib/rendererInstance';
 import { useWebStore } from '@/store/useWebStore';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -55,14 +64,23 @@ const WebStage = lazy(() => import('@/components/WebStage'));
 const BoardStage = lazy(() => import('@/components/BoardStage'));
 const WebCodeModal = lazy(() => import('@/components/WebCodeModal'));
 const ProjectsPanel = lazy(() => import('@/components/ProjectsPanel'));
+const StudioOutliner = lazy(() => import('@/components/studio/StudioOutliner'));
+const StudioViewport = lazy(() => import('@/components/studio/StudioViewport'));
+const StudioNodeGraph = lazy(() => import('@/components/studio/StudioNodeGraph'));
+const StudioInspector = lazy(() => import('@/components/studio/StudioInspector'));
+const StudioShotBar = lazy(() => import('@/components/studio/StudioShotBar'));
+const StudioTemplateModal = lazy(() => import('@/components/studio/StudioTemplateModal'));
+const StudioExportModal = lazy(() => import('@/components/studio/StudioExportModal'));
 
 export default function DesktopEditor() {
   const nav = useUIStore((s) => s.nav);
+  const setNav = useUIStore((s) => s.setNav);
   const codeOpen = useWebStore((s) => s.codeOpen);
   const safeArea = useSceneStore((s) => s.safeArea);
   const toggleSafeArea = useSceneStore((s) => s.toggleSafeArea);
   const timelineMode = useSceneStore((s) => s.timelineMode);
   const isFullWidthTimeline = timelineMode === 'fullwidth';
+  const isStudio = nav === 'studio';
   const is3D = nav === '3d';
   const isWeb = nav === 'web';
   const isBoard = nav === 'board';
@@ -70,7 +88,56 @@ export default function DesktopEditor() {
   const activeTrack = useSceneStore((s) => s.tracks.find((t) => t.id === s.activeTrackId));
   const selectedCardId = useSceneStore((s) => s.selectedCardId);
 
+  const studioViewMode = useStudioStore((s) => s.viewMode);
+  const loadTemplateIntoActiveShot = useStudioStore((s) => s.loadTemplateIntoActiveShot);
+  const activeProjectId = useProjectStore((s) => s.activeId);
+
   const [showExportDialog, setShowExportDialog] = useState(false);
+  const [studioTemplatesOpen, setStudioTemplatesOpen] = useState(false);
+
+  // Hydrate Studio composition & start autosave when in Studio mode
+  useEffect(() => {
+    if (!isStudio) return;
+    const targetId = activeProjectId ?? getStudioSaveTarget() ?? 'default';
+    const existing = readProjectStudio(targetId);
+    if (existing) {
+      const currentComp = useStudioStore.getState().composition;
+      let isSameContent = false;
+      try {
+        isSameContent = JSON.stringify(currentComp) === JSON.stringify(existing);
+      } catch {
+        isSameContent = false;
+      }
+      if (!isSameContent) {
+        useStudioStore.getState().loadComposition(existing);
+      }
+      setStudioSaveTarget(targetId, existing);
+    } else {
+      const comp = useStudioStore.getState().composition;
+      const shot = comp.shots.find((s) => s.id === comp.activeShotId) ?? comp.shots[0];
+      if (shot && shot.layers.length === 0 && shot.frames.length === 0) {
+        loadTemplateIntoActiveShot('orbit-01');
+      }
+      setStudioSaveTarget(targetId, useStudioStore.getState().composition);
+    }
+    const stopAutosave = startStudioAutosave();
+    const onBeforeUnload = () => {
+      flushStudio();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      flushStudio();
+      stopAutosave();
+    };
+  }, [isStudio, activeProjectId, loadTemplateIntoActiveShot]);
+
+  const switchEditorMode = useCallback((mode: 'library' | 'studio') => {
+    setNav(mode);
+    try {
+      window.history.pushState(null, '', mode === 'studio' ? '/studio' : '/library');
+    } catch { /* fallback */ }
+  }, [setNav]);
 
   const [collapsedPanels, setCollapsedPanels] = useState<Record<string, boolean>>(() => {
     if (typeof window !== 'undefined') {
@@ -299,21 +366,27 @@ export default function DesktopEditor() {
             </button>
           ) : (
             <>
-              <button type="button" className={`floating-dock-item ${!collapsedPanels.templates ? 'active' : ''}`} onClick={() => setPanelCollapsed('templates', false)} title="Open Library">
-                <Library size={13} /><span>Library</span>
+              <button type="button" className={`floating-dock-item ${!collapsedPanels.templates ? 'active' : ''}`} onClick={() => setPanelCollapsed('templates', false)} title={isStudio ? 'Open Scene & Canvas Panel' : 'Open Library'}>
+                <Library size={13} /><span>{isStudio ? 'Scene' : 'Library'}</span>
               </button>
               <button type="button" className={`floating-dock-item ${!collapsedPanels.right ? 'active' : ''}`} onClick={() => selectRightTab(rightTab)} title="Open Inspector">
                 <Sliders size={13} /><span>Inspector</span>
               </button>
-              <button type="button" className={`floating-dock-item ${isCanvasFocus ? 'active' : ''}`} onClick={toggleCanvasFocus} title={isCanvasFocus ? 'Show Library and Inspector' : 'Focus Canvas'}>
-                <Focus size={13} /><span>Focus</span>
-              </button>
+              {isStudio ? (
+                <button type="button" className="floating-dock-item" onClick={() => setStudioTemplatesOpen(true)} title="Load Template into Studio Shot">
+                  <Sparkles size={13} /><span>Templates</span>
+                </button>
+              ) : (
+                <button type="button" className={`floating-dock-item ${isCanvasFocus ? 'active' : ''}`} onClick={toggleCanvasFocus} title={isCanvasFocus ? 'Show Library and Inspector' : 'Focus Canvas'}>
+                  <Focus size={13} /><span>Focus</span>
+                </button>
+              )}
               <details className="workspace-more-menu">
                 <summary className="floating-dock-item" aria-label="More workspace tools"><MoreHorizontal size={14} /><span>More</span></summary>
                 <div className="workspace-more-menu-body">
                   <button type="button" className="floating-dock-item" onClick={() => togglePanel('timeline')}><Clock size={13} /><span>{collapsedPanels.timeline ? 'Show timeline' : 'Hide timeline'}</span></button>
                   <button type="button" className="floating-dock-item" onClick={resetAllPositions}><RotateCcw size={12} /><span>Reset layout</span></button>
-                  <button type="button" className="floating-dock-item" onClick={copyCurrentFrame}>{copiedFrame ? <Check size={13} /> : <Copy size={13} />}<span>{copiedFrame ? 'Copied PNG' : 'Copy PNG'}</span></button>
+                  {!isStudio && <button type="button" className="floating-dock-item" onClick={copyCurrentFrame}>{copiedFrame ? <Check size={13} /> : <Copy size={13} />}<span>{copiedFrame ? 'Copied PNG' : 'Copy PNG'}</span></button>}
                   <button type="button" className={`floating-dock-item ${safeArea ? 'active' : ''}`} onClick={toggleSafeArea}><span className="workspace-menu-glyph">▧</span><span>{safeArea ? 'Hide safe guides' : 'Show safe guides'}</span></button>
                   <button type="button" className="floating-dock-item" onClick={toggleFullscreen}><span className="workspace-menu-glyph">⛶</span><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
                   <button type="button" className="floating-dock-item" onClick={() => setTourRequest((count) => count + 1)}><span className="workspace-menu-glyph">?</span><span>Quick tour</span></button>
@@ -323,7 +396,31 @@ export default function DesktopEditor() {
             </>
           )}
         </div>
-        <div className="workspace-topbar-group">
+
+        {/* Center Mode Switcher: Classic | Studio */}
+        <div className="workspace-mode-tabs" role="tablist" aria-label="Editor Mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isStudio}
+            className={`workspace-mode-tab ${!isStudio ? 'is-active' : ''}`}
+            onClick={() => switchEditorMode('library')}
+          >
+            Classic
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isStudio}
+            className={`workspace-mode-tab ${isStudio ? 'is-active' : ''}`}
+            onClick={() => switchEditorMode('studio')}
+          >
+            <Sparkles size={11} />
+            <span>Studio</span>
+          </button>
+        </div>
+
+        <div className="workspace-topbar-group workspace-topbar-right">
           <SaveStatusIndicator />
           <HistoryControls className="topbar-history" />
           <IconRail variant="topbar" />
@@ -332,10 +429,20 @@ export default function DesktopEditor() {
 
       {/* Main Workspace Grid */}
       <div className="docked-workspace">
-        {/* 1. Docked Left Panel (Library / Canvas Settings / Text) */}
+        {/* 1. Docked Left Panel (Library / Canvas Settings / Text — or Scene / Canvas / Media in Studio) */}
         <DockedPanel
           id="templates"
-          title={leftTab === 'canvas' ? 'Canvas Settings' : leftTab === 'text' ? 'Text' : is3D ? 'Effects 3D' : 'Library'}
+          title={
+            leftTab === 'canvas'
+              ? 'Canvas & Background'
+              : leftTab === 'text'
+                ? (isStudio ? 'Media' : 'Text')
+                : isStudio
+                  ? 'Studio Scene'
+                  : is3D
+                    ? 'Effects 3D'
+                    : 'Library'
+          }
           isCollapsed={collapsedPanels.templates}
           onToggleCollapse={() => togglePanel('templates')}
           resizeDirection="right"
@@ -347,9 +454,9 @@ export default function DesktopEditor() {
           <div className="inspector-tabs-wrap">
             <div className="tabs" role="tablist" aria-label="Left panel sections">
               {([
-                ['library', is3D ? '3D' : 'Library'],
+                ['library', isStudio ? 'Scene' : is3D ? '3D' : 'Library'],
                 ['canvas', 'Canvas'],
-                ['text', 'Text'],
+                ['text', isStudio ? 'Media' : 'Text'],
               ] as [LeftPanelTab, string][]).map(([id, label]) => (
                 <button
                   key={id}
@@ -376,15 +483,23 @@ export default function DesktopEditor() {
                 )}
               </>
             ) : leftTab === 'text' ? (
-              <>
-                <HeadingPanel defaultOpen />
-                {activeTrack?.kind === 'text' && (
-                  <>
-                    <div className="hairline" />
-                    <HeadingInspector track={activeTrack} />
-                  </>
-                )}
-              </>
+              isStudio ? (
+                <AssetsPanel />
+              ) : (
+                <>
+                  <HeadingPanel defaultOpen />
+                  {activeTrack?.kind === 'text' && (
+                    <>
+                      <div className="hairline" />
+                      <HeadingInspector track={activeTrack} />
+                    </>
+                  )}
+                </>
+              )
+            ) : isStudio ? (
+              <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading scene tree…</div>}>
+                <StudioOutliner />
+              </Suspense>
             ) : is3D ? (
               <Effects3DPanel />
             ) : (
@@ -436,7 +551,12 @@ export default function DesktopEditor() {
           {/* Main Stage */}
           <div ref={stageRef} className={`docked-stage-area ${isFullscreen ? 'stage-fullscreen-override' : ''}`}>
             <Suspense fallback={<div className="docked-stage-loader" style={{ display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}><div className="skeleton-spinner" /></div>}>
-              {isBoard ? (
+              {isStudio ? (
+                <div className={`st-center is-${studioViewMode}`} style={{ width: '100%', height: '100%' }}>
+                  {studioViewMode !== 'graph' && <StudioViewport />}
+                  {studioViewMode !== 'studio' && <StudioNodeGraph />}
+                </div>
+              ) : isBoard ? (
                 <BoardStage />
               ) : isWeb ? (
                 <WebStage />
@@ -473,7 +593,7 @@ export default function DesktopEditor() {
                 </button>
               </div>
             )}
-            {!isProjects && (
+            {!isProjects && !isStudio && (
               <div className="stage-hover-actions" role="toolbar" aria-label="Canvas quick actions">
                 <button
                   type="button"
@@ -495,14 +615,31 @@ export default function DesktopEditor() {
                 </button>
               </div>
             )}
-            <StageTransformOverlay />
-            <MaskPaintOverlay />
+            {!isStudio && !isBoard && !isWeb && !is3D && (
+              <>
+                <StageTransformOverlay />
+                <MaskPaintOverlay />
+              </>
+            )}
           </div>
 
-          {/* Bottom Compact Timeline (shown in center column in compact mode) */}
+          {/* Shared Bottom Compact Timeline (same instance for Classic & Studio) */}
           {!isFullWidthTimeline && !collapsedPanels.timeline && (
             <div className="center-compact-timeline-container">
-              <Timeline showExport={false} extra={isWeb ? <WebSourceBar /> : isBoard ? <BoardExportBar /> : undefined} />
+              <Timeline
+                showExport={false}
+                extra={
+                  isStudio ? (
+                    <Suspense fallback={null}>
+                      <StudioShotBar />
+                    </Suspense>
+                  ) : isWeb ? (
+                    <WebSourceBar />
+                  ) : isBoard ? (
+                    <BoardExportBar />
+                  ) : undefined
+                }
+              />
             </div>
           )}
         </div>
@@ -512,17 +649,19 @@ export default function DesktopEditor() {
           id="right"
           className="right controls"
           title={
-            is3D
-              ? (rightTab === 'motion' || rightTab === 'style' ? '3D Controls' : '3D Settings')
-              : isBoard
-                ? (rightTab === 'motion' || rightTab === 'style' ? 'Board Controls' : 'Board Settings')
-                : isWeb
-                  ? (rightTab === 'motion' || rightTab === 'style' ? 'Web Selection' : 'Web Scene')
-                  : rightTab === 'style'
-                    ? 'Style'
-                    : rightTab === 'media'
-                      ? 'Media'
-                      : 'Motion'
+            isStudio
+              ? (rightTab === 'style' ? 'Effects & Style' : 'Studio Inspector')
+              : is3D
+                ? (rightTab === 'motion' || rightTab === 'style' ? '3D Controls' : '3D Settings')
+                : isBoard
+                  ? (rightTab === 'motion' || rightTab === 'style' ? 'Board Controls' : 'Board Settings')
+                  : isWeb
+                    ? (rightTab === 'motion' || rightTab === 'style' ? 'Web Selection' : 'Web Scene')
+                    : rightTab === 'style'
+                      ? 'Style'
+                      : rightTab === 'media'
+                        ? 'Media'
+                        : 'Motion'
           }
           isCollapsed={collapsedPanels.right}
           onToggleCollapse={() => togglePanel('right')}
@@ -536,7 +675,7 @@ export default function DesktopEditor() {
               type="button"
               className="docked-export-btn"
               onClick={() => setShowExportDialog(true)}
-              title="Export scene (Video, GIF, PNG)"
+              title={isStudio ? 'Batch Render Queue & .grey0 Archive' : 'Export scene (Video, GIF, PNG)'}
             >
               <ExportIcon size={14} />
               <span>Export</span>
@@ -545,7 +684,28 @@ export default function DesktopEditor() {
         >
           {/* Tabs bar */}
           <div className="inspector-tabs-wrap">
-            {is3D || isWeb || isBoard ? (
+            {isStudio ? (
+              <div className="tabs" role="tablist" aria-label="Studio Inspector sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab !== 'style'}
+                  className={`tab ${rightTab !== 'style' ? 'active' : ''}`}
+                  onClick={() => selectRightTab('motion')}
+                >
+                  Inspector
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === 'style'}
+                  className={`tab ${rightTab === 'style' ? 'active' : ''}`}
+                  onClick={() => selectRightTab('style')}
+                >
+                  Effects &amp; Style
+                </button>
+              </div>
+            ) : is3D || isWeb || isBoard ? (
               <div className="tabs" role="tablist" aria-label="Inspector sections">
                 <button
                   type="button"
@@ -590,7 +750,19 @@ export default function DesktopEditor() {
 
           {/* Panel content based on active tab */}
           <div style={{ flex: 1, minHeight: 0 }}>
-            {is3D ? (
+            {isStudio ? (
+              rightTab === 'style' ? (
+                <>
+                  <EffectsPanel />
+                  <div className="hairline" />
+                  <SceneColorsPanel />
+                </>
+              ) : (
+                <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading Studio Inspector…</div>}>
+                  <StudioInspector />
+                </Suspense>
+              )
+            ) : is3D ? (
               rightTab === 'motion' || rightTab === 'style' ? (
                 <>
                   <ModelControl />
@@ -642,10 +814,23 @@ export default function DesktopEditor() {
         </DockedPanel>
       </div>
 
-      {/* Full-Window Width Timeline Bar (when in full-width mode) */}
+      {/* Shared Full-Window Width Timeline Bar (same instance for Classic & Studio) */}
       {isFullWidthTimeline && !collapsedPanels.timeline && (
         <div className="docked-fullwidth-timeline-wrap">
-          <Timeline showExport={false} extra={isWeb ? <WebSourceBar /> : isBoard ? <BoardExportBar /> : undefined} />
+          <Timeline
+            showExport={false}
+            extra={
+              isStudio ? (
+                <Suspense fallback={null}>
+                  <StudioShotBar />
+                </Suspense>
+              ) : isWeb ? (
+                <WebSourceBar />
+              ) : isBoard ? (
+                <BoardExportBar />
+              ) : undefined
+            }
+          />
         </div>
       )}
 
@@ -673,7 +858,16 @@ export default function DesktopEditor() {
 
       {showExportDialog && (
         <Suspense fallback={null}>
-          <ExportDialog onClose={() => setShowExportDialog(false)} />
+          {isStudio ? (
+            <StudioExportModal onClose={() => setShowExportDialog(false)} />
+          ) : (
+            <ExportDialog onClose={() => setShowExportDialog(false)} />
+          )}
+        </Suspense>
+      )}
+      {studioTemplatesOpen && (
+        <Suspense fallback={null}>
+          <StudioTemplateModal onClose={() => setStudioTemplatesOpen(false)} />
         </Suspense>
       )}
       <AppTour

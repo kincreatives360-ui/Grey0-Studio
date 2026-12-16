@@ -98,8 +98,9 @@ export function resolveCompositionFrame(
   globalFrame: number,
 ): ResolvedCompositionFrame {
   const tl = resolveCompositionTimeline(comp);
-  const f = ((globalFrame % tl.totalFrames) + tl.totalFrames) % tl.totalFrames;
-  const fps = Math.max(1, comp.fps);
+  const safeFrame = Number.isFinite(globalFrame) ? globalFrame : 0;
+  const f = ((safeFrame % tl.totalFrames) + tl.totalFrames) % tl.totalFrames;
+  const fps = Math.max(1, Number.isFinite(comp.fps) ? comp.fps : 30);
 
   for (const seg of tl.segments) {
     if (f >= seg.startFrame && f < seg.endFrame) {
@@ -111,7 +112,7 @@ export function resolveCompositionFrame(
         const fromShot = comp.shots.find((s) => s.id === seg.fromShotId) ?? comp.shots[0];
         const toShot = comp.shots.find((s) => s.id === seg.toShotId) ?? comp.shots[0];
         const span = Math.max(1, seg.endFrame - seg.startFrame);
-        const progress = clamp((f - seg.startFrame) / span, 0, 1);
+        const progress = span > 1 ? clamp((f - seg.startFrame) / (span - 1), 0, 1) : 1;
         const fromEnd = Math.max(0, Math.round(fromShot.durationSec * fps) - 1);
         return {
           kind: 'morph',

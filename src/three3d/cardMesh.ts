@@ -163,7 +163,8 @@ export function makeCornerPeelGeometry(
     : vertex.x * nx + vertex.y * ny - foldN;
   const intersection = (a: PeelVertex, b: PeelVertex): PeelVertex => {
     const da = signedDistance(a), db = signedDistance(b);
-    const t = da / (da - db);
+    const denom = da - db;
+    const t = Math.abs(denom) > 1e-9 ? Math.max(0, Math.min(1, da / denom)) : 0.5;
     return {
       x: a.x + (b.x - a.x) * t,
       y: a.y + (b.y - a.y) * t,

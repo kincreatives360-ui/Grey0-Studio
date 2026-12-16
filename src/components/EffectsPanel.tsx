@@ -10,7 +10,6 @@ import { ControlRow, controlVisible } from './Controls';
 import { useMobileInteractions } from './MobileInteractions';
 import CollapsibleSection from './CollapsibleSection';
 import AppDropdown from './AppDropdown';
-import { ALIGN_LOOKS } from '@/lib/alignLooks';
 
 function MobileEffectCard({
   effect,
@@ -54,8 +53,6 @@ export default function EffectsPanel() {
   const toggleEffect = useSceneStore((s) => s.toggleEffect);
   const reorderEffects = useSceneStore((s) => s.reorderEffects);
   const setEffectValue = useSceneStore((s) => s.setEffectValue);
-  const background = useSceneStore((s) => s.background);
-  const setBackground = useSceneStore((s) => s.setBackground);
   const [pick, setPick] = useState(effectList[0]?.meta.id ?? '');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragArmedIdx, setDragArmedIdx] = useState<number | null>(null);
@@ -68,38 +65,8 @@ export default function EffectsPanel() {
     if (from >= 0 && to >= 0) reorderEffects(from, to);
   };
 
-  const applyLook = (look: typeof ALIGN_LOOKS[number]) => {
-    effects.filter((effect) => effect.effectId.startsWith('align-')).forEach((effect) => removeEffect(effect.instanceId));
-    look.effects.forEach(([id, values]) => addEffect(id, { ...effectDefaults(id), ...values }));
-    setBackground({ source: 'color', color: look.background[0], color2: look.background[1], gradient: true });
-  };
-
-  const alignEffectIds = effects.filter((e) => e.effectId.startsWith('align-')).map((e) => e.effectId);
-  const activeLookName = ALIGN_LOOKS.find((look) => {
-    const bgMatches = background.source === 'color' && background.gradient && background.color === look.background[0] && background.color2 === look.background[1];
-    if (!bgMatches) return false;
-    if (look.effects.length !== alignEffectIds.length) return false;
-    return look.effects.every(([id], idx) => alignEffectIds[idx] === id);
-  })?.name ?? null;
-
   return (
     <CollapsibleSection title="Effects" badge={<span className="badge">{effects.length}</span>}>
-      <div className="align-look-picker" aria-label="Align one-click looks" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 6, marginBottom: 10 }}>
-        {ALIGN_LOOKS.map((look) => {
-          const isActive = activeLookName === look.name;
-          return (
-            <button
-              key={look.name}
-              type="button"
-              className={`pill ${isActive ? 'active' : ''}`}
-              aria-pressed={isActive}
-              onClick={() => applyLook(look)}
-            >
-              {look.name}
-            </button>
-          );
-        })}
-      </div>
       <div className="effect-add">
         <AppDropdown
           ariaLabel="Add effect"

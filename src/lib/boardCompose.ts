@@ -63,9 +63,11 @@ export function composedPoseLayers(
     motionY += (cur.y - rest.y) * w * L.motionSign;
     // scale/skew are multiplicative/additive about each template's own rest pose
     // (may not be identity), so normalize against it before composing.
+    const rsx = rest.scaleX ?? 1;
+    const rsy = rest.scaleY ?? 1;
     scale *= 1 + ((rest.scale !== 0 ? cur.scale / rest.scale : 1) - 1) * w;
-    scaleX *= 1 + ((cur.scaleX ?? 1) / (rest.scaleX ?? 1) - 1) * w;
-    scaleY *= 1 + ((cur.scaleY ?? 1) / (rest.scaleY ?? 1) - 1) * w;
+    scaleX *= 1 + ((rsx !== 0 ? (cur.scaleX ?? 1) / rsx : 1) - 1) * w;
+    scaleY *= 1 + ((rsy !== 0 ? (cur.scaleY ?? 1) / rsy : 1) - 1) * w;
     rotation += (cur.rotation - rest.rotation) * w;
     skewX += ((cur.skewX ?? 0) - (rest.skewX ?? 0)) * w;
     skewY += ((cur.skewY ?? 0) - (rest.skewY ?? 0)) * w;
@@ -135,8 +137,8 @@ export function composedPose(
     // (which may not be identity), so normalize the motion against it before
     // composing onto the board's scale.
     scale: lerp(base.scale, base.scale * (rest.scale !== 0 ? cur.scale / rest.scale : 1)),
-    scaleX: lerp(base.scaleX ?? 1, (base.scaleX ?? 1) * ((cur.scaleX ?? 1) / (rest.scaleX ?? 1))),
-    scaleY: lerp(base.scaleY ?? 1, (base.scaleY ?? 1) * ((cur.scaleY ?? 1) / (rest.scaleY ?? 1))),
+    scaleX: lerp(base.scaleX ?? 1, (base.scaleX ?? 1) * ((rest.scaleX ?? 1) !== 0 ? (cur.scaleX ?? 1) / (rest.scaleX ?? 1) : 1)),
+    scaleY: lerp(base.scaleY ?? 1, (base.scaleY ?? 1) * ((rest.scaleY ?? 1) !== 0 ? (cur.scaleY ?? 1) / (rest.scaleY ?? 1) : 1)),
     rotation: lerp(base.rotation, base.rotation + (cur.rotation - rest.rotation)),
     skewX: lerp(base.skewX ?? 0, (base.skewX ?? 0) + ((cur.skewX ?? 0) - (rest.skewX ?? 0))),
     skewY: lerp(base.skewY ?? 0, (base.skewY ?? 0) + ((cur.skewY ?? 0) - (rest.skewY ?? 0))),

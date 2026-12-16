@@ -1,84 +1,143 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { MousePointer, Move, RotateCw, Maximize2, Crosshair, LayoutGrid, Layers } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  MousePointer,
+  Move,
+  RotateCw,
+  Maximize2,
+  SplitSquareHorizontal,
+  Sparkles,
+  Camera,
+} from 'lucide-react';
 import { StudioRenderer3D, type GizmoMode } from '@/lib/studio/studioRenderer';
-import { AOV_PASS_OPTIONS, type AOVPassMode } from '@/lib/studio/aovPasses';
 import { resolveCompositionFrame, resolveCompositionTimeline } from '@/lib/studio';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
+import SafeZoneOverlay from '@/components/SafeZoneOverlay';
+
+const CAMERA_BOOKMARKS = [
+  { id: 'hero', label: 'Hero', az: 0.46, el: 0.18, zoom: 1.15 },
+  { id: 'iso', label: 'Iso', az: Math.PI / 4, el: 0.615, zoom: 1.35 },
+  { id: 'top', label: 'Top', az: 0, el: 1.48, zoom: 1.45 },
+  { id: 'low', label: 'Low', az: -0.32, el: -0.38, zoom: 1.12 },
+  { id: 'front', label: 'Front', az: 0, el: 0, zoom: 1.05 },
+] as const;
 
 interface StudioViewportProps {
-  frame: number;
-  playing: boolean;
-  onTickFrame: (nextFrame: number) => void;
+  /** Optional external frame/playing overrides; defaults to shared useSceneStore clock. */
+  frame?: number;
+  playing?: boolean;
+  onTickFrame?: (nextFrame: number) => void;
 }
 
-export default function StudioViewport({ frame, playing, onTickFrame }: StudioViewportProps) {
+export default function StudioViewport(props: StudioViewportProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<StudioRenderer3D | null>(null);
   const dragRef = useRef<{ x: number; y: number; moved: boolean; pan: boolean } | null>(null);
+  const wipeDragRef = useRef(false);
 
   const composition = useStudioStore((s) => s.composition);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectedCardIndex = useStudioStore((s) => s.selectedCardIndex);
   const cameraView = useStudioStore((s) => s.cameraView);
+  const setCameraView = useStudioStore((s) => s.setCameraView);
   const playbackScope = useStudioStore((s) => s.playbackScope);
+  const pickFocus = useStudioStore((s) => s.dofPickMode);
+  const setPickFocus = useStudioStore((s) => s.setDofPickMode);
   const selectLayer = useStudioStore((s) => s.selectLayer);
   const updateLayerTransform = useStudioStore((s) => s.updateLayerTransform);
   const updateCardOverride = useStudioStore((s) => s.updateCardOverride);
   const updateShotCamera = useStudioStore((s) => s.updateShotCamera);
+
+  // Shared Classic Scene Store — single source of truth for timeline, canvas, background & post-FX
+  const storeFrame = useSceneStore((s) => s.frame);
+  const storePlaying = useSceneStore((s) => s.playing);
+  const setStoreFrame = useSceneStore((s) => s.setFrame);
+  const sceneWidth = useSceneStore((s) => s.width);
+  const sceneHeight = useSceneStore((s) => s.height);
+  const sceneFps = useSceneStore((s) => s.fps);
+  const safeArea = useSceneStore((s) => s.safeArea);
   const assets = useSceneStore((s) => s.assets);
-  const bgColor = useSceneStore((s) => s.background.color || '#0c0c0f');
+  const background = useSceneStore((s) => s.background);
+  const effects = useSceneStore((s) => s.effects);
+
+  const frame = props.frame ?? storeFrame;
+  const playing = props.playing ?? storePlaying;
+  const onTickFrame = props.onTickFrame ?? setStoreFrame;
+
+  const activeFxCount = useMemo(() => effects.filter((e) => e.enabled).length, [effects]);
+
+  // Keep Studio composition dimensions & fps synchronized with Classic CanvasPanel
+  const effectiveComp = useMemo(
+    () => ({
+      ...composition,
+      width: sceneWidth || composition.width,
+      height: sceneHeight || composition.height,
+      fps: sceneFps || composition.fps,
+    }),
+    [composition, sceneWidth, sceneHeight, sceneFps],
+  );
 
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
-  const [pickFocus, setPickFocus] = useState(false);
-  const [quadView, setQuadView] = useState(false);
-  const [aovMode, setAovMode] = useState<AOVPassMode>('beauty');
+  const [fxBypass, setFxBypass] = useState(false);
+  const [fxWipeEnabled, setFxWipeEnabled] = useState(false);
+  const [fxWipeX, setFxWipeX] = useState(0.5);
+  const [activeBookmark, setActiveBookmark] = useState<string | null>(null);
 
   const frameRef = useRef(frame);
   frameRef.current = frame;
-  const bgColorRef = useRef(bgColor);
-  bgColorRef.current = bgColor;
+  const effectiveCompRef = useRef(effectiveComp);
+  effectiveCompRef.current = effectiveComp;
+  const backgroundRef = useRef(background);
+  backgroundRef.current = background;
+  const effectsRef = useRef(effects);
+  effectsRef.current = effects;
   const gizmoSuppressedRef = useRef(false);
 
-  const syncCurrentGizmo = useCallback((r: StudioRenderer3D) => {
-    const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
-    if (!shot) return;
-    const selLayer = shot.layers.find((l) => l.id === selectedLayerId);
-    if (selLayer && gizmoMode !== 'off' && !pickFocus) {
-      if (selLayer.kind === 'card-array' && selectedCardIndex !== null) {
-        const ov = selLayer.cardOverrides?.[selectedCardIndex];
-        r.syncGizmo(
-          gizmoMode,
-          {
-            x: ov?.x ?? 0,
-            y: ov?.y ?? 0,
-            z: ov?.z ?? 0,
-            rx: ov?.rx ?? 0,
-            ry: ov?.ry ?? 0,
-            rz: ov?.rz ?? 0,
-            scale: ov?.scale ?? 1,
-          },
-          (next) => updateCardOverride(selLayer.id, selectedCardIndex, next),
-        );
+  const syncCurrentGizmo = useCallback(
+    (r: StudioRenderer3D) => {
+      const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
+      if (!shot) return;
+      const selLayer = shot.layers.find((l) => l.id === selectedLayerId);
+      if (selLayer && gizmoMode !== 'off' && !pickFocus) {
+        if (selLayer.kind === 'card-array' && selectedCardIndex !== null) {
+          const ov = selLayer.cardOverrides?.[selectedCardIndex];
+          r.syncGizmo(
+            gizmoMode,
+            {
+              x: ov?.x ?? 0,
+              y: ov?.y ?? 0,
+              z: ov?.z ?? 0,
+              rx: ov?.rx ?? 0,
+              ry: ov?.ry ?? 0,
+              rz: ov?.rz ?? 0,
+              scale: ov?.scale ?? 1,
+            },
+            (next) => updateCardOverride(selLayer.id, selectedCardIndex, next),
+          );
+        } else {
+          r.syncGizmo(
+            gizmoMode,
+            selLayer.transform,
+            (next) => updateLayerTransform(selLayer.id, next),
+          );
+        }
       } else {
-        r.syncGizmo(
-          gizmoMode,
-          selLayer.transform,
-          (next) => updateLayerTransform(selLayer.id, next),
-        );
+        r.syncGizmo('off', null, null);
       }
-    } else {
-      r.syncGizmo('off', null, null);
-    }
-  }, [composition, selectedLayerId, selectedCardIndex, gizmoMode, pickFocus, updateCardOverride, updateLayerTransform]);
+    },
+    [composition, selectedLayerId, selectedCardIndex, gizmoMode, pickFocus, updateCardOverride, updateLayerTransform],
+  );
 
   // W / E / R / Q gizmo shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
       const k = e.key.toLowerCase();
       if (k === 'q') setGizmoMode('off');
       else if (k === 'w') setGizmoMode('translate');
@@ -89,24 +148,43 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const renderNow = useCallback((r: StudioRenderer3D) => {
+    const s = useStudioStore.getState();
+    const comp = effectiveCompRef.current;
+    const shot = comp.shots.find((sh) => sh.id === comp.activeShotId) ?? comp.shots[0];
+    if (!shot) return;
+    r.render(
+      comp,
+      shot,
+      frameRef.current,
+      useSceneStore.getState().assets,
+      s.cameraView,
+      backgroundRef.current.color || '#0c0c0f',
+      effectsRef.current,
+      backgroundRef.current,
+    );
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const r = new StudioRenderer3D();
-    r.init(canvas, composition.width, composition.height);
+    try {
+      r.init(canvas, effectiveCompRef.current.width, effectiveCompRef.current.height);
+    } catch (err) {
+      console.warn('StudioRenderer3D WebGL init failed:', err);
+      r.destroy();
+      return;
+    }
     rendererRef.current = r;
-    r.onDirty = () => {
-      const s = useStudioStore.getState();
-      const shot = s.composition.shots.find((sh) => sh.id === s.composition.activeShotId) ?? s.composition.shots[0];
-      if (shot) r.render(s.composition, shot, frameRef.current, useSceneStore.getState().assets, s.cameraView, bgColorRef.current);
-    };
+    r.onDirty = () => renderNow(r);
     return () => {
       r.destroy();
       rendererRef.current = null;
     };
-  }, []);
+  }, [renderNow]);
 
-  // Effect 1: Sync 3D TransformControls gizmo ONLY on selection/composition/mode changes (never on frame ticks)
+  // Effect 1: Sync 3D TransformControls gizmo ONLY on selection/composition/mode changes
   useEffect(() => {
     const r = rendererRef.current;
     if (!r) return;
@@ -115,22 +193,23 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
     }
   }, [syncCurrentGizmo]);
 
-  // Effect 2: Lightweight frame render pass
+  // Effect 2: Lightweight frame render pass (includes Classic Background + Post-FX + A/B Wipe)
   useEffect(() => {
     const r = rendererRef.current;
     if (!r) return;
-    r.quadView = quadView;
-    r.aovMode = aovMode;
-    const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
+    r.fxBypass = fxBypass;
+    r.fxSplitX = fxWipeEnabled && activeFxCount > 0 && !fxBypass ? fxWipeX : null;
+
+    const shot = effectiveComp.shots.find((sh) => sh.id === effectiveComp.activeShotId) ?? effectiveComp.shots[0];
     if (!shot) return;
 
     if (playbackScope === 'sequence') {
-      const resolved = resolveCompositionFrame(composition, frame);
+      const resolved = resolveCompositionFrame(effectiveComp, frame);
       if (resolved.kind === 'morph') {
         gizmoSuppressedRef.current = true;
         r.syncGizmo('off', null, null);
         r.renderMorph(
-          composition,
+          effectiveComp,
           resolved.fromShot,
           resolved.toShot,
           resolved.bridge,
@@ -139,20 +218,18 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
           resolved.toFrame,
           assets,
           cameraView,
-          bgColor,
+          background.color || '#0c0c0f',
         );
         return;
       }
-      // Guard against editing activeShotId (shot A) while sequence playback is
-      // displaying a different shot (shot B). Keep gizmo detached until they match.
-      if (resolved.shot.id !== composition.activeShotId) {
+      if (resolved.shot.id !== effectiveComp.activeShotId) {
         gizmoSuppressedRef.current = true;
         r.syncGizmo('off', null, null);
       } else if (gizmoSuppressedRef.current) {
         gizmoSuppressedRef.current = false;
         syncCurrentGizmo(r);
       }
-      r.render(composition, resolved.shot, resolved.localFrame, assets, cameraView, bgColor);
+      r.render(effectiveComp, resolved.shot, resolved.localFrame, assets, cameraView, background.color || '#0c0c0f', effects, background);
       return;
     }
 
@@ -160,35 +237,70 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
       gizmoSuppressedRef.current = false;
       syncCurrentGizmo(r);
     }
-    r.render(composition, shot, frame, assets, cameraView, bgColor);
-  }, [composition, playbackScope, frame, assets, cameraView, bgColor, quadView, aovMode, syncCurrentGizmo]);
+    r.render(effectiveComp, shot, frame, assets, cameraView, background.color || '#0c0c0f', effects, background);
+  }, [
+    effectiveComp,
+    playbackScope,
+    frame,
+    assets,
+    cameraView,
+    background,
+    effects,
+    fxBypass,
+    fxWipeEnabled,
+    fxWipeX,
+    activeFxCount,
+    syncCurrentGizmo,
+  ]);
 
-  // Playback rAF loop
+  // Shared Timeline Playback rAF loop (drives useSceneStore.frame cleanly)
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
-    let lastTs = performance.now();
+    let lastTs = 0;
+    let floatFrame = frameRef.current;
     const tick = (now: number) => {
-      const dt = (now - lastTs) / 1000;
+      const dt = lastTs ? Math.max(0, Math.min(0.1, (now - lastTs) / 1000)) : 0;
       lastTs = now;
       const st = useStudioStore.getState();
-      const comp = st.composition;
+      const sc = useSceneStore.getState();
+      const comp = effectiveCompRef.current;
       const total =
         st.playbackScope === 'sequence'
           ? resolveCompositionTimeline(comp).totalFrames
-          : Math.max(
-              1,
-              Math.round(
-                ((comp.shots.find((sh) => sh.id === comp.activeShotId) ?? comp.shots[0])?.durationSec ?? 6) * comp.fps,
-              ),
-            );
-      const next = (frameRef.current + dt * comp.fps) % total;
-      onTickFrame(next);
+          : Math.max(1, Math.round(sc.duration * Math.max(1, sc.fps)));
+      floatFrame = (floatFrame + dt * Math.max(1, sc.fps)) % total;
+      const intFrame = Math.floor(floatFrame);
+      if (intFrame !== frameRef.current) {
+        onTickFrame(intFrame);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing, onTickFrame]);
+
+  const applyCameraBookmark = (bm: (typeof CAMERA_BOOKMARKS)[number]) => {
+    setCameraView('director');
+    setActiveBookmark(bm.id);
+    const r = rendererRef.current;
+    if (!r) return;
+    const center = r.getSceneFocusCenter();
+    r.directorAzimuth = bm.az;
+    r.directorElevation = bm.el;
+    r.directorZoom = bm.zoom;
+    r.directorPanX = center.x;
+    r.directorPanY = center.y;
+    r.directorPanZ = center.z;
+    renderNow(r);
+  };
+
+  const resetToShotCam = () => {
+    setCameraView('active');
+    setActiveBookmark(null);
+    const r = rendererRef.current;
+    if (r) renderNow(r);
+  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     dragRef.current = {
@@ -197,33 +309,41 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
       moved: false,
       pan: e.shiftKey || e.button === 1,
     };
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch { /* noop */ }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = dragRef.current;
     const r = rendererRef.current;
-    if (!d || !r || r.isDraggingGizmo() || cameraView !== 'director') return;
+    if (!d || !r) return;
+    if (r.isDraggingGizmo()) {
+      d.moved = true;
+      return;
+    }
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) d.moved = true;
+    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
     d.x = e.clientX;
     d.y = e.clientY;
+    if (cameraView !== 'director') return;
+    setActiveBookmark(null);
     if (d.pan || e.shiftKey) {
       r.panDirector(dx, dy);
     } else {
-      r.directorAzimuth -= dx * 0.008;
-      r.directorElevation = Math.max(-1.2, Math.min(1.2, r.directorElevation + dy * 0.008));
+      r.directorAzimuth -= dx * 0.0065;
+      r.directorElevation = Math.max(-1.52, Math.min(1.52, r.directorElevation + dy * 0.0065));
     }
-    const s = useStudioStore.getState();
-    const shot = s.composition.shots.find((sh) => sh.id === s.composition.activeShotId) ?? s.composition.shots[0];
-    if (shot) r.render(s.composition, shot, frameRef.current, assets, s.cameraView, bgColor);
+    renderNow(r);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = dragRef.current;
     dragRef.current = null;
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* noop */ }
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* noop */ }
     const r = rendererRef.current;
     if (d?.moved || r?.isDraggingGizmo()) return;
 
@@ -252,79 +372,174 @@ export default function StudioViewport({ frame, playing, onTickFrame }: StudioVi
       0.4,
       Math.min(3.0, rendererRef.current.directorZoom + e.deltaY * 0.001),
     );
-    const s = useStudioStore.getState();
-    const shot = s.composition.shots.find((sh) => sh.id === s.composition.activeShotId) ?? s.composition.shots[0];
-    if (shot) rendererRef.current.render(s.composition, shot, frameRef.current, assets, s.cameraView, bgColor);
+    renderNow(rendererRef.current);
+  };
+
+  const updateWipeFromClientX = (clientX: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const next = Math.max(0.05, Math.min(0.95, (clientX - rect.left) / Math.max(1, rect.width)));
+    setFxWipeX(next);
   };
 
   return (
-    <div className="st-viewport">
+    <div ref={viewportRef} className="st-viewport">
+      {/* Top-Left 3D Direct Manipulation & Render Tools */}
       <div className="st-gizmo-bar" role="toolbar" aria-label="3D Viewport Tools">
-        <button type="button" className={gizmoMode === 'off' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('off'); }} title="Select (Q)">
+        <button type="button" aria-label="Select tool (Q)" aria-pressed={gizmoMode === 'off' && !pickFocus} className={gizmoMode === 'off' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('off'); }} title="Select (Q)">
           <MousePointer size={13} />
         </button>
-        <button type="button" className={gizmoMode === 'translate' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('translate'); }} title="Move 3D (W)">
+        <button type="button" aria-label="Move 3D gizmo (W)" aria-pressed={gizmoMode === 'translate' && !pickFocus} className={gizmoMode === 'translate' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('translate'); }} title="Move 3D (W)">
           <Move size={13} />
         </button>
-        <button type="button" className={gizmoMode === 'rotate' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('rotate'); }} title="Rotate 3D (E)">
+        <button type="button" aria-label="Rotate 3D gizmo (E)" aria-pressed={gizmoMode === 'rotate' && !pickFocus} className={gizmoMode === 'rotate' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('rotate'); }} title="Rotate 3D (E)">
           <RotateCw size={13} />
         </button>
-        <button type="button" className={gizmoMode === 'scale' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('scale'); }} title="Scale 3D (R)">
+        <button type="button" aria-label="Scale 3D gizmo (R)" aria-pressed={gizmoMode === 'scale' && !pickFocus} className={gizmoMode === 'scale' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('scale'); }} title="Scale 3D (R)">
           <Maximize2 size={13} />
         </button>
-        <span className="st-gizmo-sep" />
-        <button type="button" className={pickFocus ? 'is-active' : ''} onClick={() => setPickFocus((p) => !p)} title="Click any object to rack Depth-of-Field focus" aria-label="Pick Depth-of-Field focus">
-          <Crosshair size={13} />
-        </button>
-        <span className="st-gizmo-sep" />
+
+        {activeFxCount > 0 && (
+          <>
+            <span className="st-gizmo-sep" />
+            <button
+              type="button"
+              className={fxWipeEnabled && !fxBypass ? 'is-active' : ''}
+              onClick={() => {
+                setFxBypass(false);
+                setFxWipeEnabled((w) => !w);
+              }}
+              title="Interactive A/B Split-Screen FX Compare Wipe"
+              aria-label="Toggle A/B FX Split Wipe"
+              aria-pressed={fxWipeEnabled && !fxBypass}
+            >
+              <SplitSquareHorizontal size={13} />
+            </button>
+            <button
+              type="button"
+              className={fxBypass ? 'is-active' : ''}
+              onClick={() => setFxBypass((b) => !b)}
+              title={fxBypass ? 'Post-FX Bypassed (click to enable)' : `Bypass ${activeFxCount} Post-FX`}
+              aria-label="Toggle Post-FX Bypass"
+              aria-pressed={fxBypass}
+            >
+              <Sparkles size={13} />
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Side-Pinned Hover-Reveal Camera Angle Presets */}
+      <div className="st-cam-bookmarks" role="toolbar" aria-label="Camera angle presets">
+        <span className="st-cam-bm-ico" aria-hidden="true"><Camera size={11} /></span>
         <button
           type="button"
-          className={quadView ? 'is-active' : ''}
-          onClick={() => setQuadView((q) => !q)}
-          title="Toggle 4-pane Quad View (Perspective / Top / Front / Right)"
-          aria-label="Toggle Quad View"
-          aria-pressed={quadView}
+          className={cameraView === 'active' ? 'is-active' : ''}
+          onClick={resetToShotCam}
+          title="Animated Shot Camera"
         >
-          <LayoutGrid size={13} />
+          Shot Cam
         </button>
-        <button
-          type="button"
-          className={aovMode !== 'beauty' ? 'is-active' : ''}
-          onClick={() => {
-            const idx = AOV_PASS_OPTIONS.findIndex((o) => o.id === aovMode);
-            const next = AOV_PASS_OPTIONS[(idx + 1) % AOV_PASS_OPTIONS.length];
-            setAovMode(next.id);
-          }}
-          title={`Render Pass: ${AOV_PASS_OPTIONS.find((o) => o.id === aovMode)?.label ?? 'Beauty'} (click to cycle Beauty / Depth / Normal / ID Matte)`}
-          aria-label={`Cycle AOV render pass (current: ${aovMode})`}
-        >
-          <Layers size={13} />
-        </button>
+        {CAMERA_BOOKMARKS.map((bm) => (
+          <button
+            key={bm.id}
+            type="button"
+            className={cameraView === 'director' && activeBookmark === bm.id ? 'is-active' : ''}
+            onClick={() => applyCameraBookmark(bm)}
+            title={`Snap 3D Director Camera to ${bm.label} angle`}
+          >
+            {bm.label}
+          </button>
+        ))}
       </div>
 
       {pickFocus && (
-        <div className="st-viewport-badge">Click any Card, Media, or Text to lock Bokeh Focus</div>
-      )}
-      {!pickFocus && (quadView || aovMode !== 'beauty') && (
         <div className="st-viewport-badge">
-          {quadView ? 'Quad View (Persp / Top / Front / Right)' : ''}
-          {quadView && aovMode !== 'beauty' ? ' · ' : ''}
-          {aovMode !== 'beauty' ? `AOV: ${AOV_PASS_OPTIONS.find((o) => o.id === aovMode)?.label}` : ''}
+          Click any Card, Media, or Text to lock Bokeh Focus
+          <button
+            type="button"
+            className="st-badge-cancel"
+            onClick={() => setPickFocus(false)}
+          >
+            Cancel
+          </button>
         </div>
       )}
-      {!pickFocus && !quadView && aovMode === 'beauty' && cameraView === 'director' && (
-        <div className="st-viewport-badge">Director 3D Orbit · Drag to orbit, Shift+drag to pan, scroll to zoom</div>
-      )}
-      <canvas
-        ref={canvasRef}
-        className="st-canvas"
-        style={{ cursor: pickFocus ? 'crosshair' : undefined }}
-        aria-label="Grey0 Studio 3D viewport"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onWheel={handleWheel}
-      />
+
+      <div
+        className="st-canvas-frame"
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: '100%',
+          height: '100%',
+          minWidth: 0,
+          minHeight: 0,
+          overflow: 'hidden',
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          className={`st-canvas ${background.source === 'transparent' ? 'is-transparent' : ''}`}
+          style={{
+            cursor: pickFocus ? 'crosshair' : undefined,
+            aspectRatio: `${effectiveComp.width} / ${effectiveComp.height}`,
+          }}
+          aria-label="Grey0 Studio 3D viewport"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onWheel={handleWheel}
+        />
+
+        {/* Classic Safe-Zone Overlay reused seamlessly in Studio */}
+        {safeArea && <SafeZoneOverlay canvasElement={canvasRef.current} />}
+
+        {/* Interactive Draggable A/B FX Split-Wipe Handle */}
+        {fxWipeEnabled && !fxBypass && activeFxCount > 0 && (
+          <div
+            className="st-fx-wipe-line"
+            style={{ left: `${fxWipeX * 100}%` }}
+            role="slider"
+            aria-label="A/B FX Split Wipe Position"
+            aria-valuemin={5}
+            aria-valuemax={95}
+            aria-valuenow={Math.round(fxWipeX * 100)}
+            tabIndex={0}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              wipeDragRef.current = true;
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+              updateWipeFromClientX(e.clientX);
+            }}
+            onPointerMove={(e) => {
+              if (!wipeDragRef.current) return;
+              e.stopPropagation();
+              updateWipeFromClientX(e.clientX);
+            }}
+            onPointerUp={(e) => {
+              wipeDragRef.current = false;
+              try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+            }}
+            onPointerCancel={(e) => {
+              wipeDragRef.current = false;
+              try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') setFxWipeX((v) => Math.max(0.05, v - 0.05));
+              else if (e.key === 'ArrowRight') setFxWipeX((v) => Math.min(0.95, v + 0.05));
+            }}
+          >
+            <span className="st-fx-wipe-tag left">RAW</span>
+            <span className="st-fx-wipe-knob" aria-hidden="true">⇄</span>
+            <span className="st-fx-wipe-tag right">FX</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { useUIStore, type TimeFormat, type TimelineDensity } from '@/store/useUIStore';
+import { useStudioStore } from '@/store/useStudioStore';
 import TrackLane from './TrackLane';
 import { CompactTimeline } from './timeline/CompactTimeline';
 import { ExportIcon, PauseIcon, PlayIcon } from './EditorIcons';
@@ -21,6 +22,9 @@ import {
   Scissors,
   SlidersHorizontal,
   Type,
+  LayoutGrid,
+  Columns2,
+  GitBranch,
 } from 'lucide-react';
 
 const DENSITY_HEIGHT: Record<TimelineDensity, string> = {
@@ -82,6 +86,9 @@ export default function Timeline({
   const setTimeFormat = useUIStore((s) => s.setTimeFormat);
   const timelineDensity = useUIStore((s) => s.timelineDensity);
   const setTimelineDensity = useUIStore((s) => s.setTimelineDensity);
+  const isStudio = useUIStore((s) => s.nav === 'studio');
+  const studioViewMode = useStudioStore((s) => s.viewMode);
+  const setStudioViewMode = useStudioStore((s) => s.setViewMode);
   const fps = useSceneStore((s) => s.fps);
   const duration = useSceneStore((s) => s.duration);
   const playing = useSceneStore((s) => s.playing);
@@ -89,6 +96,7 @@ export default function Timeline({
   const setFrame = useSceneStore((s) => s.setFrame);
   const setDuration = useSceneStore((s) => s.setDuration);
   const tracks = useSceneStore((s) => s.tracks);
+  const activeTrackId = useSceneStore((s) => s.activeTrackId);
   const audioUrl = useSceneStore((s) => s.audioUrl);
   const addTrack = useSceneStore((s) => s.addTrack);
   const addHeadingTrack = useSceneStore((s) => s.addHeadingTrack);
@@ -261,8 +269,18 @@ export default function Timeline({
         return;
       }
 
-      // Spacebar toggles play/pause
+      // Spacebar toggles play/pause (skip when focused on interactive buttons/links/tabs)
       if (e.code === 'Space' && !e.repeat) {
+        if (
+          t &&
+          (t.tagName === 'BUTTON' ||
+            t.tagName === 'A' ||
+            t.tagName === 'SUMMARY' ||
+            t.getAttribute('role') === 'button' ||
+            t.getAttribute('role') === 'tab')
+        ) {
+          return;
+        }
         e.preventDefault();
         const s = useSceneStore.getState();
         s.setPlaying(!s.playing);
@@ -435,6 +453,40 @@ export default function Timeline({
       {/* Top Header / Bar */}
       <div className="fullwidth-tl-header">
         <div className="fullwidth-tl-left flex items-center gap-1.5">
+          {isStudio && (
+            <div className="workspace-studio-views" role="group" aria-label="Studio view mode">
+              <button
+                type="button"
+                className={`floating-dock-item ${studioViewMode === 'studio' ? 'active' : ''}`}
+                onClick={() => setStudioViewMode('studio')}
+                title="3D Studio Viewport"
+                aria-label="3D Studio Viewport"
+                aria-pressed={studioViewMode === 'studio'}
+              >
+                <LayoutGrid size={12} />
+              </button>
+              <button
+                type="button"
+                className={`floating-dock-item ${studioViewMode === 'split' ? 'active' : ''}`}
+                onClick={() => setStudioViewMode('split')}
+                title="Split Viewport + Node Graph"
+                aria-label="Split Viewport and Node Graph"
+                aria-pressed={studioViewMode === 'split'}
+              >
+                <Columns2 size={12} />
+              </button>
+              <button
+                type="button"
+                className={`floating-dock-item ${studioViewMode === 'graph' ? 'active' : ''}`}
+                onClick={() => setStudioViewMode('graph')}
+                title="Node Graph View"
+                aria-label="Node Graph View"
+                aria-pressed={studioViewMode === 'graph'}
+              >
+                <GitBranch size={12} />
+              </button>
+            </div>
+          )}
           <button
             type="button"
             className="tl-rewind-btn"
@@ -594,7 +646,10 @@ export default function Timeline({
               max={60}
               step={1}
               value={duration}
-              onChange={(e) => setDuration(Math.max(1, Number(e.target.value)))}
+              onChange={(e) => {
+                const parsed = Number(e.target.value);
+                if (Number.isFinite(parsed)) setDuration(Math.max(1, Math.min(60, parsed)));
+              }}
             />
             <span>s</span>
           </label>
@@ -713,7 +768,7 @@ export default function Timeline({
                 const clips = tracks
                   .filter((t) => (t.laneId ?? t.id) === laneKey)
                   .sort((a, b) => a.inFrame - b.inFrame);
-                const primary = clips.find((c) => c.id === useSceneStore.getState().activeTrackId) ?? clips[0];
+                const primary = clips.find((c) => c.id === activeTrackId) ?? clips[0];
                 rows.push({ laneKey, clips, primary, maxIdx: idx });
               }
               return rows.map((row) => (

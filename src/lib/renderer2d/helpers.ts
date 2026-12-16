@@ -67,9 +67,10 @@ export interface TrackRT {
 export { getMeasureCtx } from '@/lib/textLayout';
 
 export function scaleTint(tint: number, k: number): number {
-  const r = Math.round(((tint >> 16) & 0xff) * k);
-  const g = Math.round(((tint >> 8) & 0xff) * k);
-  const b = Math.round((tint & 0xff) * k);
+  const ck = Math.max(0, Math.min(1, Number.isFinite(k) ? k : 1));
+  const r = Math.min(255, Math.max(0, Math.round(((tint >> 16) & 0xff) * ck)));
+  const g = Math.min(255, Math.max(0, Math.round(((tint >> 8) & 0xff) * ck)));
+  const b = Math.min(255, Math.max(0, Math.round((tint & 0xff) * ck)));
   return (r << 16) | (g << 8) | b;
 }
 
@@ -77,5 +78,7 @@ export function makePlaceholderTexture(app: PIXI.Application): PIXI.Texture | nu
   if (!app.renderer) return null;
   const g = new PIXI.Graphics();
   g.roundRect(0, 0, 480, 600, 8).fill(0xffffff);
-  return app.renderer.generateTexture(g);
+  const tex = app.renderer.generateTexture(g);
+  g.destroy();
+  return tex;
 }

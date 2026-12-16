@@ -15,6 +15,7 @@ export async function pickColorWithEyedropper(onPick: (hex: string) => void): Pr
   }
   // Fallback canvas pixel sampler when window.EyeDropper is unavailable
   const overlay = document.createElement('div');
+  overlay.setAttribute('data-cp-ignore', 'true');
   overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;cursor:crosshair;background:transparent;';
   const cleanup = () => {
     overlay.remove();

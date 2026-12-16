@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, Sparkles } from 'lucide-react';
 import PreviewStage from './PreviewStage';
 import AssetsPanel from './AssetsPanel';
 import ScenePanel from './ScenePanel';
@@ -18,6 +18,9 @@ import { useUIStore } from '@/store/useUIStore';
 
 const ExportDialog = lazy(() => import('./ExportDialog'));
 const ProjectsPanel = lazy(() => import('./ProjectsPanel'));
+const StudioViewport = lazy(() => import('./studio/StudioViewport'));
+const StudioInspector = lazy(() => import('./studio/StudioInspector'));
+const StudioOutliner = lazy(() => import('./studio/StudioOutliner'));
 import { useProjectStore } from '@/store/useProjectStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { AdjustIcon, BackIcon, CanvasIcon, ChevronDownIcon, ExportIcon, InfoIcon, LibraryIcon, MediaIcon, MoonIcon, ProjectsIcon, SunIcon } from './EditorIcons';
@@ -34,6 +37,9 @@ const NAV: { id: Tab | 'export'; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function MobileEditor() {
+  const nav = useUIStore((s) => s.nav);
+  const setNav = useUIStore((s) => s.setNav);
+  const isStudio = nav === 'studio';
   const tab = useUIStore((s) => s.mobileTab);
   const panelOpen = useUIStore((s) => s.mobilePanelOpen);
   const projectsOpen = useUIStore((s) => s.mobileProjectsOpen);
@@ -110,6 +116,33 @@ export default function MobileEditor() {
           <span>{activeProject?.name ?? 'Projects'}</span>
           <ChevronDownIcon size={12} />
         </button>
+        <div className="workspace-mode-tabs" role="tablist" aria-label="Editor Mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isStudio}
+            className={`workspace-mode-tab ${!isStudio ? 'is-active' : ''}`}
+            onClick={() => {
+              setNav('library');
+              try { window.history.pushState(null, '', '/library'); } catch {}
+            }}
+          >
+            Classic
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isStudio}
+            className={`workspace-mode-tab ${isStudio ? 'is-active' : ''}`}
+            onClick={() => {
+              setNav('studio');
+              try { window.history.pushState(null, '', '/studio'); } catch {}
+            }}
+          >
+            <Sparkles size={11} />
+            <span>Studio</span>
+          </button>
+        </div>
         <div className="mobile-top-actions">
           <SaveStatusIndicator />
           <HistoryControls />
@@ -129,8 +162,16 @@ export default function MobileEditor() {
       </header>
 
       <main className="stage-col mobile-stage" style={{ position: 'relative' }}>
-        <PreviewStage />
-        {!(tab === 'adjust' && panelOpen) && <AdjustMediaPanel />}
+        {isStudio ? (
+          <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading Studio…</div>}>
+            <StudioViewport />
+          </Suspense>
+        ) : (
+          <>
+            <PreviewStage />
+            {!(tab === 'adjust' && panelOpen) && <AdjustMediaPanel />}
+          </>
+        )}
       </main>
 
       <MobileTransport />
@@ -139,10 +180,16 @@ export default function MobileEditor() {
         <div className="mobile-panel-handle" aria-hidden="true" />
         <div className="mobile-panel-scroll">
           {tab === 'templates' && (
-            <TemplatesCard
-              customPresetsEnabled={false}
-              onSelect={() => setPanelOpen(false)}
-            />
+            isStudio ? (
+              <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading scene…</div>}>
+                <StudioOutliner />
+              </Suspense>
+            ) : (
+              <TemplatesCard
+                customPresetsEnabled={false}
+                onSelect={() => setPanelOpen(false)}
+              />
+            )
           )}
           {tab === 'media' && <AssetsPanel />}
           {tab === 'adjust' && (
@@ -184,7 +231,7 @@ export default function MobileEditor() {
                       aria-selected={adjustMode === 'motion'}
                       onClick={() => setAdjustMode('motion')}
                     >
-                      Motion
+                      {isStudio ? 'Inspector' : 'Motion'}
                     </button>
                     <button
                       ref={effectsTabRef}
@@ -205,7 +252,17 @@ export default function MobileEditor() {
                     role="tabpanel"
                     aria-labelledby={adjustMode === 'motion' ? 'mobile-adjust-tab-motion' : 'mobile-adjust-tab-effects'}
                   >
-                    {adjustMode === 'motion' ? <ScenePanel /> : <EffectsPanel />}
+                    {adjustMode === 'motion' ? (
+                      isStudio ? (
+                        <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading Studio Inspector…</div>}>
+                          <StudioInspector />
+                        </Suspense>
+                      ) : (
+                        <ScenePanel />
+                      )
+                    ) : (
+                      <EffectsPanel />
+                    )}
                   </div>
                 </>
               )}

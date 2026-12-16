@@ -34,7 +34,8 @@ const KEYS = [
   'tracks', 'activeTrackId',
   'fps', 'duration',
   'aspect', 'width', 'height', 'customW', 'customH',
-  'safeArea', 'background', 'logo', 'audioUrl',
+  'safeArea', 'safeZoneMode', 'studioLighting',
+  'background', 'logo', 'audioUrl',
   'assets', 'cardShape', 'videoEnd', 'effects', 'captions',
 ] as const;
 
@@ -50,6 +51,26 @@ function snapshot(s: SceneState): Snapshot {
 function same(a: Snapshot, b: Snapshot): boolean {
   for (const k of KEYS) if (a[k] !== b[k]) return false;
   return true;
+}
+
+// Zero-allocation comparison against live SceneState (called at 60fps during playback).
+function sameAsState(a: Snapshot, s: SceneState): boolean {
+  for (const k of KEYS) if (a[k] !== s[k]) return false;
+  return true;
+}
+
+/** Check whether an asset ID or blob URL is still referenced by undo/redo history. */
+export function isMediaReferencedInHistory(assetId?: string | null, blobUrl?: string | null): boolean {
+  const { past, future } = useHistoryStore.getState();
+  const checkSnap = (snap: Snapshot): boolean => {
+    if (blobUrl) {
+      if (snap.audioUrl === blobUrl || snap.background?.imageUrl === blobUrl || snap.logo?.url === blobUrl) return true;
+      if (snap.assets.some((a) => a.url === blobUrl)) return true;
+    }
+    if (assetId && snap.assets.some((a) => a.id === assetId)) return true;
+    return false;
+  };
+  return past.some(checkSnap) || future.some(checkSnap);
 }
 
 /**
@@ -120,8 +141,11 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
       const prev = past[past.length - 1];
       const restored = baseline;
       applying = true;
-      apply(prev);
-      applying = false;
+      try {
+        apply(prev);
+      } finally {
+        applying = false;
+      }
       baseline = prev;
       const nextPast = past.slice(0, -1);
       const nextFuture = [restored, ...future];
@@ -140,8 +164,11 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
       const next = future[0];
       const left = baseline;
       applying = true;
-      apply(next);
-      applying = false;
+      try {
+        apply(next);
+      } finally {
+        applying = false;
+      }
       baseline = next;
       const nextPast = [...past, left];
       const nextFuture = future.slice(1);
@@ -163,14 +190,21 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
 
     start: () => {
       baseline = snapshot(useSceneStore.getState());
-      return useSceneStore.subscribe(() => {
+      const unsub = useSceneStore.subscribe((state) => {
         if (applying) return;
         // Playback moves `frame` every animation frame; it is not in the
         // snapshot, so restart the debounce only when something undoable moved.
-        if (baseline && same(baseline, snapshot(useSceneStore.getState()))) return;
+        if (baseline && sameAsState(baseline, state)) return;
         if (timer) clearTimeout(timer);
         timer = setTimeout(commit, COALESCE_MS);
       });
+      return () => {
+        unsub();
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
     },
   };
 });

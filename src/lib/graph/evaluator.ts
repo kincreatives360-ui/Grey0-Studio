@@ -2,11 +2,20 @@ import { sortGraphNodes } from './topologicalSort';
 import { getNodeType } from './nodeRegistry';
 import type { GraphEvalResult, GraphNode, NodeEvalContext, NodeGraph } from './types';
 
-/**
- * Pure deterministic evaluation of a NodeGraph for one frame / card instance.
- * Cycle-safe: if a cycle is detected, cyclic nodes are skipped without infinite recursion.
- */
-export function evaluateNodeGraph(graph: NodeGraph, ctx: NodeEvalContext): GraphEvalResult {
+interface CompiledGraph {
+  order: string[];
+  hasCycle: boolean;
+  cycleNodeIds: string[];
+  nodeMap: Map<string, GraphNode>;
+  incomingByNode: Map<string, Array<{ fromNodeId: string; fromPortId: string; toPortId: string }>>;
+}
+
+const compiledCache = new WeakMap<NodeGraph, CompiledGraph>();
+
+function compileGraph(graph: NodeGraph): CompiledGraph {
+  const hit = compiledCache.get(graph);
+  if (hit) return hit;
+
   const { order, hasCycle, cycleNodeIds } = sortGraphNodes(graph);
   const nodeMap = new Map<string, GraphNode>(graph.nodes.map((n) => [n.id, n]));
   const incomingByNode = new Map<string, Array<{ fromNodeId: string; fromPortId: string; toPortId: string }>>();
@@ -23,6 +32,18 @@ export function evaluateNodeGraph(graph: NodeGraph, ctx: NodeEvalContext): Graph
       toPortId: edge.toPortId,
     });
   }
+
+  const compiled: CompiledGraph = { order, hasCycle, cycleNodeIds, nodeMap, incomingByNode };
+  compiledCache.set(graph, compiled);
+  return compiled;
+}
+
+/**
+ * Pure deterministic evaluation of a NodeGraph for one frame / card instance.
+ * Cycle-safe: if a cycle is detected, cyclic nodes are skipped without infinite recursion.
+ */
+export function evaluateNodeGraph(graph: NodeGraph, ctx: NodeEvalContext): GraphEvalResult {
+  const { order, hasCycle, cycleNodeIds, nodeMap, incomingByNode } = compileGraph(graph);
 
   const outputs: Record<string, Record<string, any>> = {};
   let finalPose = ctx.basePose;
@@ -42,15 +63,21 @@ export function evaluateNodeGraph(graph: NodeGraph, ctx: NodeEvalContext): Graph
       }
     }
 
-    // Bypass disabled nodes by forwarding their primary pose input
+    // Bypass disabled nodes by forwarding their primary inputs (pose / value)
     if (node.enabled === false) {
-      outputs[nodeId] = { pose: inputs.pose ?? ctx.basePose };
+      outputs[nodeId] = {
+        ...inputs,
+        pose: inputs.pose ?? ctx.basePose,
+      };
+      if (node.type === 'poseOutput' && outputs[nodeId].pose) {
+        finalPose = outputs[nodeId].pose;
+      }
       continue;
     }
 
     const def = getNodeType(node.type);
     if (!def) {
-      outputs[nodeId] = { pose: inputs.pose ?? ctx.basePose };
+      outputs[nodeId] = { ...inputs, pose: inputs.pose ?? ctx.basePose };
       continue;
     }
 

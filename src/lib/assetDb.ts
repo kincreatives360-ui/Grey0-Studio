@@ -65,8 +65,15 @@ function openDb(): Promise<IDBDatabase> {
         }
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        try { db.close(); } catch {}
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('IndexedDB upgrade blocked by another tab'));
   });
 }
 
@@ -77,13 +84,19 @@ function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequ
         const closeDb = () => {
           try { db.close(); } catch {}
         };
-        const tx = db.transaction(STORE, mode);
-        const req = op(tx.objectStore(STORE));
-        req.onsuccess = () => resolve(req.result as T);
-        req.onerror = () => reject(req.error);
-        tx.oncomplete = closeDb;
-        tx.onerror = closeDb;
-        tx.onabort = closeDb;
+        try {
+          const tx = db.transaction(STORE, mode);
+          const req = op(tx.objectStore(STORE));
+          let result: T;
+          req.onsuccess = () => { result = req.result as T; };
+          req.onerror = () => { const err = req.error; closeDb(); reject(err); };
+          tx.oncomplete = () => { closeDb(); resolve(result); };
+          tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
+          tx.onabort = () => { const err = tx.error ?? new Error('Transaction aborted'); closeDb(); reject(err); };
+        } catch (err) {
+          closeDb();
+          reject(err);
+        }
       }),
   );
 }
@@ -93,17 +106,22 @@ export const idbPut = (id: string, blob: Blob): Promise<void> =>
     (db) =>
       new Promise<void>((resolve, reject) => {
         const closeDb = () => { try { db.close(); } catch {} };
-        const tx = db.transaction([STORE, META_STORE], 'readwrite');
-        tx.objectStore(STORE).put(blob, id);
-        tx.objectStore(META_STORE).put({
-          id,
-          size: blob.size,
-          type: blob.type || 'application/octet-stream',
-          createdAt: Date.now(),
-        });
-        tx.oncomplete = () => { closeDb(); resolve(); };
-        tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
-        tx.onabort = () => { const err = tx.error; closeDb(); reject(err); };
+        try {
+          const tx = db.transaction([STORE, META_STORE], 'readwrite');
+          tx.objectStore(STORE).put(blob, id);
+          tx.objectStore(META_STORE).put({
+            id,
+            size: blob.size,
+            type: blob.type || 'application/octet-stream',
+            createdAt: Date.now(),
+          });
+          tx.oncomplete = () => { closeDb(); resolve(); };
+          tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
+          tx.onabort = () => { const err = tx.error ?? new Error('Transaction aborted'); closeDb(); reject(err); };
+        } catch (err) {
+          closeDb();
+          reject(err);
+        }
       }),
   );
 export const idbGet = (id: string) => run<Blob | undefined>('readonly', (s) => s.get(id));
@@ -112,12 +130,17 @@ export const idbDelete = (id: string): Promise<void> =>
     (db) =>
       new Promise<void>((resolve, reject) => {
         const closeDb = () => { try { db.close(); } catch {} };
-        const tx = db.transaction([STORE, META_STORE], 'readwrite');
-        tx.objectStore(STORE).delete(id);
-        tx.objectStore(META_STORE).delete(id);
-        tx.oncomplete = () => { closeDb(); resolve(); };
-        tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
-        tx.onabort = () => { const err = tx.error; closeDb(); reject(err); };
+        try {
+          const tx = db.transaction([STORE, META_STORE], 'readwrite');
+          tx.objectStore(STORE).delete(id);
+          tx.objectStore(META_STORE).delete(id);
+          tx.oncomplete = () => { closeDb(); resolve(); };
+          tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
+          tx.onabort = () => { const err = tx.error ?? new Error('Transaction aborted'); closeDb(); reject(err); };
+        } catch (err) {
+          closeDb();
+          reject(err);
+        }
       }),
   );
 
@@ -135,13 +158,19 @@ function runMeta<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDB
     (db) =>
       new Promise<T>((resolve, reject) => {
         const closeDb = () => { try { db.close(); } catch {} };
-        const tx = db.transaction(META_STORE, mode);
-        const req = op(tx.objectStore(META_STORE));
-        req.onsuccess = () => resolve(req.result as T);
-        req.onerror = () => reject(req.error);
-        tx.oncomplete = closeDb;
-        tx.onerror = closeDb;
-        tx.onabort = closeDb;
+        try {
+          const tx = db.transaction(META_STORE, mode);
+          const req = op(tx.objectStore(META_STORE));
+          let result: T;
+          req.onsuccess = () => { result = req.result as T; };
+          req.onerror = () => { const err = req.error; closeDb(); reject(err); };
+          tx.oncomplete = () => { closeDb(); resolve(result); };
+          tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
+          tx.onabort = () => { const err = tx.error ?? new Error('Transaction aborted'); closeDb(); reject(err); };
+        } catch (err) {
+          closeDb();
+          reject(err);
+        }
       }),
   );
 }

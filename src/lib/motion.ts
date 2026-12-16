@@ -39,9 +39,11 @@ export function staggered(t: number, index: number, count: number, amount: numbe
 // wraps every count units (scale, stack). Returns total phase units per clip;
 // use as: phase = easedPhase((frame / ctx.totalFrames) * loopCycles(...)).
 export function loopCycles(speed: number, duration: number, period = 1): number {
-  if (speed === 0) return 0;
-  const laps = Math.max(1, Math.round((Math.abs(speed) * duration) / period));
-  return Math.sign(speed) * laps * period;
+  if (!Number.isFinite(speed) || speed === 0) return 0;
+  const safePeriod = Number.isFinite(period) && period > 0 ? period : 1;
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const laps = Math.max(1, Math.round((Math.abs(speed) * safeDuration) / safePeriod));
+  return Math.sign(speed) * laps * safePeriod;
 }
 
 // Remap a phase so each unit step holds still for `hold`∈[0,1) of the step,

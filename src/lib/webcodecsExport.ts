@@ -39,7 +39,23 @@ export function supportsWebCodecs(): boolean {
 // H.264 / VP9 / AV1 profiles in descending preference. Hardware first; encoders
 // vary per machine, so fall back across profile levels and software encoder before
 // giving up (still far faster than the JPEG+ffmpeg round trip).
-async function pickConfig(VideoEncoder: WCEncoderCtor, width: number, height: number, fps: number) {
+interface PickedEncoderConfig {
+  codec: string;
+  family: 'avc' | 'vp9' | 'av1';
+  width: number;
+  height: number;
+  framerate: number;
+  bitrate: number;
+  hardwareAcceleration: 'prefer-hardware' | 'no-preference' | 'prefer-software';
+  avc?: { format: 'avc' };
+}
+
+async function pickConfig(
+  VideoEncoder: WCEncoderCtor,
+  width: number,
+  height: number,
+  fps: number,
+): Promise<PickedEncoderConfig | null> {
   const targetBitrate = Math.min(40_000_000, Math.max(2_000_000, Math.round(width * height * fps * 0.15)));
   const bitrates = [targetBitrate, 6_000_000, 2_000_000];
   const candidateGroups = [
@@ -64,24 +80,26 @@ async function pickConfig(VideoEncoder: WCEncoderCtor, width: number, height: nu
   const hwOptions = ['prefer-hardware', 'no-preference', 'prefer-software'] as const;
 
   for (const group of candidateGroups) {
+    const avcModes = group.family === 'avc' ? [true, false] : [false];
     for (const bitrate of bitrates) {
       for (const codec of group.codecs) {
         for (const hw of hwOptions) {
-          for (const useAvcField of [true, false]) {
-            const config: Record<string, unknown> = {
+          for (const useAvcField of avcModes) {
+            const config: PickedEncoderConfig = {
               codec,
+              family: group.family,
               width,
               height,
               framerate: fps,
               bitrate,
               hardwareAcceleration: hw,
             };
-            if (useAvcField && group.family === 'avc') {
+            if (useAvcField) {
               config.avc = { format: 'avc' };
             }
             try {
-              const res = await VideoEncoder.isConfigSupported(config);
-              if (res.supported) return { ...config, family: group.family };
+              const res = await VideoEncoder.isConfigSupported(config as unknown as Record<string, unknown>);
+              if (res.supported) return config;
             } catch { /* try next */ }
           }
         }
@@ -89,16 +107,7 @@ async function pickConfig(VideoEncoder: WCEncoderCtor, width: number, height: nu
     }
   }
 
-  // Safe fallback if isConfigSupported returns false for all candidate checks in this environment
-  return {
-    codec: 'avc1.42001f',
-    family: 'avc' as const,
-    width,
-    height,
-    framerate: fps,
-    bitrate: targetBitrate,
-    hardwareAcceleration: 'no-preference',
-  };
+  return null;
 }
 
 export interface WcExportOpts {
@@ -147,8 +156,9 @@ export async function encodeMp4WebCodecs(opts: WcExportOpts): Promise<Blob> {
   });
   output.addVideoTrack(source, { frameRate: fps });
 
+  let feedAudio: (() => Promise<void>) | null = null;
   if (audioUrl) {
-    await attachLoopedAudioTrack({
+    feedAudio = await attachLoopedAudioTrack({
       audioUrl,
       totalFrames,
       fps,
@@ -156,15 +166,25 @@ export async function encodeMp4WebCodecs(opts: WcExportOpts): Promise<Blob> {
       AudioBufferSource,
       output,
       label: 'MP4',
+      signal,
     });
   }
 
-  await output.start();
-  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
-  await output.finalize();
-  const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
-  if (!buffer) throw new Error('MP4 muxer produced no output');
-  return new Blob([buffer], { type: 'video/mp4' });
+  try {
+    await output.start();
+    if (feedAudio) await feedAudio();
+    await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
+    await output.finalize();
+    const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
+    if (!buffer) throw new Error('MP4 muxer produced no output');
+    return new Blob([buffer], { type: 'video/mp4' });
+  } catch (err) {
+    await output.cancel().catch(() => {});
+    throw err;
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
+  }
 }
 
 export interface MovExportOpts extends WcExportOpts {
@@ -192,7 +212,9 @@ export async function encodeMovWebCodecs(opts: MovExportOpts): Promise<Blob> {
     }
   }
 
-  const config = await pickConfig(wc.VideoEncoder, width, height, fps);
+  const config = chosenCodec === 'avc'
+    ? await pickConfig(wc.VideoEncoder, width, height, fps)
+    : null;
   if (!config && chosenCodec === 'avc') throw new Error('No supported H.264 encoder config');
 
   const target = new BufferTarget();
@@ -216,8 +238,9 @@ export async function encodeMovWebCodecs(opts: MovExportOpts): Promise<Blob> {
   });
   output.addVideoTrack(source, { frameRate: fps });
 
+  let feedAudio: (() => Promise<void>) | null = null;
   if (audioUrl) {
-    await attachLoopedAudioTrack({
+    feedAudio = await attachLoopedAudioTrack({
       audioUrl,
       totalFrames,
       fps,
@@ -225,13 +248,23 @@ export async function encodeMovWebCodecs(opts: MovExportOpts): Promise<Blob> {
       AudioBufferSource,
       output,
       label: 'MOV',
+      signal,
     });
   }
 
-  await output.start();
-  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
-  await output.finalize();
-  const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
-  if (!buffer) throw new Error('MOV muxer produced no output');
-  return new Blob([buffer], { type: 'video/quicktime' });
+  try {
+    await output.start();
+    if (feedAudio) await feedAudio();
+    await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
+    await output.finalize();
+    const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
+    if (!buffer) throw new Error('MOV muxer produced no output');
+    return new Blob([buffer], { type: 'video/quicktime' });
+  } catch (err) {
+    await output.cancel().catch(() => {});
+    throw err;
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
+  }
 }

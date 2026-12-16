@@ -114,14 +114,16 @@ export default function ThreeStage3D() {
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
-    let lastTime = performance.now();
+    let lastTime = 0;
+    let floatFrame = useSceneStore.getState().frame;
     const loop = (now: number) => {
-      const dt = (now - lastTime) / 1000;
+      const dt = lastTime ? Math.max(0, Math.min(0.1, (now - lastTime) / 1000)) : 0;
       lastTime = now;
       const st = useSceneStore.getState();
       const totalFrames = Math.max(1, Math.round(st.duration * st.fps));
-      const nextFrame = (st.frame + dt * st.fps) % totalFrames;
-      st.setFrame(nextFrame);
+      floatFrame = (floatFrame + dt * st.fps) % totalFrames;
+      const intFrame = Math.floor(floatFrame);
+      if (intFrame !== st.frame) st.setFrame(intFrame);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

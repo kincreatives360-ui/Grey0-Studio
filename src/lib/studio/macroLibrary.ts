@@ -39,6 +39,17 @@ export function saveLayerAsMacro(name: string, layer: StudioLayer): StudioMacro 
   return macro;
 }
 
+export function saveStudioMacro(macro: StudioMacro): void {
+  if (!macro || typeof macro.name !== 'string' || !macro.layerSnapshot || typeof macro.layerSnapshot !== 'object') return;
+  const existing = listStudioMacros().filter((m) => m.id !== macro.id);
+  const next = [macro, ...existing].slice(0, 60);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MACRO_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch { /* quota */ }
+}
+
 export function deleteStudioMacro(macroId: string): StudioMacro[] {
   const next = listStudioMacros().filter((m) => m.id !== macroId);
   try {

@@ -43,7 +43,7 @@ async function pickConfig(VideoEncoder: WCEncoderCtor, width: number, height: nu
   // measure of this constant rather than of the codecs.
   const bitrate = Math.min(40_000_000, Math.max(4_000_000, Math.round(width * height * fps * 0.15)));
   for (const codec of ['vp09.00.41.08', 'vp09.00.10.08']) {
-    for (const hw of ['prefer-hardware', 'no-preference']) {
+    for (const hw of ['prefer-hardware', 'no-preference', 'prefer-software']) {
       const config = { codec, width, height, framerate: fps, bitrate, hardwareAcceleration: hw };
       try {
         const res = await VideoEncoder.isConfigSupported(config);
@@ -100,8 +100,9 @@ export async function encodeWebmWebCodecs(opts: WebmExportOpts): Promise<Blob> {
   });
   output.addVideoTrack(source, { frameRate: fps });
 
+  let feedAudio: (() => Promise<void>) | null = null;
   if (audioUrl) {
-    await attachLoopedAudioTrack({
+    feedAudio = await attachLoopedAudioTrack({
       audioUrl,
       totalFrames,
       fps,
@@ -109,13 +110,23 @@ export async function encodeWebmWebCodecs(opts: WebmExportOpts): Promise<Blob> {
       AudioBufferSource,
       output,
       label: 'WebM',
+      signal,
     });
   }
 
-  await output.start();
-  await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
-  await output.finalize();
-  const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
-  if (!buffer) throw new Error('WebM muxer produced no output');
-  return new Blob([buffer], { type: 'video/webm' });
+  try {
+    await output.start();
+    if (feedAudio) await feedAudio();
+    await pumpFramesToCanvasSource({ width, height, fps, totalFrames, renderFrame, onProgress, signal }, stagingCtx, source);
+    await output.finalize();
+    const buffer = (output.target as { buffer: ArrayBuffer | null }).buffer;
+    if (!buffer) throw new Error('WebM muxer produced no output');
+    return new Blob([buffer], { type: 'video/webm' });
+  } catch (err) {
+    await output.cancel().catch(() => {});
+    throw err;
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
+  }
 }

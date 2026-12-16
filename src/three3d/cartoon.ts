@@ -61,7 +61,7 @@ export function initCartoon(
   const camera = new THREE.PerspectiveCamera(45, (stage.clientWidth || 1) / (stage.clientHeight || 1), 0.01, 1000);
   camera.position.set(0, 0, 4);
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setClearColor(0x000000, 0);   // transparent → stage bg-gradient shows
   renderer.shadowMap.enabled = true;
@@ -197,7 +197,12 @@ vec4 stochNormalW(sampler2D tex, vec2 uv){
   function loadGobo(url: string) {
     goboUrl = url; goboImg = null;
     const img = new Image();
-    img.onload = () => { goboImg = img; goboKey = ''; };   // force redraw next frame
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (disposed || goboUrl !== url) return;
+      goboImg = img;
+      goboKey = '';
+    };   // force redraw next frame
     img.src = asset(url);
   }
   function drawGobo(scale: number, offX: number, offY: number) {

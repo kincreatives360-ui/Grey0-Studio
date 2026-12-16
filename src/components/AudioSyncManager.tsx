@@ -12,11 +12,41 @@ export default function AudioSyncManager() {
   useEffect(() => {
     const audio = new Audio();
     audio.preload = 'auto';
+    audio.loop = true;
     audioRef.current = audio;
 
     let lastPlaying = false;
     let lastUrl: string | null = null;
     let lastFrame = 0;
+    let pendingSeekSec: number | null = null;
+
+    const mapToAudioTime = (sceneTimeSec: number): number => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        return ((sceneTimeSec % audio.duration) + audio.duration) % audio.duration;
+      }
+      return Math.max(0, sceneTimeSec);
+    };
+
+    const safeSeek = (sceneTimeSec: number) => {
+      if (audio.readyState >= 1) {
+        pendingSeekSec = null;
+        try {
+          audio.currentTime = mapToAudioTime(sceneTimeSec);
+        } catch { /* ignore seek before seekable */ }
+      } else {
+        pendingSeekSec = sceneTimeSec;
+      }
+    };
+
+    const handleLoadedMetadata = () => {
+      if (pendingSeekSec !== null) {
+        const target = pendingSeekSec;
+        pendingSeekSec = null;
+        try {
+          audio.currentTime = mapToAudioTime(target);
+        } catch { /* noop */ }
+      }
+    };
 
     const handleAudioError = () => {
       if (useSceneStore.getState().playing) {
@@ -24,6 +54,7 @@ export default function AudioSyncManager() {
       }
     };
     audio.addEventListener('error', handleAudioError);
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
 
     const unsubUi = useUIStore.subscribe((ui) => {
       audio.volume = ui.audioVolume;
@@ -32,7 +63,7 @@ export default function AudioSyncManager() {
     audio.volume = useUIStore.getState().audioVolume;
     audio.muted = useUIStore.getState().audioMuted;
 
-    const unsub = useSceneStore.subscribe((state) => {
+    const syncState = (state: ReturnType<typeof useSceneStore.getState>) => {
       const { audioUrl, playing, frame, fps, duration } = state;
       let urlChanged = false;
 
@@ -40,6 +71,7 @@ export default function AudioSyncManager() {
       if (audioUrl !== lastUrl) {
         lastUrl = audioUrl;
         urlChanged = true;
+        pendingSeekSec = null;
         if (audioUrl) {
           audio.src = audioUrl;
           audio.load();
@@ -63,7 +95,7 @@ export default function AudioSyncManager() {
       if (playing !== lastPlaying || (urlChanged && playing)) {
         lastPlaying = playing;
         if (playing) {
-          audio.currentTime = currentTimeSec;
+          safeSeek(currentTimeSec);
           audio.play().catch((err: unknown) => {
             if (
               (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'NotAllowedError') ||
@@ -76,24 +108,33 @@ export default function AudioSyncManager() {
           audio.pause();
         }
       } else if (playing) {
-        // Loop wrap or drift correction
-        if (Math.abs(audio.currentTime - currentTimeSec) > 0.25) {
-          audio.currentTime = currentTimeSec;
+        // Loop wrap or drift correction (comparing modulo audio.duration so shorter tracks loop smoothly)
+        const expectedTime = mapToAudioTime(currentTimeSec);
+        const audioDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalDuration;
+        const rawDiff = Math.abs(audio.currentTime - expectedTime);
+        const wrapDiff = Math.min(rawDiff, Math.abs(audioDur - rawDiff));
+        if (wrapDiff > 0.25 && audio.readyState >= 1) {
+          safeSeek(currentTimeSec);
         }
       } else {
         // Paused: sync audio playhead if user scrubs the timeline
         if (Math.abs(frame - lastFrame) > 0.5) {
-          audio.currentTime = currentTimeSec;
+          safeSeek(currentTimeSec);
         }
       }
 
       lastFrame = frame;
-    });
+    };
+
+    // Hydrate from current store state on mount in case audioUrl is already loaded
+    syncState(useSceneStore.getState());
+    const unsub = useSceneStore.subscribe(syncState);
 
     return () => {
       unsub();
       unsubUi();
       audio.removeEventListener('error', handleAudioError);
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.pause();
       audio.removeAttribute('src');
       audioRef.current = null;

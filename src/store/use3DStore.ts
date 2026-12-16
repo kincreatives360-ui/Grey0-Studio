@@ -74,7 +74,8 @@ export interface FillSpec {
 
 const DEF_FILL: FillSpec = { type: 'solid', c1: '#cccccc', c2: '#ffffff' };
 
-function migrateFill(fill: FillSpec): FillSpec {
+function migrateFill(fill: FillSpec | null | undefined): FillSpec {
+  if (!fill || typeof fill !== 'object') return { ...DEF_FILL };
   if (fill.type === 'solid' || fill.type === 'transparent') return { ...fill };
   const gradient = normalizeGradientSpec(fill.gradient, fill.c1, fill.c2, fill.type);
   return { ...fill, ...fillPatchForGradient(gradient), type: gradient.shape === 'radial' || gradient.shape === 'twin-radial' ? 'radial' : 'linear' };
@@ -202,6 +203,18 @@ export const use3DStore = create<ThreeDState>((set) => ({
   // not restored: the effect reports its own colourable groups on load, and a
   // click-selection is session state, not a document.
   hydrate3D: (partial) => set((s) => {
+    // Revoke any blob URLs being replaced so project switches / multi-tab sync don't leak them.
+    if (partial.models) {
+      const nextUrls = new Set(Object.values(partial.models).map((m) => m?.url).filter(Boolean));
+      for (const m of Object.values(s.models)) {
+        if (m?.url?.startsWith('blob:') && !nextUrls.has(m.url)) {
+          try { URL.revokeObjectURL(m.url); } catch {}
+        }
+      }
+    }
+    if ('sunMask' in partial && s.sunMask?.startsWith('blob:') && s.sunMask !== partial.sunMask) {
+      try { URL.revokeObjectURL(s.sunMask); } catch {}
+    }
     const rawBg = partial.bgFill ?? s.bgFill;
     const rawParts = partial.partFills ?? s.partFills;
     return {
@@ -222,8 +235,12 @@ export const use3DStore = create<ThreeDState>((set) => ({
   setParts: (keys) => set((s) => {
     const same = keys.length === s.parts.length && keys.every((k, i) => k === s.parts[i]);
     if (same) return {};                 // same model re-init → keep fills
+    const preserveHydrated = s.parts.length === 0;
     const fills: Record<string, FillSpec> = {};
-    for (const k of keys) if (DEFAULT_FILLS[k]) fills[k] = { ...DEFAULT_FILLS[k] };
+    for (const k of keys) {
+      if (preserveHydrated && s.partFills[k]) fills[k] = s.partFills[k];
+      else if (DEFAULT_FILLS[k]) fills[k] = { ...DEFAULT_FILLS[k] };
+    }
     return { parts: keys, partFills: fills, selectedPart: null };
   }),
   setPartFill: (key, patch) => set((s) => {

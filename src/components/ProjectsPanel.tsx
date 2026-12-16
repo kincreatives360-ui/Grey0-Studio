@@ -15,11 +15,19 @@ function ProjectPoster({ projectId, name }: { projectId: string; name: string })
   useEffect(() => {
     let active = true;
     let url: string | null = null;
-    loadPoster(projectId).then((blob) => {
-      if (!active || !blob) return;
-      url = URL.createObjectURL(blob);
-      setPosterUrl(url);
-    });
+    loadPoster(projectId)
+      .then((blob) => {
+        if (!active) return;
+        if (!blob) {
+          setPosterUrl(null);
+          return;
+        }
+        url = URL.createObjectURL(blob);
+        setPosterUrl(url);
+      })
+      .catch(() => {
+        if (active) setPosterUrl(null);
+      });
     return () => {
       active = false;
       if (url) URL.revokeObjectURL(url);

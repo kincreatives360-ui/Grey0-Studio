@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import { DndContext, DragOverlay, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useSceneStore, type AssetItem } from '@/store/useSceneStore';
+import { useStudioStore } from '@/store/useStudioStore';
+import { useUIStore } from '@/store/useUIStore';
 import { getTemplate, layerCountFor } from '@/templates';
 import { CARD_SHAPES, cardAspectFor } from '@/lib/crop';
 import { isVideoSource } from '@/lib/videoTexture';
@@ -20,17 +22,26 @@ const SHAPE_OPTIONS = ['auto', ...Object.keys(CARD_SHAPES)];
 
 export default function AssetsPanel() {
   const mobile = useMobileInteractions();
+  const isStudio = useUIStore((s) => s.nav === 'studio');
+  const studioCardCount = useStudioStore((s) => {
+    const shot = s.composition.shots.find((sh) => sh.id === s.composition.activeShotId) ?? s.composition.shots[0];
+    if (!shot) return 0;
+    return shot.layers
+      .filter((l) => l.visible && l.kind === 'card-array')
+      .reduce((sum, l) => sum + Math.max(0, l.cardCount ?? 8), 0);
+  });
   const assets = useSceneStore((s) => s.assets);
   // How many card slots the active template will actually fill — asked of the
   // template, since a lattice family derives that from the canvas rather than
-  // from a control.
-  const count = useSceneStore((s) => layerCountFor(s.activeTemplateId, s.values, {
+  // from a control. In Studio mode, follow the exact card count on the canvas.
+  const classicCount = useSceneStore((s) => layerCountFor(s.activeTemplateId, s.values, {
     width: s.width,
     height: s.height,
     cardAspect: cardAspectFor(getTemplate(s.activeTemplateId).meta, s.width, s.height, s.cardShape),
   }));
-  const repeat = useSceneStore((s) => getTemplate(s.activeTemplateId).meta.repeatAssets === true);
-  const derivesCount = useSceneStore((s) => typeof getTemplate(s.activeTemplateId).layerCount === 'function');
+  const count = isStudio ? studioCardCount : classicCount;
+  const repeat = useSceneStore((s) => !isStudio && getTemplate(s.activeTemplateId).meta.repeatAssets === true);
+  const derivesCount = useSceneStore((s) => isStudio || typeof getTemplate(s.activeTemplateId).layerCount === 'function');
   const addAssets = useSceneStore((s) => s.addAssets);
   const replaceAssetAt = useSceneStore((s) => s.replaceAssetAt);
   const setSelectedCardId = useSceneStore((s) => s.setSelectedCardId);
@@ -175,10 +186,10 @@ export default function AssetsPanel() {
   // hidden cards impossible to remove. Empty demo entries deliberately stay
   // in the list as holes so replacement keeps each card's position.
   const realAssetCount = assets.filter((asset) => asset.url && asset.origin !== 'demo').length;
-  // Always retain the template's complete card grid.
-  const rows = Math.max(count, assets.length + (realAssetCount > 0 ? 1 : 0));
+  // In Studio mode, asset slots strictly match the number of cards on the canvas.
+  const rows = isStudio ? count : Math.max(count, assets.length + (realAssetCount > 0 ? 1 : 0));
   const slots = Array.from({ length: rows }, (_, i) => (assets[i] && assets[i].url) ? assets[i] : null);
-  const displaySlots = realAssetCount > 0 ? slots : [];
+  const displaySlots = isStudio ? slots : (realAssetCount > 0 ? slots : []);
   const filled = slots.filter(Boolean).length;
   const sortableEntries = slots
     .map((asset, index) => asset ? { asset, index } : null)

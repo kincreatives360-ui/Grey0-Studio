@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Plus, Trash2, Eye, EyeOff, BookmarkPlus, Sparkles } from 'lucide-react';
+import { Plus, Trash2, Eye, EyeOff, BookmarkPlus, Sparkles, Crosshair } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getBehaviorDef } from '@/lib/behaviors';
@@ -11,6 +11,7 @@ import { ControlRow } from '@/components/Controls';
 import CollapsibleSection from '@/components/CollapsibleSection';
 import AppDropdown from '@/components/AppDropdown';
 import { ColorPickerTrigger } from '@/components/color-picker';
+import RotationBall from '@/components/RotationBall';
 import BehaviorPickerPopover from './BehaviorPickerPopover';
 import StudioCardOverrideInspector from './StudioCardOverrideInspector';
 import StudioLayoutSection from './StudioLayoutSection';
@@ -26,6 +27,8 @@ export default function StudioInspector() {
   const updateShotCamera = useStudioStore((s) => s.updateShotCamera);
   const updateShotLighting = useStudioStore((s) => s.updateShotLighting);
   const setShotDuration = useStudioStore((s) => s.setShotDuration);
+  const dofPickMode = useStudioStore((s) => s.dofPickMode);
+  const setDofPickMode = useStudioStore((s) => s.setDofPickMode);
   const upsertMorphBridge = useStudioStore((s) => s.upsertMorphBridge);
   const removeMorphBridge = useStudioStore((s) => s.removeMorphBridge);
 
@@ -112,6 +115,23 @@ export default function StudioInspector() {
           defaultOpen
           headerAction={
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              {shot && (
+                <button
+                  type="button"
+                  className={`st-tree-act ${shot.camera.dofEnabled && shot.camera.focusLayerId === layer.id ? 'is-active' : ''}`}
+                  title="Rack Depth-of-Field Bokeh Focus onto this layer"
+                  aria-label={`Rack Depth-of-Field focus onto ${layer.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const baseDist = (composition.height / 2) / Math.tan(((shot.camera.fov || 45) * Math.PI / 180) / 2);
+                    const camZ = shot.camera.z + baseDist * (shot.camera.distance || 1);
+                    const targetDist = Math.max(100, Math.min(4000, Math.round(Math.abs(camZ - layer.transform.z))));
+                    updateShotCamera(shot.id, { dofEnabled: true, focusDistance: targetDist, focusLayerId: layer.id });
+                  }}
+                >
+                  <Crosshair size={13} />
+                </button>
+              )}
               <button
                 type="button"
                 className="st-tree-act"
@@ -140,16 +160,26 @@ export default function StudioInspector() {
             </div>
           }
         >
+          {/* Direct-manipulation 2D XY spatial pad + 3-axis 3D Rotation Trackball */}
           <ControlRow
-            def={{ key: '_lx', label: 'X', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
-            value={layer.transform.x}
-            onChange={(v) => updateLayerTransform(layer.id, { x: Number(v) })}
+            def={{ key: '_lxy', label: 'Position', type: 'xypad', min: -900, max: 900, step: 2, default: { x: 0, y: 0 } }}
+            value={{ x: layer.transform.x, y: layer.transform.y }}
+            onChange={(v) => {
+              if (v && typeof v === 'object' && 'x' in v && 'y' in v) {
+                updateLayerTransform(layer.id, {
+                  x: Math.round(Number((v as { x: number; y: number }).x) || 0),
+                  y: Math.round(Number((v as { x: number; y: number }).y) || 0),
+                });
+              }
+            }}
           />
-          <ControlRow
-            def={{ key: '_ly', label: 'Y', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
-            value={layer.transform.y}
-            onChange={(v) => updateLayerTransform(layer.id, { y: Number(v) })}
-          />
+          <div className="ctl-row" style={{ alignItems: 'flex-start', marginTop: 6, marginBottom: 6 }}>
+            <label className="ctl-label" style={{ paddingTop: 4 }}>3D Rotate</label>
+            <RotationBall
+              value={{ x: layer.transform.rx ?? 0, y: layer.transform.ry ?? 0, z: layer.transform.rz ?? 0 }}
+              onChange={(rot) => updateLayerTransform(layer.id, { rx: rot.x, ry: rot.y, rz: rot.z })}
+            />
+          </div>
           <ControlRow
             def={{ key: '_lz', label: 'Z Depth', type: 'slider', min: -1200, max: 1200, step: 5, default: 0, unit: 'px' }}
             value={layer.transform.z}
@@ -254,12 +284,18 @@ export default function StudioInspector() {
                       const file = e.target.files?.[0];
                       if (!file) return;
                       try {
-                        const fontName = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9 _-]/g, '');
+                        const cleaned = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9 _-]/g, '').trim();
+                        const fontName = cleaned || 'CustomFont';
                         const buf = await file.arrayBuffer();
                         const face = new FontFace(fontName, buf);
                         const loaded = await face.load();
                         document.fonts.add(loaded);
-                        updateLayer(layer.id, { textConfig: { ...layer.textConfig!, font: fontName } });
+                        const freshComp = useStudioStore.getState().composition;
+                        const freshShot = freshComp.shots.find((s) => s.id === freshComp.activeShotId) ?? freshComp.shots[0];
+                        const freshLayer = freshShot?.layers.find((l) => l.id === layer.id);
+                        if (freshLayer?.textConfig) {
+                          updateLayer(layer.id, { textConfig: { ...freshLayer.textConfig, font: fontName } });
+                        }
                       } catch (err) {
                         console.warn('Custom font load failed:', err);
                       }
@@ -462,6 +498,7 @@ export default function StudioInspector() {
   }
 
   // 4. Shot Camera & Lighting Inspector (when no layer is selected)
+  if (!shot) return null;
   return (
     <aside className="st-inspector" aria-label="Shot Inspector">
       <CollapsibleSection title={`${shot.name} · Camera & Stage`} defaultOpen>
@@ -539,34 +576,88 @@ export default function StudioInspector() {
             onChange={(val) => updateShotCamera(shot.id, { dofEnabled: val === 'on' })}
           />
         </div>
-        {shot.camera.dofEnabled && (
-          <>
-            <ControlRow
-              def={{ key: '_fd', label: 'Focus Dist', type: 'slider', min: 100, max: 4000, step: 10, default: 800, unit: 'px' }}
-              value={shot.camera.focusDistance}
-              onChange={(v) => updateShotCamera(shot.id, { focusDistance: Number(v) })}
-            />
-            <ControlRow
-              def={{ key: '_ap', label: 'Aperture', type: 'slider', min: 1.4, max: 16, step: 0.2, default: 2.8 }}
-              value={shot.camera.aperture}
-              onChange={(v) => updateShotCamera(shot.id, { aperture: Number(v) })}
-            />
-            <div className="ctl-row">
-              <label className="ctl-label">Bokeh Shape</label>
-              <AppDropdown
-                ariaLabel="Bokeh shape"
-                value={shot.camera.bokehShape}
-                options={[
-                  { value: 'circle', label: 'Circular' },
-                  { value: 'hex', label: 'Hexagonal' },
-                  { value: 'anamorphic', label: 'Anamorphic Oval' },
-                ]}
-                onChange={(val) => updateShotCamera(shot.id, { bokehShape: val as any })}
+        {shot.camera.dofEnabled && (() => {
+          const focusPct = Math.max(2, Math.min(98, ((shot.camera.focusDistance - 100) / (4000 - 100)) * 100));
+          const zoneHalf = Math.max(4, Math.min(28, (shot.camera.aperture / 16) * 26));
+          const baseDist = (composition.height / 2) / Math.tan(((shot.camera.fov || 45) * Math.PI / 180) / 2);
+          const camZ = shot.camera.z + baseDist * (shot.camera.distance || 1);
+          const visibleLayers = shot.layers.filter((l) => l.visible);
+          return (
+            <>
+              <div className="st-dof-rack">
+                <div className="st-dof-rack-head">
+                  <button
+                    type="button"
+                    className={`st-dof-pick-btn ${dofPickMode ? 'is-active' : ''}`}
+                    onClick={() => setDofPickMode(!dofPickMode)}
+                    aria-pressed={dofPickMode}
+                  >
+                    <Crosshair size={12} />
+                    <span>{dofPickMode ? 'Click object on canvas…' : 'Pick Focus on Canvas'}</span>
+                  </button>
+                  <span className="ctl-value">f/{shot.camera.aperture.toFixed(1)}</span>
+                </div>
+                <div className="st-dof-meter" aria-hidden="true">
+                  <div
+                    className="st-dof-meter-zone"
+                    style={{
+                      left: `${Math.max(0, focusPct - zoneHalf)}%`,
+                      width: `${Math.min(100, zoneHalf * 2)}%`,
+                    }}
+                  />
+                  <div className="st-dof-meter-pin" style={{ left: `${focusPct}%` }} />
+                </div>
+                <div className="st-dof-meter-labels">
+                  <span>Near</span>
+                  <span>Focal Plane · {Math.round(shot.camera.focusDistance)}px</span>
+                  <span>Far</span>
+                </div>
+                {visibleLayers.length > 0 && (
+                  <div className="st-dof-targets">
+                    {visibleLayers.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        className="st-dof-target-chip"
+                        title={`Snap focal plane onto ${l.name}`}
+                        onClick={() => {
+                          const targetDist = Math.max(100, Math.min(4000, Math.round(Math.abs(camZ - l.transform.z))));
+                          updateShotCamera(shot.id, { dofEnabled: true, focusDistance: targetDist, focusLayerId: l.id });
+                          setDofPickMode(false);
+                        }}
+                      >
+                        Focus: {l.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <ControlRow
+                def={{ key: '_fd', label: 'Focus Dist', type: 'slider', min: 100, max: 4000, step: 10, default: 800, unit: 'px' }}
+                value={shot.camera.focusDistance}
+                onChange={(v) => updateShotCamera(shot.id, { focusDistance: Number(v) })}
               />
-            </div>
-            <div className="ctl-hint">Tip: Click the Crosshair icon in the Viewport toolbar, then click any object to rack focus directly onto it.</div>
-          </>
-        )}
+              <ControlRow
+                def={{ key: '_ap', label: 'Aperture', type: 'slider', min: 1.4, max: 16, step: 0.2, default: 2.8 }}
+                value={shot.camera.aperture}
+                onChange={(v) => updateShotCamera(shot.id, { aperture: Number(v) })}
+              />
+              <div className="ctl-row">
+                <label className="ctl-label">Bokeh Shape</label>
+                <AppDropdown
+                  ariaLabel="Bokeh shape"
+                  value={shot.camera.bokehShape}
+                  options={[
+                    { value: 'circle', label: 'Circular' },
+                    { value: 'hex', label: 'Hexagonal' },
+                    { value: 'anamorphic', label: 'Anamorphic Oval' },
+                  ]}
+                  onChange={(val) => updateShotCamera(shot.id, { bokehShape: val as any })}
+                />
+              </div>
+            </>
+          );
+        })()}
       </CollapsibleSection>
     </aside>
   );

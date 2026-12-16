@@ -98,6 +98,8 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
   const outputsRef = useRef<OutputFile[]>(outputs);
   outputsRef.current = outputs;
   const abortRef = useRef<AbortController | null>(null);
+  const visibilityAbortedRef = useRef(false);
+  const [doneLabel, setDoneLabel] = useState('');
   const modalRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<HTMLElement | null>(null);
 
@@ -181,6 +183,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     if (phase !== 'capturing') return;
     const handleVisibilityChange = () => {
       if (document.hidden) {
+        visibilityAbortedRef.current = true;
         abortRef.current?.abort();
       }
     };
@@ -188,19 +191,16 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [phase]);
 
+  // Mount-only cleanup: abort any active export and revoke created blob URLs on unmount.
+  // (Escape is already handled in the focus-trap effect above.)
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
       abortRef.current?.abort();
       outputsRef.current.forEach((p) => {
         if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url);
       });
     };
-  }, [onClose]);
+  }, []);
 
   // File System Access API — Chromium (Edge/Chrome) only. Lets the user pick a
   // destination folder; falls back to the download links when unavailable.
@@ -226,8 +226,9 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     const prevBg = s.background;
     setPhase('capturing');
     setErr('');
+    const useAlpha = imgAlpha && imgFmt !== 'jpeg';
     try {
-      if (imgAlpha && prevBg.source !== 'transparent') {
+      if (useAlpha && prevBg.source !== 'transparent') {
         s.setBackground({ source: 'transparent' });
       }
       renderer.setCaptureScale(imgScale);
@@ -249,12 +250,13 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         prev.forEach((p) => { if (p.url.startsWith('blob:')) URL.revokeObjectURL(p.url); });
         return [file];
       });
+      setDoneLabel(`Done — exported ${ext.toUpperCase()} frame.`);
       setPhase('done');
     } catch (e: any) {
       setErr(String(e?.message ?? e));
       setPhase('error');
     } finally {
-      if (imgAlpha && prevBg.source !== 'transparent') {
+      if (useAlpha && prevBg.source !== 'transparent') {
         s.setBackground({ source: prevBg.source });
       }
       renderer.setCaptureScale(1);
@@ -292,15 +294,15 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     const canEncodeInBrowser = wantsGif || wantsPng || supportsWebCodecs();
 
     const capturePass = async <T,>(encode: () => Promise<T>): Promise<T> => {
-      setCaptured(0);
-      setPhase('preparing');
-      await renderer.beginVideoExport?.();
-      setPhase('capturing');
-      renderer.setCaptureScale(target.k);
       const origFps = s.fps;
       const origFrame = s.frame;
-      s.setFps(targetFps);
+      setCaptured(0);
+      setPhase('preparing');
       try {
+        await renderer.beginVideoExport?.();
+        setPhase('capturing');
+        renderer.setCaptureScale(target.k);
+        s.setFps(targetFps);
         return await encode();
       } finally {
         s.setFps(origFps);
@@ -366,6 +368,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               signal,
             }));
             pushFile(`grey0_${stamp}.mp4`, blob);
+            setDoneLabel('Done — encoded in-browser (WebCodecs H.264 MP4).');
           } catch (mp4Err: any) {
             if (mp4Err?.name === 'AbortError' || signal.aborted) throw mp4Err;
             console.warn('MP4 encoding unavailable, falling back to WebM (VP9):', mp4Err);
@@ -380,6 +383,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               signal,
             }));
             pushFile(`grey0_${stamp}.webm`, blob);
+            setDoneLabel('Done — H.264 unavailable in this browser; exported as WebM (VP9).');
           }
         }
         if (wantsMov) {
@@ -397,6 +401,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               signal,
             }));
             pushFile(`grey0_${stamp}.mov`, movBlob);
+            setDoneLabel(`Done — encoded in-browser (QuickTime MOV ${movCodec.toUpperCase()}).`);
           } catch (movErr: any) {
             if (movErr?.name === 'AbortError' || signal.aborted) throw movErr;
             console.warn('MOV encoding unavailable, falling back to WebM (VP9):', movErr);
@@ -411,6 +416,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               signal,
             }));
             pushFile(`grey0_${stamp}.webm`, blob);
+            setDoneLabel('Done — QuickTime MOV unavailable in this browser; exported as WebM (VP9).');
           }
         }
         if (wantsGif) {
@@ -424,6 +430,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             signal,
           }));
           pushFile(`grey0_${stamp}.gif`, blob);
+          setDoneLabel(`Done — encoded in-browser (GIF @ ${Math.round(gifEffectiveFps(targetFps))}fps effective).`);
         }
         if (wantsPng) {
           const JSZip = (await import('jszip')).default;
@@ -447,6 +454,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
           setPhase('encoding');
           const blob = await zip.generateAsync({ type: 'blob' });
           pushFile(`grey0_sequence_${stamp}.zip`, blob);
+          setDoneLabel(`Done — packaged ${totalExportFrames} PNG frames.`);
+        }
+        if (wantsWebm) {
+          setDoneLabel('Done — encoded in-browser (WebCodecs VP9 WebM).');
         }
         succeeded = true;
         setOutputs((prev) => {
@@ -458,8 +469,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         return;
       } catch (err: any) {
         if (err?.name === 'AbortError' || signal.aborted) {
-          setPhase('idle');
-          setErr('');
+          const wasHidden = visibilityAbortedRef.current;
+          visibilityAbortedRef.current = false;
+          setPhase(wasHidden ? 'error' : 'idle');
+          setErr(wasHidden ? 'Export paused/cancelled because the browser tab was backgrounded. Keep this tab active during export.' : '');
           if (wasPlaying) s.setPlaying(true);
           return;
         }
@@ -519,14 +532,16 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               className={`seg ${exportTab === 'video' ? 'active' : ''}`}
-              onClick={() => { setExportTab('video'); setPhase('idle'); }}
+              disabled={phase === 'preparing' || phase === 'capturing' || phase === 'encoding'}
+              onClick={() => { cancelExport(); setExportTab('video'); setPhase('idle'); }}
             >
               Video / Sequence
             </button>
             <button
               type="button"
               className={`seg ${exportTab === 'image' ? 'active' : ''}`}
-              onClick={() => { setExportTab('image'); setPhase('idle'); }}
+              disabled={phase === 'preparing' || phase === 'capturing' || phase === 'encoding'}
+              onClick={() => { cancelExport(); setExportTab('image'); setPhase('idle'); }}
             >
               Image (Current Frame)
             </button>
@@ -748,14 +763,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
 
           {phase === 'done' && (
             <div className="export-done">
-              <p>
-                {`Done — encoded in-browser (${
-                  format === 'gif' ? 'gifenc'
-                  : format === 'webm' ? 'WebCodecs VP9'
-                  : format === 'mov' ? 'WebCodecs ProRes / H.264'
-                  : format === 'png' ? 'PNG Sequence'
-                  : 'WebCodecs H.264'}).`}
-              </p>
+              <p>{doneLabel || 'Done — export ready.'}</p>
               <ul>
                 {outputs.map((f) => (
                   <li key={f.name}><a href={f.url} download={f.name}>{f.name}</a></li>

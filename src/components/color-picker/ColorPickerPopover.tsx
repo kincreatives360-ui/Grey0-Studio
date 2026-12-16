@@ -55,6 +55,8 @@ export function ColorPickerPopover({
   const [hexDraft, setHexDraft] = useState(activeHex);
 
   const popRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     setHexDraft(activeHex);
@@ -64,12 +66,15 @@ export function ColorPickerPopover({
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (popRef.current && !popRef.current.contains(e.target as Node)) {
-        onClose();
-      }
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (popRef.current?.contains(target)) return;
+      // Ignore clicks inside portaled dropdowns (e.g. Gradient Shape) and fallback eyedropper overlays
+      if (target.closest('[data-cp-ignore], .app-dropdown-menu')) return;
+      onCloseRef.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
@@ -77,7 +82,7 @@ export function ColorPickerPopover({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, []);
 
   useFocusTrap(popRef, { onEscape: onClose });
 

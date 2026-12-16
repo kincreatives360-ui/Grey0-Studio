@@ -36,11 +36,13 @@ interface StudioStoreState {
   viewMode: StudioViewMode;
   cameraView: StudioCameraView;
   playbackScope: 'shot' | 'sequence';
+  dofPickMode: boolean;
 
   // View controls
   setViewMode: (mode: StudioViewMode) => void;
   setCameraView: (view: StudioCameraView) => void;
   setPlaybackScope: (scope: 'shot' | 'sequence') => void;
+  setDofPickMode: (active: boolean) => void;
 
   // Shot management
   addShot: (name?: string) => string;
@@ -64,6 +66,26 @@ interface StudioStoreState {
   loadTemplateIntoActiveShot: (templateId: string, overrideValues?: Record<string, any>) => string;
   loadMacroIntoActiveShot: (macro: StudioMacro) => string;
   moveGraphNode: (layerId: string, nodeId: string, x: number, y: number) => void;
+  addCustomGraphNode: (
+    layerId: string,
+    nodeType: string,
+    label: string,
+    params?: Record<string, any>,
+    x?: number,
+    y?: number,
+  ) => string;
+  removeCustomGraphNode: (layerId: string, nodeId: string) => void;
+  toggleCustomGraphNode: (layerId: string, nodeId: string) => void;
+  updateCustomGraphNodeParam: (layerId: string, nodeId: string, key: string, value: any) => void;
+  connectGraphNodes: (
+    layerId: string,
+    fromNodeId: string,
+    fromPortId: string,
+    toNodeId: string,
+    toPortId: string,
+  ) => void;
+  disconnectGraphEdge: (layerId: string, edgeId: string) => void;
+  autoLayoutGraph: (layerId: string) => void;
 
   // Per-card overrides & detaching inside a Card Array
   updateCardOverride: (layerId: string, cardIndex: number, patch: Partial<StudioCardOverride>) => void;
@@ -140,10 +162,12 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
   viewMode: 'studio',
   cameraView: 'active',
   playbackScope: 'shot',
+  dofPickMode: false,
 
   setViewMode: (viewMode) => set({ viewMode }),
   setCameraView: (cameraView) => set({ cameraView }),
   setPlaybackScope: (playbackScope) => set({ playbackScope }),
+  setDofPickMode: (dofPickMode) => set({ dofPickMode }),
 
   addShot: (name) => {
     const comp = get().composition;
@@ -624,6 +648,166 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
               nodes: graph.nodes.map((n) => (n.id === nodeId ? { ...n, x: Math.round(x), y: Math.round(y) } : n)),
             },
           };
+        }),
+      })),
+    })),
+
+  addCustomGraphNode: (layerId, nodeType, label, params = {}, x, y) => {
+    const uid =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
+    const nodeId = `node_${nodeType}_${uid}`;
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          const customCount = graph.nodes.filter((n) => n.id.startsWith('node_')).length;
+          const nx = x ?? 80 + (customCount % 3) * 240;
+          const ny = y ?? 270 + Math.floor(customCount / 3) * 140;
+          return {
+            ...l,
+            graph: {
+              ...graph,
+              nodes: [
+                ...graph.nodes,
+                { id: nodeId, type: nodeType, label, x: Math.round(nx), y: Math.round(ny), enabled: true, params: { ...params } },
+              ],
+            },
+          };
+        }),
+      })),
+    }));
+    return nodeId;
+  },
+
+  removeCustomGraphNode: (layerId, nodeId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          return {
+            ...l,
+            graph: {
+              ...graph,
+              nodes: graph.nodes.filter((n) => n.id !== nodeId),
+              edges: graph.edges.filter((e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId),
+            },
+          };
+        }),
+      })),
+    })),
+
+  toggleCustomGraphNode: (layerId, nodeId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          return {
+            ...l,
+            graph: {
+              ...graph,
+              nodes: graph.nodes.map((n) => (n.id === nodeId ? { ...n, enabled: n.enabled === false } : n)),
+            },
+          };
+        }),
+      })),
+    })),
+
+  updateCustomGraphNodeParam: (layerId, nodeId, key, value) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          return {
+            ...l,
+            graph: {
+              ...graph,
+              nodes: graph.nodes.map((n) =>
+                n.id === nodeId ? { ...n, params: { ...(n.params ?? {}), [key]: value } } : n,
+              ),
+            },
+          };
+        }),
+      })),
+    })),
+
+  connectGraphNodes: (layerId, fromNodeId, fromPortId, toNodeId, toPortId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          if (fromNodeId === toNodeId) return l;
+          const dup = graph.edges.some(
+            (e) =>
+              e.fromNodeId === fromNodeId &&
+              e.fromPortId === fromPortId &&
+              e.toNodeId === toNodeId &&
+              e.toPortId === toPortId,
+          );
+          if (dup) return l;
+          // Replace any existing wire feeding the same target input port
+          const filtered = graph.edges.filter((e) => !(e.toNodeId === toNodeId && e.toPortId === toPortId));
+          const edgeId = `edge_${fromNodeId}_${fromPortId}_${toNodeId}_${toPortId}`;
+          return {
+            ...l,
+            graph: {
+              ...graph,
+              edges: [...filtered, { id: edgeId, fromNodeId, fromPortId, toNodeId, toPortId }],
+            },
+          };
+        }),
+      })),
+    })),
+
+  disconnectGraphEdge: (layerId, edgeId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          return {
+            ...l,
+            graph: {
+              ...graph,
+              edges: graph.edges.filter((e) => e.id !== edgeId),
+            },
+          };
+        }),
+      })),
+    })),
+
+  autoLayoutGraph: (layerId) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) => ({
+        ...shot,
+        layers: shot.layers.map((l) => {
+          if (l.id !== layerId) return l;
+          const graph = l.graph ?? buildGraphFromLayer(l);
+          let mainX = 48;
+          let auxX = 48;
+          const nodes = graph.nodes.map((n) => {
+            if (n.type === 'transform3d' || n.type === 'behavior' || n.type === 'poseOutput') {
+              const next = { ...n, x: mainX, y: 40 };
+              mainX += 260;
+              return next;
+            }
+            const next = { ...n, x: auxX, y: 240 };
+            auxX += 240;
+            return next;
+          });
+          return { ...l, graph: { ...graph, nodes } };
         }),
       })),
     })),

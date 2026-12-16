@@ -70,15 +70,24 @@ export function getCachedWebGPUCapabilities(): WebGPUCapabilities | null {
 
 export type PreferredRenderBackend = 'webgpu' | 'webgl2' | 'webgl';
 
+let cachedFallbackBackend: PreferredRenderBackend | null = null;
+
 export function resolvePreferredBackend(): PreferredRenderBackend {
   if (cachedCaps?.available) return 'webgpu';
+  if (cachedFallbackBackend) return cachedFallbackBackend;
   if (typeof document !== 'undefined') {
     try {
       const c = document.createElement('canvas');
-      if (c.getContext('webgl2')) return 'webgl2';
+      const gl2 = c.getContext('webgl2');
+      if (gl2) {
+        gl2.getExtension('WEBGL_lose_context')?.loseContext();
+        cachedFallbackBackend = 'webgl2';
+        return 'webgl2';
+      }
     } catch {
       /* noop */
     }
   }
+  cachedFallbackBackend = 'webgl';
   return 'webgl';
 }

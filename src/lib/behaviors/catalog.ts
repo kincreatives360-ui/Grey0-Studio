@@ -172,8 +172,11 @@ export function createBehaviorInstance(
     for (const p of def.params) defaults[p.key] = p.default;
   }
   behaviorInstanceSeq += 1;
+  const uid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().slice(0, 8)
+    : `${Date.now().toString(36)}_${behaviorInstanceSeq.toString(36)}`;
   return {
-    instanceId: `beh_${behaviorInstanceSeq.toString(36)}`,
+    instanceId: `beh_${uid}`,
     behaviorId,
     enabled: true,
     values: { ...defaults, ...(initialValues ?? {}) },

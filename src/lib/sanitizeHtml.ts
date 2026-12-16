@@ -18,10 +18,26 @@ const BLOCKED_TAGS = new Set([
   'textarea',
   'button',
   'select',
+  'style',
+  'template',
+  'svg',
+  'math',
+  'noscript',
 ]);
 
 const URL_ATTRS = new Set(['href', 'src', 'xlink:href', 'action', 'formaction', 'poster']);
-const UNSAFE_URL = /^\s*(?:javascript|vbscript|data:text\/html)/i;
+
+function isUnsafeUrl(raw: string): boolean {
+  // Strip ASCII control characters and whitespace that browsers ignore inside URL schemes
+  const normalized = raw.replace(/[\u0000-\u0020\u007f]+/g, '').toLowerCase();
+  if (!normalized) return false;
+  if (normalized.startsWith('javascript:') || normalized.startsWith('vbscript:')) return true;
+  if (normalized.startsWith('data:')) {
+    // Only allow safe raster image data URLs; block text/html, image/svg+xml, application/xhtml+xml, etc.
+    return !/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,/i.test(normalized);
+  }
+  return false;
+}
 
 function sanitizeNodeTree(root: ParentNode): void {
   const elements = Array.from(root.querySelectorAll('*'));
@@ -37,7 +53,7 @@ function sanitizeNodeTree(root: ParentNode): void {
         el.removeAttribute(attr.name);
         continue;
       }
-      if (URL_ATTRS.has(name) && UNSAFE_URL.test(attr.value)) {
+      if (URL_ATTRS.has(name) && isUnsafeUrl(attr.value)) {
         el.removeAttribute(attr.name);
       }
     }
@@ -56,8 +72,9 @@ export function sanitizeHtml(html: string): string {
     return doc.body.innerHTML;
   }
   return html
-    .replace(/<(script|iframe|object|embed|applet|base|meta|link)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|iframe|object|embed|applet|base|meta|link)\b[^>]*\/?>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript|data:text\/html)[^"']*\2/gi, '$1=""');
+    .replace(/<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*\/?>/gi, '')
+    .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/[\s/]+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src|action|formaction|poster)\s*=\s*(?:"[^"]*(?:javascript|vbscript|data:\s*(?:text\/html|image\/svg))[^"]*"|'[^']*(?:javascript|vbscript|data:\s*(?:text\/html|image\/svg))[^']*'|[^\s>]*(?:javascript|vbscript)[^\s>]*)/gi, '$1=""');
 }

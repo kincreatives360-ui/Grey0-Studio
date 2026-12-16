@@ -31,8 +31,9 @@ export function sortGraphNodes(graph: NodeGraph): TopoSortResult {
   }
 
   const order: string[] = [];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
+  let head = 0;
+  while (head < queue.length) {
+    const id = queue[head++];
     order.push(id);
     for (const next of adjacency.get(id) ?? []) {
       const deg = (inDegree.get(next) ?? 1) - 1;

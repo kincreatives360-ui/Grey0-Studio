@@ -46,13 +46,15 @@ export default function IconRail({ variant = 'rail' }: { variant?: 'rail' | 'top
   };
 
   if (variant === 'topbar') {
+    // Classic ('library') and Studio ('studio') are shown as centered mode tabs in the top bar
+    const topbarNav = NAV.filter((n) => n.id !== 'studio' && n.id !== 'library');
     return (
       <nav className="topbar-nav-actions" aria-label="Workspace navigation">
         <button type="button" className="floating-dock-item" onClick={newProject} title="Create a new project">
           <AddIcon size={13} />
           <span>New</span>
         </button>
-        {NAV.map((n) => (
+        {topbarNav.map((n) => (
           <a
             key={n.id}
             href={n.href}

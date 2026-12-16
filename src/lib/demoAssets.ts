@@ -5,6 +5,6 @@ export function demoSourceForSlot(index: number) {
 }
 
 export function isDemoAssetSource(asset: { origin?: string; url?: string }): boolean {
-  return asset.origin === 'demo' || !asset.url;
+  return asset.origin === 'demo' || (asset.origin !== 'upload' && !asset.url);
 }
 

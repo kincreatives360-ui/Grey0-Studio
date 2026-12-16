@@ -47,8 +47,8 @@ export function poseFor(
     // not be identity (carousel's featured card rests at 1.2), so normalize
     // against it rather than against 1.
     scale: rest.scale !== 0 ? t.scale / rest.scale : t.scale,
-    scaleX: (t.scaleX ?? 1) / (rest.scaleX ?? 1),
-    scaleY: (t.scaleY ?? 1) / (rest.scaleY ?? 1),
+    scaleX: (rest.scaleX ?? 1) !== 0 ? (t.scaleX ?? 1) / (rest.scaleX ?? 1) : (t.scaleX ?? 1),
+    scaleY: (rest.scaleY ?? 1) !== 0 ? (t.scaleY ?? 1) / (rest.scaleY ?? 1) : (t.scaleY ?? 1),
     rotation: t.rotation - rest.rotation,
     skewX: (t.skewX ?? 0) - (rest.skewX ?? 0),
     skewY: (t.skewY ?? 0) - (rest.skewY ?? 0),

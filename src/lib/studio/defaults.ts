@@ -15,7 +15,10 @@ let studioIdSeq = 0;
 
 export function nextStudioId(prefix: string): string {
   studioIdSeq += 1;
-  return `${prefix}_${studioIdSeq.toString(36)}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${studioIdSeq.toString(36)}`;
 }
 
 export function createStudioTransform(patch: Partial<StudioTransform3D> = {}): StudioTransform3D {
