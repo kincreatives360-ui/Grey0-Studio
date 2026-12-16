@@ -73,14 +73,9 @@ export function ColorPickerPopover({
       if (target.closest('[data-cp-ignore], .app-dropdown-menu')) return;
       onCloseRef.current();
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
-    };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
     };
   }, []);
 

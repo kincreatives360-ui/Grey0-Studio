@@ -9,6 +9,7 @@ import {
   type StudioCameraRig,
   type StudioCardOverride,
   type StudioComposition,
+  type StudioDisplacement,
   type StudioLayer,
   type StudioLayerKind,
   type StudioLightingRig,
@@ -37,12 +38,21 @@ interface StudioStoreState {
   cameraView: StudioCameraView;
   playbackScope: 'shot' | 'sequence';
   dofPickMode: boolean;
+  graphVirtualNodes: {
+    showLighting: boolean;
+    showLayout: boolean;
+    showCamera: boolean;
+    positions: Record<string, { x: number; y: number }>;
+  };
 
   // View controls
   setViewMode: (mode: StudioViewMode) => void;
   setCameraView: (view: StudioCameraView) => void;
   setPlaybackScope: (scope: 'shot' | 'sequence') => void;
   setDofPickMode: (active: boolean) => void;
+  setGraphVirtualFlag: (key: 'showLighting' | 'showLayout' | 'showCamera', value: boolean) => void;
+  setGraphVirtualPos: (nodeId: string, pos: { x: number; y: number }) => void;
+  clearGraphVirtualPositions: () => void;
 
   // Shot management
   addShot: (name?: string) => string;
@@ -63,6 +73,7 @@ interface StudioStoreState {
   selectLayer: (layerId: string | null, cardIndex?: number | null) => void;
   updateLayer: (layerId: string, patch: Partial<StudioLayer>) => void;
   updateLayerTransform: (layerId: string, patch: Partial<StudioTransform3D>) => void;
+  updateLayerDisplacement: (layerId: string, patch: Partial<StudioDisplacement>) => void;
   loadTemplateIntoActiveShot: (templateId: string, overrideValues?: Record<string, any>) => string;
   loadMacroIntoActiveShot: (macro: StudioMacro) => string;
   moveGraphNode: (layerId: string, nodeId: string, x: number, y: number) => void;
@@ -106,23 +117,32 @@ interface StudioStoreState {
   toggleBehavior: (layerId: string, instanceId: string) => void;
   removeBehaviorFromLayer: (layerId: string, instanceId: string) => void;
 
-  // Layer Keyframes & Curves
+  // Layer & Camera Keyframes & Curves
   setLayerKeyframe: (
     layerId: string,
-    prop: StudioKeyframeProp,
+    prop: StudioKeyframeProp | string,
     frame: number,
     value: number,
     easing?: KeyframeEasing,
     bezier?: Bezier,
   ) => void;
-  removeLayerKeyframe: (layerId: string, prop: StudioKeyframeProp, keyframeId: string) => void;
+  removeLayerKeyframe: (layerId: string, prop: StudioKeyframeProp | string, keyframeId: string) => void;
   updateLayerKeyframeCurve: (
     layerId: string,
-    prop: StudioKeyframeProp,
+    prop: StudioKeyframeProp | string,
     keyframeId: string,
     easing: KeyframeEasing,
     bezier?: Bezier,
   ) => void;
+  setShotCameraKeyframe: (
+    shotId: string,
+    prop: string,
+    frame: number,
+    value: number,
+    easing?: KeyframeEasing,
+    bezier?: Bezier,
+  ) => void;
+  removeShotCameraKeyframe: (shotId: string, prop: string, keyframeId: string) => void;
 
   // Reset & Archive Load
   loadComposition: (comp: StudioComposition) => void;
@@ -163,11 +183,28 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
   cameraView: 'active',
   playbackScope: 'shot',
   dofPickMode: false,
+  graphVirtualNodes: {
+    showLighting: false,
+    showLayout: false,
+    showCamera: false,
+    positions: {},
+  },
 
   setViewMode: (viewMode) => set({ viewMode }),
   setCameraView: (cameraView) => set({ cameraView }),
   setPlaybackScope: (playbackScope) => set({ playbackScope }),
   setDofPickMode: (dofPickMode) => set({ dofPickMode }),
+  setGraphVirtualFlag: (key, value) =>
+    set((s) => ({ graphVirtualNodes: { ...s.graphVirtualNodes, [key]: value } })),
+  setGraphVirtualPos: (nodeId, pos) =>
+    set((s) => ({
+      graphVirtualNodes: {
+        ...s.graphVirtualNodes,
+        positions: { ...s.graphVirtualNodes.positions, [nodeId]: pos },
+      },
+    })),
+  clearGraphVirtualPositions: () =>
+    set((s) => ({ graphVirtualNodes: { ...s.graphVirtualNodes, positions: {} } })),
 
   addShot: (name) => {
     const comp = get().composition;
@@ -342,6 +379,16 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
         mapLayerInShot(shot, layerId, (l) => ({
           ...l,
           transform: { ...l.transform, ...patch },
+        })),
+      ),
+    })),
+
+  updateLayerDisplacement: (layerId, patch) =>
+    set((s) => ({
+      composition: mapActiveShot(s.composition, (shot) =>
+        mapLayerInShot(shot, layerId, (l) => ({
+          ...l,
+          displacement: { x: 0, y: 0, z: 0, spread: 1, twist: 0, ...(l.displacement ?? {}), ...patch },
         })),
       ),
     })),
@@ -596,6 +643,42 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
           };
         }),
       ),
+    })),
+
+  setShotCameraKeyframe: (shotId, prop, frame, value, easing = 'easeInOut', bezier) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        shots: s.composition.shots.map((sh) =>
+          sh.id !== shotId
+            ? sh
+            : {
+                ...sh,
+                cameraKeyframes: {
+                  ...(sh.cameraKeyframes ?? {}),
+                  [prop]: addOrUpdateKeyframe(sh.cameraKeyframes?.[prop], Math.round(frame), value, easing, bezier),
+                },
+              },
+        ),
+      },
+    })),
+
+  removeShotCameraKeyframe: (shotId, prop, keyframeId) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        shots: s.composition.shots.map((sh) =>
+          sh.id !== shotId
+            ? sh
+            : {
+                ...sh,
+                cameraKeyframes: {
+                  ...(sh.cameraKeyframes ?? {}),
+                  [prop]: removeKeyframeById(sh.cameraKeyframes?.[prop], keyframeId),
+                },
+              },
+        ),
+      },
     })),
 
   loadComposition: (comp) => {

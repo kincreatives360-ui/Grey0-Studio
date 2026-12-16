@@ -27,12 +27,12 @@ const TOURS: Record<TourId, Tour> = {
       {
         title: 'Your tools',
         body: 'Switch between sections here: Projects, Library, and the experimental modes.',
-        selector: '.rail',
+        selector: '.topbar-nav-actions',
       },
       {
         title: 'Pick a template',
         body: 'Search or scroll the library to choose a template as your starting point.',
-        selector: '.card.templates',
+        selector: '.templates, .docked-panel-left',
       },
       {
         title: 'Customise',
@@ -154,7 +154,7 @@ export default function AppTour({
     onStart?.();
     // Every step targets a panel that only exists expanded, in that section —
     // force both so the spotlight always finds its target.
-    useUIStore.setState({ tplCollapsed: false, leftCollapsed: false, rightCollapsed: false, nav: tour.nav });
+    useUIStore.setState({ nav: tour.nav });
     try {
       window.history.pushState(null, '', tour.path);
     } catch {
@@ -183,7 +183,10 @@ export default function AppTour({
     const t2 = setTimeout(() => setRect(measure(selector)), 200);
     const onResize = () => setRect(measure(selector));
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveTour(null);
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      }
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);

@@ -61,6 +61,9 @@ export function createStudioLighting(patch: Partial<StudioLightingRig> = {}): St
     intensity: 1,
     angle: -30,
     reflectiveFloor: false,
+    floorOpacity: 0.55,
+    floorTint: '#101116',
+    floorOffsetY: 0,
     ...patch,
   };
 }

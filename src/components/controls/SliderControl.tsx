@@ -6,7 +6,7 @@ import { useMobileInteractions } from '../MobileInteractions';
 import KeyframeToggleBtn from '../KeyframeToggleBtn';
 import type { ControlRowProps } from './types';
 
-export function SliderControl({ def, value, onChange, propertyKey, noKeyframe }: ControlRowProps) {
+export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, studioKeyframeTarget }: ControlRowProps) {
   const mobile = useMobileInteractions();
   const min = def.min ?? 0, max = def.max ?? 100, step = def.step ?? 1;
   const trackRef = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe }:
       : `values.${def.key}`
   );
 
-  const showKeyframeBtn = !noKeyframe && !def.noKeyframe && resolvedProp !== null;
+  const showKeyframeBtn = !noKeyframe && !def.noKeyframe && (Boolean(studioKeyframeTarget) || resolvedProp !== null);
 
   return (
     <div className="ctl-row ctl-row-slider" title={def.description}>
@@ -73,8 +73,13 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe }:
         <div className="flex items-center gap-1">
           {showKeyframeBtn && (
             <KeyframeToggleBtn
-              property={resolvedProp!}
-              currentValue={resolvedProp === 'opacity' ? (num > 1 ? num / 100 : num) : num}
+              property={studioKeyframeTarget?.prop ?? resolvedProp!}
+              studioTarget={studioKeyframeTarget}
+              currentValue={
+                studioKeyframeTarget?.prop === 'opacity' || resolvedProp === 'opacity'
+                  ? (num > 1 ? num / 100 : num)
+                  : num
+              }
             />
           )}
           <label className="ctl-label">{def.label}</label>

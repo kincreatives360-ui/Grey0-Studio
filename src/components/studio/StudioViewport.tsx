@@ -9,6 +9,8 @@ import {
   SplitSquareHorizontal,
   Sparkles,
   Camera,
+  Compass,
+  Eye,
 } from 'lucide-react';
 import { StudioRenderer3D, type GizmoMode } from '@/lib/studio/studioRenderer';
 import { resolveCompositionFrame, resolveCompositionTimeline } from '@/lib/studio';
@@ -85,6 +87,25 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
   const [fxWipeEnabled, setFxWipeEnabled] = useState(false);
   const [fxWipeX, setFxWipeX] = useState(0.5);
   const [activeBookmark, setActiveBookmark] = useState<string | null>(null);
+  const [camMenuOpen, setCamMenuOpen] = useState(false);
+  const camMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!camMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (camMenuRef.current?.contains(e.target as Node)) return;
+      setCamMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCamMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [camMenuOpen]);
 
   const frameRef = useRef(frame);
   frameRef.current = frame;
@@ -385,73 +406,103 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
 
   return (
     <div ref={viewportRef} className="st-viewport">
-      {/* Top-Left 3D Direct Manipulation & Render Tools */}
-      <div className="st-gizmo-bar" role="toolbar" aria-label="3D Viewport Tools">
-        <button type="button" aria-label="Select tool (Q)" aria-pressed={gizmoMode === 'off' && !pickFocus} className={gizmoMode === 'off' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('off'); }} title="Select (Q)">
-          <MousePointer size={13} />
-        </button>
-        <button type="button" aria-label="Move 3D gizmo (W)" aria-pressed={gizmoMode === 'translate' && !pickFocus} className={gizmoMode === 'translate' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('translate'); }} title="Move 3D (W)">
-          <Move size={13} />
-        </button>
-        <button type="button" aria-label="Rotate 3D gizmo (E)" aria-pressed={gizmoMode === 'rotate' && !pickFocus} className={gizmoMode === 'rotate' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('rotate'); }} title="Rotate 3D (E)">
-          <RotateCw size={13} />
-        </button>
-        <button type="button" aria-label="Scale 3D gizmo (R)" aria-pressed={gizmoMode === 'scale' && !pickFocus} className={gizmoMode === 'scale' && !pickFocus ? 'is-active' : ''} onClick={() => { setPickFocus(false); setGizmoMode('scale'); }} title="Scale 3D (R)">
-          <Maximize2 size={13} />
-        </button>
-
-        {activeFxCount > 0 && (
-          <>
-            <span className="st-gizmo-sep" />
-            <button
-              type="button"
-              className={fxWipeEnabled && !fxBypass ? 'is-active' : ''}
-              onClick={() => {
-                setFxBypass(false);
-                setFxWipeEnabled((w) => !w);
-              }}
-              title="Interactive A/B Split-Screen FX Compare Wipe"
-              aria-label="Toggle A/B FX Split Wipe"
-              aria-pressed={fxWipeEnabled && !fxBypass}
-            >
-              <SplitSquareHorizontal size={13} />
-            </button>
-            <button
-              type="button"
-              className={fxBypass ? 'is-active' : ''}
-              onClick={() => setFxBypass((b) => !b)}
-              title={fxBypass ? 'Post-FX Bypassed (click to enable)' : `Bypass ${activeFxCount} Post-FX`}
-              aria-label="Toggle Post-FX Bypass"
-              aria-pressed={fxBypass}
-            >
-              <Sparkles size={13} />
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* Side-Pinned Hover-Reveal Camera Angle Presets */}
-      <div className="st-cam-bookmarks" role="toolbar" aria-label="Camera angle presets">
-        <span className="st-cam-bm-ico" aria-hidden="true"><Camera size={11} /></span>
-        <button
-          type="button"
-          className={cameraView === 'active' ? 'is-active' : ''}
-          onClick={resetToShotCam}
-          title="Animated Shot Camera"
-        >
-          Shot Cam
-        </button>
-        {CAMERA_BOOKMARKS.map((bm) => (
+      {/* Side-Pinned Hover-Reveal 3D Viewport & Camera Tools */}
+      <div
+        ref={camMenuRef}
+        className={`st-cam-bookmarks ${camMenuOpen ? 'is-open' : ''}`}
+        role="toolbar"
+        aria-label="3D Viewport and Camera Tools"
+      >
+        <div className="st-vp-tool-rail" role="toolbar" aria-label="3D Viewport Tools">
           <button
-            key={bm.id}
             type="button"
-            className={cameraView === 'director' && activeBookmark === bm.id ? 'is-active' : ''}
-            onClick={() => applyCameraBookmark(bm)}
-            title={`Snap 3D Director Camera to ${bm.label} angle`}
+            className={`st-cam-bm-trigger ${camMenuOpen ? 'is-active' : ''}`}
+            onClick={() => setCamMenuOpen((o) => !o)}
+            aria-expanded={camMenuOpen}
+            aria-label="Camera angle presets"
+            title="Camera angle presets"
           >
-            {bm.label}
+            <Camera size={13} />
           </button>
-        ))}
+          <button
+            type="button"
+            className={`st-cam-bm-trigger ${cameraView === 'director' ? 'is-active' : ''}`}
+            onClick={() => setCameraView(cameraView === 'active' ? 'director' : 'active')}
+            title={cameraView === 'director' ? 'Director Orbit 3D (click for Shot Camera)' : 'Shot Camera (click for Director Orbit 3D)'}
+            aria-label={cameraView === 'director' ? 'Switch to Shot Camera' : 'Switch to Director Orbit 3D'}
+            aria-pressed={cameraView === 'director'}
+          >
+            {cameraView === 'director' ? <Compass size={13} /> : <Eye size={13} />}
+          </button>
+
+          <span className="st-vp-tool-sep" />
+
+          <button type="button" className={`st-cam-bm-trigger ${gizmoMode === 'off' && !pickFocus ? 'is-active' : ''}`} aria-label="Select tool (Q)" aria-pressed={gizmoMode === 'off' && !pickFocus} onClick={() => { setPickFocus(false); setGizmoMode('off'); }} title="Select (Q)">
+            <MousePointer size={13} />
+          </button>
+          <button type="button" className={`st-cam-bm-trigger ${gizmoMode === 'translate' && !pickFocus ? 'is-active' : ''}`} aria-label="Move 3D gizmo (W)" aria-pressed={gizmoMode === 'translate' && !pickFocus} onClick={() => { setPickFocus(false); setGizmoMode('translate'); }} title="Move 3D (W)">
+            <Move size={13} />
+          </button>
+          <button type="button" className={`st-cam-bm-trigger ${gizmoMode === 'rotate' && !pickFocus ? 'is-active' : ''}`} aria-label="Rotate 3D gizmo (E)" aria-pressed={gizmoMode === 'rotate' && !pickFocus} onClick={() => { setPickFocus(false); setGizmoMode('rotate'); }} title="Rotate 3D (E)">
+            <RotateCw size={13} />
+          </button>
+          <button type="button" className={`st-cam-bm-trigger ${gizmoMode === 'scale' && !pickFocus ? 'is-active' : ''}`} aria-label="Scale 3D gizmo (R)" aria-pressed={gizmoMode === 'scale' && !pickFocus} onClick={() => { setPickFocus(false); setGizmoMode('scale'); }} title="Scale 3D (R)">
+            <Maximize2 size={13} />
+          </button>
+
+          {activeFxCount > 0 && (
+            <>
+              <span className="st-vp-tool-sep" />
+              <button
+                type="button"
+                className={`st-cam-bm-trigger ${fxWipeEnabled && !fxBypass ? 'is-active' : ''}`}
+                onClick={() => {
+                  setFxBypass(false);
+                  setFxWipeEnabled((w) => !w);
+                }}
+                title="Interactive A/B Split-Screen FX Compare Wipe"
+                aria-label="Toggle A/B FX Split Wipe"
+                aria-pressed={fxWipeEnabled && !fxBypass}
+              >
+                <SplitSquareHorizontal size={13} />
+              </button>
+              <button
+                type="button"
+                className={`st-cam-bm-trigger ${fxBypass ? 'is-active' : ''}`}
+                onClick={() => setFxBypass((b) => !b)}
+                title={fxBypass ? 'Post-FX Bypassed (click to enable)' : `Bypass ${activeFxCount} Post-FX`}
+                aria-label="Toggle Post-FX Bypass"
+                aria-pressed={fxBypass}
+              >
+                <Sparkles size={13} />
+              </button>
+            </>
+          )}
+        </div>
+
+        {camMenuOpen && (
+          <div className="st-cam-bm-list">
+            <button
+              type="button"
+              className={cameraView === 'active' ? 'is-active' : ''}
+              onClick={() => { resetToShotCam(); setCamMenuOpen(false); }}
+              title="Animated Shot Camera"
+            >
+              Shot Cam
+            </button>
+            {CAMERA_BOOKMARKS.map((bm) => (
+              <button
+                key={bm.id}
+                type="button"
+                className={cameraView === 'director' && activeBookmark === bm.id ? 'is-active' : ''}
+                onClick={() => { applyCameraBookmark(bm); setCamMenuOpen(false); }}
+                title={`Snap 3D Director Camera to ${bm.label} angle`}
+              >
+                {bm.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {pickFocus && (

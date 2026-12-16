@@ -155,10 +155,17 @@ export default function StudioNodeGraph() {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [pinnedOpenIds, setPinnedOpenIds] = useState<Set<string>>(() => new Set());
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
-  const [showLightingNode, setShowLightingNode] = useState(false);
-  const [showLayoutNode, setShowLayoutNode] = useState(false);
-  const [showCameraNode, setShowCameraNode] = useState(false);
-  const [virtualPos, setVirtualPos] = useState<Record<string, { x: number; y: number }>>({});
+  const graphVirtualNodes = useStudioStore((s) => s.graphVirtualNodes);
+  const setGraphVirtualFlag = useStudioStore((s) => s.setGraphVirtualFlag);
+  const setGraphVirtualPos = useStudioStore((s) => s.setGraphVirtualPos);
+  const clearGraphVirtualPositions = useStudioStore((s) => s.clearGraphVirtualPositions);
+  const showLightingNode = graphVirtualNodes.showLighting;
+  const showLayoutNode = graphVirtualNodes.showLayout;
+  const showCameraNode = graphVirtualNodes.showCamera;
+  const virtualPos = graphVirtualNodes.positions;
+  const setShowLightingNode = useCallback((v: boolean) => setGraphVirtualFlag('showLighting', v), [setGraphVirtualFlag]);
+  const setShowLayoutNode = useCallback((v: boolean) => setGraphVirtualFlag('showLayout', v), [setGraphVirtualFlag]);
+  const setShowCameraNode = useCallback((v: boolean) => setGraphVirtualFlag('showCamera', v), [setGraphVirtualFlag]);
   const [wiringFrom, setWiringFrom] = useState<{
     nodeId: string;
     portId: string;
@@ -496,6 +503,9 @@ export default function StudioNodeGraph() {
       removeEffect,
       updateLayer,
       updateShotCamera,
+      setShowLayoutNode,
+      setShowLightingNode,
+      setShowCameraNode,
     ],
   );
 
@@ -596,20 +606,20 @@ export default function StudioNodeGraph() {
         ...(action.dof ? { dofEnabled: true } : {}),
       });
       const cid = `vnode_cam_${shot.id}`;
-      if (drop) setVirtualPos((p) => ({ ...p, [cid]: { x: Math.round(drop.x), y: Math.round(drop.y) } }));
+      if (drop) setGraphVirtualPos(cid, { x: Math.round(drop.x), y: Math.round(drop.y) });
       setSelectedNodeId(cid);
     } else if (action.kind === 'inspector') {
       if (action.group === 'layout') {
         setShowLayoutNode(true);
         if (!layer.layoutId) setLayerLayout(layer.id, 'grid');
         const lid = `vnode_layout_${layer.id}`;
-        if (drop) setVirtualPos((p) => ({ ...p, [lid]: { x: Math.round(drop.x), y: Math.round(drop.y) } }));
+        if (drop) setGraphVirtualPos(lid, { x: Math.round(drop.x), y: Math.round(drop.y) });
         setSelectedNodeId(lid);
       } else if (action.group === 'material') {
         const matId = (action.preset ?? 'holographic-foil') as CardMaterialId;
         updateLayer(layer.id, { material: { id: matId, intensity: 0.75, scale: 0.5 }, customMaterial: undefined });
         const mid = `vnode_mat_${layer.id}`;
-        if (drop) setVirtualPos((p) => ({ ...p, [mid]: { x: Math.round(drop.x), y: Math.round(drop.y) } }));
+        if (drop) setGraphVirtualPos(mid, { x: Math.round(drop.x), y: Math.round(drop.y) });
         setSelectedNodeId(mid);
       } else if (action.group === 'mask') {
         updateLayer(layer.id, {
@@ -625,12 +635,12 @@ export default function StudioNodeGraph() {
           },
         });
         const mskId = `vnode_mask_${layer.id}`;
-        if (drop) setVirtualPos((p) => ({ ...p, [mskId]: { x: Math.round(drop.x), y: Math.round(drop.y) } }));
+        if (drop) setGraphVirtualPos(mskId, { x: Math.round(drop.x), y: Math.round(drop.y) });
         setSelectedNodeId(mskId);
       } else if (action.group === 'lighting') {
         setShowLightingNode(true);
         const lgtId = `vnode_light_${shot.id}`;
-        if (drop) setVirtualPos((p) => ({ ...p, [lgtId]: { x: Math.round(drop.x), y: Math.round(drop.y) } }));
+        if (drop) setGraphVirtualPos(lgtId, { x: Math.round(drop.x), y: Math.round(drop.y) });
         setSelectedNodeId(lgtId);
       }
     } else if (action.kind === 'signal') {
@@ -720,7 +730,7 @@ export default function StudioNodeGraph() {
       const nx = Math.round(d.origX + (e.clientX - d.startX) / zoom);
       const ny = Math.round(d.origY + (e.clientY - d.startY) / zoom);
       if (d.isVirtual) {
-        setVirtualPos((prev) => ({ ...prev, [d.nodeId]: { x: nx, y: ny } }));
+        setGraphVirtualPos(d.nodeId, { x: nx, y: ny });
       } else {
         moveGraphNode(layer.id, d.nodeId, nx, ny);
       }
@@ -1114,7 +1124,7 @@ export default function StudioNodeGraph() {
           className="st-flow-tb-btn"
           onClick={() => {
             autoLayoutGraph(layer.id);
-            setVirtualPos({});
+            clearGraphVirtualPositions();
             window.requestAnimationFrame(fitView);
           }}
           title="Tidy & align nodes"
@@ -1403,7 +1413,7 @@ export default function StudioNodeGraph() {
             onClick={() => {
               setContextMenu(null);
               autoLayoutGraph(layer.id);
-              setVirtualPos({});
+              clearGraphVirtualPositions();
               window.requestAnimationFrame(fitView);
             }}
           >

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Plus, Trash2, Eye, EyeOff, BookmarkPlus, Sparkles, Crosshair } from 'lucide-react';
+import { Plus, Trash2, Eye, EyeOff, BookmarkPlus, Sparkles, Crosshair, RotateCcw } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getBehaviorDef } from '@/lib/behaviors';
@@ -34,6 +34,7 @@ export default function StudioInspector() {
 
   const updateLayer = useStudioStore((s) => s.updateLayer);
   const updateLayerTransform = useStudioStore((s) => s.updateLayerTransform);
+  const updateLayerDisplacement = useStudioStore((s) => s.updateLayerDisplacement);
   const removeLayer = useStudioStore((s) => s.removeLayer);
 
   const addBehaviorToLayer = useStudioStore((s) => s.addBehaviorToLayer);
@@ -183,16 +184,19 @@ export default function StudioInspector() {
           <ControlRow
             def={{ key: '_lz', label: 'Z Depth', type: 'slider', min: -1200, max: 1200, step: 5, default: 0, unit: 'px' }}
             value={layer.transform.z}
+            studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'z' }}
             onChange={(v) => updateLayerTransform(layer.id, { z: Number(v) })}
           />
           <ControlRow
             def={{ key: '_lsc', label: 'Scale', type: 'slider', min: 0.1, max: 3, step: 0.05, default: 1 }}
             value={layer.transform.scale}
+            studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'scale' }}
             onChange={(v) => updateLayerTransform(layer.id, { scale: Number(v) })}
           />
           <ControlRow
             def={{ key: '_lop', label: 'Opacity', type: 'slider', min: 0, max: 100, step: 1, default: 100, unit: '%' }}
             value={Math.round(layer.transform.opacity * 100)}
+            studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'opacity' }}
             onChange={(v) => updateLayerTransform(layer.id, { opacity: Number(v) / 100 })}
           />
           <div className="ctl-row">
@@ -363,6 +367,45 @@ export default function StudioInspector() {
         {/* Procedural Layout Builder OR Full Deconstructed Template Parameters */}
         <StudioLayoutSection layer={layer} />
 
+        {/* Entity-Level Displacement (moves/spreads/twists the entire template as one entity) */}
+        {layer.kind === 'card-array' && (
+          <>
+            <CollapsibleSection title="Entity Displacement" defaultOpen={false}>
+              <ControlRow
+                def={{ key: '_dx', label: 'Displace X', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
+                value={layer.displacement?.x ?? 0}
+                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.x' }}
+                onChange={(v) => updateLayerDisplacement(layer.id, { x: Number(v) })}
+              />
+              <ControlRow
+                def={{ key: '_dy', label: 'Displace Y', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
+                value={layer.displacement?.y ?? 0}
+                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.y' }}
+                onChange={(v) => updateLayerDisplacement(layer.id, { y: Number(v) })}
+              />
+              <ControlRow
+                def={{ key: '_dz', label: 'Displace Z', type: 'slider', min: -1200, max: 1200, step: 5, default: 0, unit: 'px' }}
+                value={layer.displacement?.z ?? 0}
+                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.z' }}
+                onChange={(v) => updateLayerDisplacement(layer.id, { z: Number(v) })}
+              />
+              <ControlRow
+                def={{ key: '_dspr', label: 'Spread', type: 'slider', min: 0.2, max: 3, step: 0.05, default: 1 }}
+                value={layer.displacement?.spread ?? 1}
+                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.spread' }}
+                onChange={(v) => updateLayerDisplacement(layer.id, { spread: Number(v) })}
+              />
+              <ControlRow
+                def={{ key: '_dtw', label: 'Twist', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
+                value={layer.displacement?.twist ?? 0}
+                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.twist' }}
+                onChange={(v) => updateLayerDisplacement(layer.id, { twist: Number(v) })}
+              />
+            </CollapsibleSection>
+            <div className="hairline" />
+          </>
+        )}
+
         {/* Surface Material */}
         <CollapsibleSection title="Surface Material" defaultOpen={false}>
           <div className="ctl-row">
@@ -477,6 +520,7 @@ export default function StudioInspector() {
                       key={p.key}
                       def={p}
                       value={inst.values[p.key]}
+                      studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `beh.${inst.instanceId}.${p.key}` }}
                       onChange={(val) => updateBehaviorParam(layer.id, inst.instanceId, p.key, val)}
                     />
                   ))}
@@ -501,7 +545,24 @@ export default function StudioInspector() {
   if (!shot) return null;
   return (
     <aside className="st-inspector" aria-label="Shot Inspector">
-      <CollapsibleSection title={`${shot.name} · Camera & Stage`} defaultOpen>
+      <CollapsibleSection
+        title={`${shot.name} · Camera & Stage`}
+        defaultOpen
+        headerAction={
+          <button
+            type="button"
+            className="st-tree-act"
+            title="Reset Camera Position & Angles"
+            aria-label="Reset camera"
+            onClick={(e) => {
+              e.stopPropagation();
+              updateShotCamera(shot.id, { fov: 45, distance: 1, x: 0, y: 0, z: 0, pan: 0, tilt: 0, roll: 0 });
+            }}
+          >
+            <RotateCcw size={12} />
+          </button>
+        }
+      >
         <ControlRow
           def={{ key: '_sdur', label: 'Duration', type: 'slider', min: 1, max: 30, step: 0.5, default: 6, unit: 's' }}
           value={shot.durationSec}
@@ -518,19 +579,58 @@ export default function StudioInspector() {
               { value: 'dolly', label: 'Slow Dolly' },
               { value: 'orbit', label: '3D Orbit' },
               { value: 'handheld', label: 'Handheld' },
+              { value: 'keyframed', label: 'Keyframed' },
             ]}
             onChange={(val) => updateShotCamera(shot.id, { mode: val as any })}
           />
         </div>
         <ControlRow
-          def={{ key: '_cfov', label: 'FOV', type: 'slider', min: 18, max: 95, step: 1, default: 45, unit: '°' }}
+          def={{ key: '_cfov', label: 'FOV', type: 'slider', min: 15, max: 110, step: 1, default: 45, unit: '°' }}
           value={shot.camera.fov}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'fov' }}
           onChange={(v) => updateShotCamera(shot.id, { fov: Number(v) })}
         />
         <ControlRow
-          def={{ key: '_cdist', label: 'Zoom', type: 'slider', min: 0.4, max: 2.5, step: 0.05, default: 1 }}
+          def={{ key: '_cdist', label: 'Zoom', type: 'slider', min: 0.35, max: 3, step: 0.05, default: 1 }}
           value={shot.camera.distance}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'distance' }}
           onChange={(v) => updateShotCamera(shot.id, { distance: Number(v) })}
+        />
+        <ControlRow
+          def={{ key: '_cx', label: 'Camera X', type: 'slider', min: -1500, max: 1500, step: 5, default: 0, unit: 'px' }}
+          value={shot.camera.x}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'x' }}
+          onChange={(v) => updateShotCamera(shot.id, { x: Number(v) })}
+        />
+        <ControlRow
+          def={{ key: '_cy', label: 'Camera Y', type: 'slider', min: -1500, max: 1500, step: 5, default: 0, unit: 'px' }}
+          value={shot.camera.y}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'y' }}
+          onChange={(v) => updateShotCamera(shot.id, { y: Number(v) })}
+        />
+        <ControlRow
+          def={{ key: '_cz', label: 'Camera Z', type: 'slider', min: -1500, max: 1500, step: 5, default: 0, unit: 'px' }}
+          value={shot.camera.z}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'z' }}
+          onChange={(v) => updateShotCamera(shot.id, { z: Number(v) })}
+        />
+        <ControlRow
+          def={{ key: '_cpan', label: 'Pan (Yaw)', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
+          value={shot.camera.pan}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'pan' }}
+          onChange={(v) => updateShotCamera(shot.id, { pan: Number(v) })}
+        />
+        <ControlRow
+          def={{ key: '_ctilt', label: 'Tilt (Pitch)', type: 'slider', min: -85, max: 85, step: 1, default: 0, unit: '°' }}
+          value={shot.camera.tilt}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'tilt' }}
+          onChange={(v) => updateShotCamera(shot.id, { tilt: Number(v) })}
+        />
+        <ControlRow
+          def={{ key: '_croll', label: 'Roll', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
+          value={shot.camera.roll}
+          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'roll' }}
+          onChange={(v) => updateShotCamera(shot.id, { roll: Number(v) })}
         />
         <div className="ctl-row">
           <label className="ctl-label">Lighting</label>
@@ -559,6 +659,27 @@ export default function StudioInspector() {
             onChange={(val) => updateShotLighting(shot.id, { reflectiveFloor: val === 'on' })}
           />
         </div>
+        {shot.lighting.reflectiveFloor && (
+          <>
+            <ControlRow
+              def={{ key: '_flrOp', label: 'Reflection', type: 'slider', min: 10, max: 95, step: 1, default: 55, unit: '%' }}
+              value={Math.round((shot.lighting.floorOpacity ?? 0.55) * 100)}
+              onChange={(v) => updateShotLighting(shot.id, { floorOpacity: Number(v) / 100 })}
+            />
+            <ControlRow
+              def={{ key: '_flrY', label: 'Floor Y', type: 'slider', min: -400, max: 250, step: 5, default: 0, unit: 'px' }}
+              value={shot.lighting.floorOffsetY ?? 0}
+              onChange={(v) => updateShotLighting(shot.id, { floorOffsetY: Number(v) })}
+            />
+            <div className="ctl-row">
+              <label className="ctl-label">Floor Tint</label>
+              <ColorPickerTrigger
+                value={shot.lighting.floorTint ?? '#101116'}
+                onChangeSolid={(hex) => updateShotLighting(shot.id, { floorTint: hex })}
+              />
+            </div>
+          </>
+        )}
       </CollapsibleSection>
 
       <div className="hairline" />
@@ -635,11 +756,13 @@ export default function StudioInspector() {
               <ControlRow
                 def={{ key: '_fd', label: 'Focus Dist', type: 'slider', min: 100, max: 4000, step: 10, default: 800, unit: 'px' }}
                 value={shot.camera.focusDistance}
+                studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'focusDistance' }}
                 onChange={(v) => updateShotCamera(shot.id, { focusDistance: Number(v) })}
               />
               <ControlRow
                 def={{ key: '_ap', label: 'Aperture', type: 'slider', min: 1.4, max: 16, step: 0.2, default: 2.8 }}
                 value={shot.camera.aperture}
+                studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'aperture' }}
                 onChange={(v) => updateShotCamera(shot.id, { aperture: Number(v) })}
               />
               <div className="ctl-row">

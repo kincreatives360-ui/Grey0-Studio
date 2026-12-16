@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
-import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type, Sparkles } from 'lucide-react';
+import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type, Sparkles, Camera } from 'lucide-react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import AssetsPanel from '@/components/AssetsPanel';
 
@@ -94,6 +94,25 @@ export default function DesktopEditor() {
 
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [studioTemplatesOpen, setStudioTemplatesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (moreMenuRef.current?.contains(e.target as Node)) return;
+      setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
 
   // Hydrate Studio composition & start autosave when in Studio mode
   useEffect(() => {
@@ -366,10 +385,26 @@ export default function DesktopEditor() {
             </button>
           ) : (
             <>
-              <button type="button" className={`floating-dock-item ${!collapsedPanels.templates ? 'active' : ''}`} onClick={() => setPanelCollapsed('templates', false)} title={isStudio ? 'Open Scene & Canvas Panel' : 'Open Library'}>
+              <button
+                type="button"
+                className={`floating-dock-item ${!collapsedPanels.templates ? 'active' : ''}`}
+                onClick={() => {
+                  if (isProjects) switchEditorMode('library');
+                  setPanelCollapsed('templates', false);
+                }}
+                title={isStudio ? 'Open Scene & Canvas Panel' : 'Open Library'}
+              >
                 <Library size={13} /><span>{isStudio ? 'Scene' : 'Library'}</span>
               </button>
-              <button type="button" className={`floating-dock-item ${!collapsedPanels.right ? 'active' : ''}`} onClick={() => selectRightTab(rightTab)} title="Open Inspector">
+              <button
+                type="button"
+                className={`floating-dock-item ${!collapsedPanels.right ? 'active' : ''}`}
+                onClick={() => {
+                  if (isProjects) switchEditorMode('library');
+                  selectRightTab(rightTab);
+                }}
+                title="Open Inspector"
+              >
                 <Sliders size={13} /><span>Inspector</span>
               </button>
               {isStudio ? (
@@ -381,18 +416,28 @@ export default function DesktopEditor() {
                   <Focus size={13} /><span>Focus</span>
                 </button>
               )}
-              <details className="workspace-more-menu">
-                <summary className="floating-dock-item" aria-label="More workspace tools"><MoreHorizontal size={14} /><span>More</span></summary>
-                <div className="workspace-more-menu-body">
-                  <button type="button" className="floating-dock-item" onClick={() => togglePanel('timeline')}><Clock size={13} /><span>{collapsedPanels.timeline ? 'Show timeline' : 'Hide timeline'}</span></button>
-                  <button type="button" className="floating-dock-item" onClick={resetAllPositions}><RotateCcw size={12} /><span>Reset layout</span></button>
-                  {!isStudio && <button type="button" className="floating-dock-item" onClick={copyCurrentFrame}>{copiedFrame ? <Check size={13} /> : <Copy size={13} />}<span>{copiedFrame ? 'Copied PNG' : 'Copy PNG'}</span></button>}
-                  <button type="button" className={`floating-dock-item ${safeArea ? 'active' : ''}`} onClick={toggleSafeArea}><span className="workspace-menu-glyph">▧</span><span>{safeArea ? 'Hide safe guides' : 'Show safe guides'}</span></button>
-                  <button type="button" className="floating-dock-item" onClick={toggleFullscreen}><span className="workspace-menu-glyph">⛶</span><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
-                  <button type="button" className="floating-dock-item" onClick={() => setTourRequest((count) => count + 1)}><span className="workspace-menu-glyph">?</span><span>Quick tour</span></button>
-                  <button type="button" className="floating-dock-item" onClick={toggleDockCollapse}><ChevronUp size={13} /><span>Collapse toolbar</span></button>
-                </div>
-              </details>
+              <div ref={moreMenuRef} className="workspace-more-menu" data-open={moreOpen ? 'true' : 'false'}>
+                <button
+                  type="button"
+                  className={`floating-dock-item ${moreOpen ? 'active' : ''}`}
+                  aria-label="More workspace tools"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((o) => !o)}
+                >
+                  <MoreHorizontal size={14} /><span>More</span>
+                </button>
+                {moreOpen && (
+                  <div className="workspace-more-menu-body">
+                    <button type="button" className="floating-dock-item" onClick={() => { togglePanel('timeline'); setMoreOpen(false); }}><Clock size={13} /><span>{collapsedPanels.timeline ? 'Show timeline' : 'Hide timeline'}</span></button>
+                    <button type="button" className="floating-dock-item" onClick={() => { resetAllPositions(); setMoreOpen(false); }}><RotateCcw size={12} /><span>Reset layout</span></button>
+                    {!isStudio && <button type="button" className="floating-dock-item" onClick={() => { void copyCurrentFrame(); setMoreOpen(false); }}>{copiedFrame ? <Check size={13} /> : <Copy size={13} />}<span>{copiedFrame ? 'Copied PNG' : 'Copy PNG'}</span></button>}
+                    <button type="button" className={`floating-dock-item ${safeArea ? 'active' : ''}`} onClick={() => { toggleSafeArea(); setMoreOpen(false); }}><span className="workspace-menu-glyph">▧</span><span>{safeArea ? 'Hide safe guides' : 'Show safe guides'}</span></button>
+                    <button type="button" className="floating-dock-item" onClick={() => { toggleFullscreen(); setMoreOpen(false); }}><span className="workspace-menu-glyph">⛶</span><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
+                    <button type="button" className="floating-dock-item" onClick={() => { setTourRequest((count) => count + 1); setMoreOpen(false); }}><span className="workspace-menu-glyph">?</span><span>Quick tour</span></button>
+                    <button type="button" className="floating-dock-item" onClick={() => { toggleDockCollapse(); setMoreOpen(false); }}><ChevronUp size={13} /><span>Collapse toolbar</span></button>
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -604,15 +649,31 @@ export default function DesktopEditor() {
                   <SlidersHorizontal size={13} />
                   <span>Canvas</span>
                 </button>
-                <button
-                  type="button"
-                  className={`stage-hover-btn ${!collapsedPanels.templates && leftTab === 'text' ? 'is-active' : ''}`}
-                  onClick={() => openLeftPanel('text')}
-                  title="Open Add Text in left panel"
-                >
-                  <Type size={13} />
-                  <span>Add Text</span>
-                </button>
+                {!isWeb && !isBoard && !is3D && (
+                  <>
+                    <button
+                      type="button"
+                      className={`stage-hover-btn ${!collapsedPanels.templates && leftTab === 'text' ? 'is-active' : ''}`}
+                      onClick={() => openLeftPanel('text')}
+                      title="Open Add Text in left panel"
+                    >
+                      <Type size={13} />
+                      <span>Add Text</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="stage-hover-btn"
+                      onClick={() => {
+                        selectRightTab('motion');
+                        window.dispatchEvent(new CustomEvent('stage:focus-camera'));
+                      }}
+                      title="Open Camera Settings in Inspector"
+                    >
+                      <Camera size={13} />
+                      <span>Camera</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
             {!isStudio && !isBoard && !isWeb && !is3D && (

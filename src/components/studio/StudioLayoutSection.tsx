@@ -63,6 +63,7 @@ export default function StudioLayoutSection({ layer }: Props) {
               key={def.key}
               def={def}
               value={tplVals[def.key]}
+              studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `tpl.${def.key}` }}
               onChange={(val) => handleTplChange(def.key, val)}
             />
           ))}
@@ -81,6 +82,7 @@ export default function StudioLayoutSection({ layer }: Props) {
                   key={def.key}
                   def={def}
                   value={tplVals[def.key]}
+                  studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `tpl.${def.key}` }}
                   onChange={(val) => handleTplChange(def.key, val)}
                 />
               ))}
@@ -127,6 +129,7 @@ export default function StudioLayoutSection({ layer }: Props) {
             key={def.key}
             def={def}
             value={layoutVals[def.key] ?? def.default}
+            studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `layout.${def.key}` }}
             onChange={(val) => updateLayerLayoutParam(layer.id, def.key, val)}
           />
         ))}

@@ -149,7 +149,7 @@ export default function RotationBall({
 
   const endDrag = (e: React.PointerEvent) => {
     if (!drag.current) return;
-    try { (e.target as Element).releasePointerCapture(e.pointerId); } catch { /* already gone */ }
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
     drag.current = null;
     setActive(null);
   };

@@ -20,9 +20,32 @@ export interface CrystalBuildResult {
   dispose: () => void;
 }
 
-// In-memory geometry and texture cache to prevent rebuilding on every frame
+// Bounded in-memory geometry and texture cache to prevent rebuilding on every frame
+const MAX_CRYSTAL_CACHE = 32;
 const geometryCache = new Map<string, THREE.BufferGeometry>();
 const textureCache = new Map<string, THREE.Texture>();
+
+function setCachedGeometry(key: string, geom: THREE.BufferGeometry): void {
+  if (geometryCache.has(key)) geometryCache.delete(key);
+  geometryCache.set(key, geom);
+  while (geometryCache.size > MAX_CRYSTAL_CACHE) {
+    const oldest = geometryCache.keys().next().value;
+    if (!oldest) break;
+    geometryCache.get(oldest)?.dispose();
+    geometryCache.delete(oldest);
+  }
+}
+
+function setCachedTexture(key: string, tex: THREE.Texture): void {
+  if (textureCache.has(key)) textureCache.delete(key);
+  textureCache.set(key, tex);
+  while (textureCache.size > MAX_CRYSTAL_CACHE) {
+    const oldest = textureCache.keys().next().value;
+    if (!oldest) break;
+    textureCache.get(oldest)?.dispose();
+    textureCache.delete(oldest);
+  }
+}
 
 /**
  * Creates the high-refraction physical glass material.
@@ -70,7 +93,7 @@ export function createDefaultCrystalGeometry(size: number, thickness: number): T
   geom.scale(1, 1.25, thickness / (radius * 1.2));
   geom.computeVertexNormals();
 
-  geometryCache.set(cacheKey, geom);
+  setCachedGeometry(cacheKey, geom);
   return geom;
 }
 
@@ -110,7 +133,7 @@ export function createCrystalSlabGeometry(size: number, thickness: number, radiu
   geom.center();
   geom.computeVertexNormals();
 
-  geometryCache.set(cacheKey, geom);
+  setCachedGeometry(cacheKey, geom);
   return geom;
 }
 
@@ -330,7 +353,7 @@ export function loadCrystalTexture(url: string): Promise<THREE.Texture | null> {
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
         tex.generateMipmaps = true;
-        textureCache.set(url, tex);
+        setCachedTexture(url, tex);
         resolve(tex);
       },
       undefined,
@@ -369,6 +392,7 @@ export async function buildCrystalCenterpiece(config: CrystalConfig): Promise<Cr
           svgText = logoUrl;
         } else {
           const res = await fetch(logoUrl);
+          if (!res.ok) throw new Error(`Failed to fetch SVG (${res.status})`);
           svgText = await res.text();
         }
 
@@ -455,6 +479,16 @@ export async function buildCrystalCenterpiece(config: CrystalConfig): Promise<Cr
     material: glassMat,
     dispose: () => {
       glassMat.dispose();
+      let isCachedGeom = false;
+      for (const g of geometryCache.values()) {
+        if (g === glassMesh.geometry) {
+          isCachedGeom = true;
+          break;
+        }
+      }
+      if (!isCachedGeom) {
+        glassMesh.geometry.dispose();
+      }
       if (innerMesh) {
         innerMesh.geometry.dispose();
         if (innerMesh.material instanceof THREE.Material) innerMesh.material.dispose();

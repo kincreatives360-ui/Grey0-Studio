@@ -121,5 +121,7 @@ export const UNWOVEN_FRAGMENT_SHADER = /* glsl */ `
     color = mix(color, uBgColor, smoothstep(0.55, 1.0, tear) * uBleach);
 
     gl_FragColor = vec4(color, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;

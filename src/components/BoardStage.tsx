@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { useBoardStore } from '@/store/useBoardStore';
+import SafeZoneOverlay from './SafeZoneOverlay';
 import { getTemplate } from '@/templates';
 import { resolveEasing } from '@/lib/easing';
 import { composedPoseLayers, applyCardPose, type MotionLayer } from '@/lib/boardCompose';
@@ -25,6 +26,8 @@ export default function BoardStage() {
   const frameH = useBoardStore((s) => s.frameH);
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const cardsRef = useRef<(HTMLDivElement | null)[]>([]);
 
   // Scale the fixed-size artboard to fit the stage, keeping its logical
@@ -101,8 +104,8 @@ export default function BoardStage() {
       const ease = resolveEasing(st.easing);
       const ctx = {
         fps: st.fps,
-        width: stg.offsetWidth,
-        height: stg.offsetHeight,
+        width: bs.frameW,
+        height: bs.frameH,
         duration: st.duration,
         totalFrames: total,
         ease,
@@ -235,10 +238,19 @@ export default function BoardStage() {
 
   return (
     <div className="stage-wrap">
-      <div className="board-stage" ref={stageRef}>
+      <div
+        className="board-stage"
+        ref={(el) => {
+          stageRef.current = el;
+          if (el !== stageEl) setStageEl(el);
+        }}
+      >
         <div
           className="board-frame"
-          ref={frameRef}
+          ref={(el) => {
+            frameRef.current = el;
+            if (el !== frameEl) setFrameEl(el);
+          }}
           style={{ width: frameW, height: frameH }}
         >
         {Array.from({ length: count }, (_, i) => (
@@ -257,6 +269,7 @@ export default function BoardStage() {
           </div>
         ))}
         </div>
+        <SafeZoneOverlay canvasElement={frameEl} containerElement={stageEl} />
       </div>
     </div>
   );

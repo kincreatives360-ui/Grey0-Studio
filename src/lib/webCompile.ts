@@ -65,12 +65,16 @@ const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /\b(localStorage|sessionStorage|indexedDB)\b/, label: 'browser storage' },
   { pattern: /\bdocument\s*\.\s*cookie\b/, label: 'document.cookie' },
   { pattern: /\b(window|self|globalThis)\s*\.\s*(parent|top|opener)\b/, label: 'parent window' },
-  { pattern: /\bconstructor\s*\.\s*constructor\b/, label: 'Function constructor escape' },
+  { pattern: /\bconstructor\s*\.\s*constructor\b|\[\s*['"]constructor['"]\s*\]/, label: 'Function constructor escape' },
   { pattern: /\bnew\s+Function\b|\beval\s*\(/, label: 'dynamic code evaluation' },
   { pattern: /\b(fetch|XMLHttpRequest|WebSocket|EventSource|navigator\s*\.\s*sendBeacon)\b/, label: 'network requests' },
 ];
 
 const SHADOWED_GLOBALS = [
+  'window',
+  'self',
+  'globalThis',
+  'document',
   'localStorage',
   'sessionStorage',
   'indexedDB',
@@ -83,6 +87,7 @@ const SHADOWED_GLOBALS = [
   'top',
   'opener',
   'Function',
+  'importScripts',
 ] as const;
 
 export function validateWebSourceSecurity(src: string): string | null {

@@ -32,7 +32,9 @@ const subscribers = new Set<() => void>();
 function set(next: SaveStatus): void {
   if (next.pending === status.pending && next.savedAt === status.savedAt && next.error === status.error) return;
   status = next;
-  for (const fn of subscribers) fn();
+  for (const fn of subscribers) {
+    try { fn(); } catch { /* isolate listener errors */ }
+  }
 }
 
 export function getSaveStatus(): SaveStatus {
@@ -51,14 +53,14 @@ export function markPending(): void {
 }
 
 /** A write landed. */
-export function markSaved(at = Date.now()): void {
-  queued = Math.max(0, queued - 1);
+export function markSaved(at = Date.now(), decrementQueue = true): void {
+  if (decrementQueue) queued = Math.max(0, queued - 1);
   set({ pending: queued > 0, savedAt: at, error: null });
 }
 
 /** A write failed (e.g., localStorage quota exceeded). */
-export function markSaveError(message: string): void {
-  queued = Math.max(0, queued - 1);
+export function markSaveError(message: string, decrementQueue = true): void {
+  if (decrementQueue) queued = Math.max(0, queued - 1);
   set({ ...status, pending: queued > 0, error: message });
 }
 

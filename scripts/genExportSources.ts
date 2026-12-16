@@ -17,12 +17,23 @@ const CORE_LIB_FILES = [
   'sceneEngine.ts',
 ];
 
+function collectTemplateFiles(dir: string, prefix = ''): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name === 'align') continue; // unreferenced legacy catalog
+      const subPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+      results.push(...collectTemplateFiles(path.join(dir, entry.name), subPrefix));
+    } else if (entry.isFile() && entry.name.endsWith('.ts') && (prefix !== '' || entry.name !== 'index.ts')) {
+      results.push(prefix ? `${prefix}/${entry.name}` : entry.name);
+    }
+  }
+  return results;
+}
+
 export async function generateExportSources(): Promise<string> {
-  // 1. Collect all template files (excluding index.ts)
-  const templateFiles = fs
-    .readdirSync(TEMPLATES_DIR)
-    .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
-    .sort();
+  // 1. Collect all template files recursively (excluding root index.ts & legacy align/)
+  const templateFiles = collectTemplateFiles(TEMPLATES_DIR).sort();
 
   // 2. Build SCENE_SOURCES
   const sceneSources: Record<string, string> = {};

@@ -81,7 +81,7 @@ export function MobileInteractionProvider({ children }: { children: React.ReactN
       touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: now };
       touchPointsRef.current.clear();
       Array.from(e.changedTouches).forEach(t => {
-        touchPointsRef.current.set(t.identifier, { x: touch.clientX, y: touch.clientY, time: now });
+        touchPointsRef.current.set(t.identifier, { x: t.clientX, y: t.clientY, time: now });
       });
 
       // Start long press detection
@@ -132,11 +132,10 @@ export function MobileInteractionProvider({ children }: { children: React.ReactN
       }
 
       // Handle pull-to-refresh (only at top of scrollable area)
-      if (pullToRefreshHandler.current && window.scrollY === 0 && dy > 0) {
-        const threshold = pullToRefreshHandler.current.threshold;
-        const distance = Math.min(dy, threshold * 1.5);
-        pullToRefreshHandler.current.handler = pullToRefreshHandler.current.handler; // keep reference
-        // Could dispatch a custom event or call a callback here
+      if (pullToRefreshHandler.current && window.scrollY === 0 && dy > pullToRefreshHandler.current.threshold) {
+        const cb = pullToRefreshHandler.current.handler;
+        pullToRefreshHandler.current = null;
+        void cb();
       }
     };
 
@@ -384,6 +383,11 @@ export function useLongPress(onLongPress: (x: number, y: number) => void, delay 
 
     const handleTouchStart = (e: TouchEvent) => {
       const touch = e.touches[0];
+      if (!touch) return;
+      if (elementRef.current) {
+        elementRef.current.dataset.longPressStartX = String(touch.clientX);
+        elementRef.current.dataset.longPressStartY = String(touch.clientY);
+      }
       timerRef.current = setTimeout(() => {
         onLongPress(touch.clientX, touch.clientY);
       }, delay);

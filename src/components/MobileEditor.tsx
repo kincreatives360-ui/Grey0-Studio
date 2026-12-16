@@ -17,6 +17,7 @@ import AdjustMediaPanel from './AdjustMediaPanel';
 import { useUIStore } from '@/store/useUIStore';
 
 const ExportDialog = lazy(() => import('./ExportDialog'));
+const StudioExportModal = lazy(() => import('./studio/StudioExportModal'));
 const ProjectsPanel = lazy(() => import('./ProjectsPanel'));
 const StudioViewport = lazy(() => import('./studio/StudioViewport'));
 const StudioInspector = lazy(() => import('./studio/StudioInspector'));
@@ -53,7 +54,26 @@ export default function MobileEditor() {
   const trackCount = useSceneStore((s) => s.tracks.length);
   const [exportOpen, setExportOpen] = useState(false);
   const [desktopNotice, setDesktopNotice] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [adjustMode, setAdjustMode] = useState<'motion' | 'effects'>('motion');
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (moreMenuRef.current?.contains(e.target as Node)) return;
+      setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
   const activeProject = projects.find((project) => project.id === activeId);
   const selectedCardId = useSceneStore((s) => s.selectedCardId);
   const panelRef = useRef<HTMLElement>(null);
@@ -146,18 +166,28 @@ export default function MobileEditor() {
         <div className="mobile-top-actions">
           <SaveStatusIndicator />
           <HistoryControls />
-          <details className="mobile-more-menu">
-            <summary className="mobile-icon-button" aria-label="More project options"><MoreHorizontal size={19} /></summary>
-            <div className="mobile-more-menu-body">
-              <button className="mobile-more-menu-action" onClick={toggleTheme}>
-                {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
-                <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
-              </button>
-              <button className="mobile-more-menu-action" onClick={() => setDesktopNotice(true)}>
-                <InfoIcon size={16} /><span>Desktop tools</span>
-              </button>
-            </div>
-          </details>
+          <div ref={moreMenuRef} className="mobile-more-menu" data-open={moreOpen ? 'true' : 'false'}>
+            <button
+              type="button"
+              className="mobile-icon-button"
+              aria-label="More project options"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((o) => !o)}
+            >
+              <MoreHorizontal size={19} />
+            </button>
+            {moreOpen && (
+              <div className="mobile-more-menu-body">
+                <button type="button" className="mobile-more-menu-action" onClick={() => { toggleTheme(); setMoreOpen(false); }}>
+                  {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+                  <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+                </button>
+                <button type="button" className="mobile-more-menu-action" onClick={() => { setDesktopNotice(true); setMoreOpen(false); }}>
+                  <InfoIcon size={16} /><span>Desktop tools</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -196,7 +226,18 @@ export default function MobileEditor() {
             <div className="mobile-composed-panel">
               {trackCount > 1 && <div className="mobile-desktop-hint">This project has {trackCount} layers. Fine tune their timing on desktop.</div>}
               {selectedCardId && !selectedCardId.startsWith('text_') ? (
-                <AdjustMediaPanel presentation="inline" />
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className="pill"
+                      onClick={() => useSceneStore.getState().setSelectedCardId(null)}
+                    >
+                      Back to {isStudio ? 'Inspector' : 'Motion & Effects'}
+                    </button>
+                  </div>
+                  <AdjustMediaPanel presentation="inline" />
+                </>
               ) : (
                 <>
                   <div
@@ -322,7 +363,11 @@ export default function MobileEditor() {
 
       {exportOpen && (
         <Suspense fallback={null}>
-          <ExportDialog onClose={() => setExportOpen(false)} />
+          {isStudio ? (
+            <StudioExportModal onClose={() => setExportOpen(false)} />
+          ) : (
+            <ExportDialog onClose={() => setExportOpen(false)} />
+          )}
         </Suspense>
       )}
     </div>

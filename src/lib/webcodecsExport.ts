@@ -57,34 +57,29 @@ async function pickConfig(
   fps: number,
 ): Promise<PickedEncoderConfig | null> {
   const targetBitrate = Math.min(40_000_000, Math.max(2_000_000, Math.round(width * height * fps * 0.15)));
-  const bitrates = [targetBitrate, 6_000_000, 2_000_000];
+  const bitrates = [targetBitrate, 6_000_000];
   const candidateGroups = [
     {
       family: 'avc' as const,
-      codecs: [
-        'avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002a', 'avc1.640029', 'avc1.640028', 'avc1.64001f',
-        'avc1.4d0032', 'avc1.4d002a', 'avc1.4d0029', 'avc1.4d0028', 'avc1.4d001f',
-        'avc1.42e032', 'avc1.42e028', 'avc1.42e01f', 'avc1.42e01e',
-        'avc1.420032', 'avc1.420028', 'avc1.42001f', 'avc1.42001e', 'avc1'
-      ],
+      codecs: ['avc1.640033', 'avc1.64002a', 'avc1.4d002a', 'avc1.42e01f', 'avc1'],
     },
     {
       family: 'vp9' as const,
-      codecs: ['vp09.00.41.08', 'vp09.00.10.08', 'vp9'],
+      codecs: ['vp09.00.41.08', 'vp9'],
     },
     {
       family: 'av1' as const,
-      codecs: ['av01.0.04M.08', 'av01.0.01M.08', 'av1'],
+      codecs: ['av01.0.04M.08', 'av1'],
     },
   ];
-  const hwOptions = ['prefer-hardware', 'no-preference', 'prefer-software'] as const;
+  const hwOptions = ['no-preference', 'prefer-hardware', 'prefer-software'] as const;
 
   for (const group of candidateGroups) {
     const avcModes = group.family === 'avc' ? [true, false] : [false];
     for (const bitrate of bitrates) {
-      for (const codec of group.codecs) {
-        for (const hw of hwOptions) {
-          for (const useAvcField of avcModes) {
+      for (const hw of hwOptions) {
+        for (const useAvcField of avcModes) {
+          const checks = group.codecs.map(async (codec) => {
             const config: PickedEncoderConfig = {
               codec,
               family: group.family,
@@ -94,14 +89,17 @@ async function pickConfig(
               bitrate,
               hardwareAcceleration: hw,
             };
-            if (useAvcField) {
-              config.avc = { format: 'avc' };
-            }
+            if (useAvcField) config.avc = { format: 'avc' };
             try {
               const res = await VideoEncoder.isConfigSupported(config as unknown as Record<string, unknown>);
-              if (res.supported) return config;
-            } catch { /* try next */ }
-          }
+              return res.supported ? config : null;
+            } catch {
+              return null;
+            }
+          });
+          const results = await Promise.all(checks);
+          const match = results.find((r): r is PickedEncoderConfig => r !== null);
+          if (match) return match;
         }
       }
     }
@@ -205,9 +203,13 @@ export async function encodeMovWebCodecs(opts: MovExportOpts): Promise<Blob> {
   // Check if requested codec (prores / hevc) is encodable by this browser, otherwise fall back to avc
   let chosenCodec = codec;
   if (chosenCodec !== 'avc') {
-    const isSupported = await canEncodeVideo(chosenCodec, { width, height }).catch(() => false);
+    const isSupported = await canEncodeVideo(chosenCodec, {
+      width,
+      height,
+      ...(transparent ? { alpha: 'keep' as const } : {}),
+    } as any).catch(() => false);
     if (!isSupported) {
-      console.warn(`MOV codec '${chosenCodec}' is not supported by this browser, falling back to 'avc'.`);
+      console.warn(`MOV codec '${chosenCodec}'${transparent ? ' (with alpha)' : ''} is not supported by this browser, falling back to 'avc'.`);
       chosenCodec = 'avc';
     }
   }

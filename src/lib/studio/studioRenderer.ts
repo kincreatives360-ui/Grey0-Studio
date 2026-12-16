@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { getTemplate } from '@/templates';
 import { getEffect } from '@/effects';
 import { applyThreeUniforms, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
@@ -23,7 +24,12 @@ import { evaluateLayout } from '@/lib/layouts';
 import { StudioDofPass } from './dofPass';
 import { buildPortalClippingPlane, buildStudioAlphaMaskTexture } from './maskRenderer';
 import { interpolateMorphCamera, interpolateMorphPose } from './shotSequencer';
-import { evaluateLayerTransformAtFrame } from './studioKeyframes';
+import {
+  evaluateLayerDisplacementAtFrame,
+  evaluateLayerTransformAtFrame,
+  evaluateShotCameraAtFrame,
+  evaluateStudioProp,
+} from './studioKeyframes';
 import type {
   StudioComposition,
   StudioLayer,
@@ -197,6 +203,7 @@ export class StudioRenderer3D {
   private fillLight = new THREE.DirectionalLight(0xb8d4ff, 0.7);
   private hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e2028, 0.9);
   private floorMesh: THREE.Mesh | null = null;
+  private floorReflector: Reflector | null = null;
   private planeGeo = new THREE.PlaneGeometry(1, 1, 1, 1);
   private entries = new Map<string, MeshEntry>();
   private texCache = new Map<string, { tex: THREE.Texture; aspect: number }>();
@@ -483,7 +490,19 @@ export class StudioRenderer3D {
     this.fillLight.intensity = 0.7 * mult;
     this.hemiLight.intensity = 0.9 * mult;
 
+    const floorY = -this.height * 0.42 + (shot.lighting.floorOffsetY ?? 0);
     if (shot.lighting.reflectiveFloor) {
+      if (!this.floorReflector) {
+        const refGeo = new THREE.PlaneGeometry(3600, 3600);
+        this.floorReflector = new Reflector(refGeo, {
+          clipBias: 0.003,
+          textureWidth: 1024,
+          textureHeight: 1024,
+          color: 0xd8dce8,
+        });
+        this.floorReflector.rotation.x = -Math.PI / 2;
+        this.worldGroup.add(this.floorReflector);
+      }
       if (!this.floorMesh) {
         const geo = new THREE.PlaneGeometry(3600, 3600);
         const mat = new THREE.MeshStandardMaterial({
@@ -491,16 +510,24 @@ export class StudioRenderer3D {
           roughness: 0.28,
           metalness: 0.65,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.45,
+          depthWrite: false,
         });
         this.floorMesh = new THREE.Mesh(geo, mat);
         this.floorMesh.rotation.x = -Math.PI / 2;
-        this.floorMesh.position.y = -this.height * 0.42;
         this.worldGroup.add(this.floorMesh);
       }
+      const floorOpacity = clamp(shot.lighting.floorOpacity ?? 0.55, 0.05, 0.95);
+      const floorMat = this.floorMesh.material as THREE.MeshStandardMaterial;
+      floorMat.color.set(shot.lighting.floorTint || '#101116');
+      floorMat.opacity = 1 - floorOpacity;
+      this.floorReflector.position.y = floorY;
+      this.floorMesh.position.y = floorY + 0.5;
+      this.floorReflector.visible = true;
       this.floorMesh.visible = true;
-    } else if (this.floorMesh) {
-      this.floorMesh.visible = false;
+    } else {
+      if (this.floorReflector) this.floorReflector.visible = false;
+      if (this.floorMesh) this.floorMesh.visible = false;
     }
   }
 
@@ -519,8 +546,8 @@ export class StudioRenderer3D {
     return { x: center.x, y: center.y, z: center.z };
   }
 
-  private syncCamera(shot: StudioShot, timeSec: number, cameraView: 'active' | 'director'): void {
-    const cam = shot.camera;
+  private syncCamera(shot: StudioShot, timeSec: number, cameraView: 'active' | 'director', localFrame = 0): void {
+    const cam = evaluateShotCameraAtFrame(shot, localFrame);
     const fov = clamp(cam.fov || 45, 12, 110);
     const aspect = this.width / Math.max(1, this.height);
     if (this.camera.fov !== fov || Math.abs(this.camera.aspect - aspect) > 1e-4) {
@@ -529,7 +556,8 @@ export class StudioRenderer3D {
       this.camera.updateProjectionMatrix();
     }
     this.camera.up.set(0, 1, 0);
-    const baseDist = (this.height / 2) / Math.tan((fov * DEG) / 2);
+    // Keep reference distance anchored to 45° so changing FOV genuinely zooms/widens the lens
+    const baseDist = (this.height / 2) / Math.tan((45 * DEG) / 2);
 
     if (cameraView === 'director') {
       const r = baseDist * clamp(this.directorZoom, 0.4, 3.2);
@@ -756,7 +784,7 @@ export class StudioRenderer3D {
     const timeSec = localFrame / fps;
 
     this.syncLighting(shot);
-    this.syncCamera(shot, timeSec, cameraView);
+    this.syncCamera(shot, timeSec, cameraView, localFrame);
 
     const usedKeys = new Set<string>();
     const activeLayerIds = new Set<string>();
@@ -782,12 +810,41 @@ export class StudioRenderer3D {
       const fScale = parentFrame?.transform.scale ?? 1;
       const fOpacity = parentFrame?.transform.opacity ?? 1;
       const lt = evaluateLayerTransformAtFrame(layer, localFrame);
+      const disp = evaluateLayerDisplacementAtFrame(layer, localFrame);
       const maskEffect = this.resolveMaskForLayer(layer, shot);
+      const layerBehaviors = layer.keyframes
+        ? layer.behaviors.map((b) => {
+            const nextVals: Record<string, any> = { ...b.values };
+            for (const k of Object.keys(nextVals)) {
+              if (typeof nextVals[k] === 'number') {
+                nextVals[k] = evaluateStudioProp(layer.keyframes, `beh.${b.instanceId}.${k}`, localFrame, nextVals[k]);
+              }
+            }
+            return { ...b, values: nextVals };
+          })
+        : layer.behaviors;
 
       if (layer.kind === 'card-array') {
         const count = Math.max(1, layer.cardCount ?? 8);
         const tpl = layer.templateId ? getTemplate(layer.templateId) : null;
-        const tplValues = layer.templateValues ?? {};
+        const rawTplValues = layer.templateValues ?? {};
+        const tplValues: Record<string, any> = layer.keyframes
+          ? Object.fromEntries(
+              Object.entries(rawTplValues).map(([k, v]) => [
+                k,
+                typeof v === 'number' ? evaluateStudioProp(layer.keyframes, `tpl.${k}`, localFrame, v) : v,
+              ]),
+            )
+          : rawTplValues;
+        const rawLayoutValues = layer.layoutValues ?? {};
+        const layoutValues: Record<string, any> = layer.keyframes
+          ? Object.fromEntries(
+              Object.entries(rawLayoutValues).map(([k, v]) => [
+                k,
+                typeof v === 'number' ? evaluateStudioProp(layer.keyframes, `layout.${k}`, localFrame, v) : v,
+              ]),
+            )
+          : rawLayoutValues;
         const ease = resolveEasing(tpl?.meta.defaultEasing ?? { id: 'smooth' });
         const ctx = {
           fps,
@@ -801,6 +858,69 @@ export class StudioRenderer3D {
           cardAspect: typeof tpl?.meta.cardAspect === 'number' ? tpl.meta.cardAspect : 4 / 5,
         };
 
+        // Entity-level 3D transform (moves/rotates/scales the entire template formation as one entity)
+        const entityScale = fScale * lt.scale;
+        const entityEuler = new THREE.Euler(lt.rx * DEG, lt.ry * DEG, lt.rz * DEG, 'XYZ');
+        const entityQuat = new THREE.Quaternion().setFromEuler(entityEuler);
+        const entityOffsetX = fx + lt.x + (disp.x ?? 0);
+        const entityOffsetY = fy + lt.y + (disp.y ?? 0);
+        const entityOffsetZ = fz + lt.z + (disp.z ?? 0);
+        const dispSpread = disp.spread ?? 1;
+        const dispTwistRad = (disp.twist ?? 0) * DEG;
+
+        const applyEntityAndCardAxes = (
+          localX: number,
+          localY: number,
+          localZ: number,
+          localRx: number,
+          localRy: number,
+          localRz: number,
+          localScale: number,
+          localAlpha: number,
+          ov: StudioLayer['cardOverrides'] extends Record<number, infer T> | undefined ? T | undefined : never,
+          cardIdx: number,
+        ): Pick<Pose3D, 'x' | 'y' | 'z' | 'rx' | 'ry' | 'rz' | 'scale' | 'alpha'> => {
+          const ovX = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.x`, localFrame, ov?.x ?? 0);
+          const ovY = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.y`, localFrame, ov?.y ?? 0);
+          const ovZ = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.z`, localFrame, ov?.z ?? 0);
+          const ovRx = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.rx`, localFrame, ov?.rx ?? 0, true);
+          const ovRy = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.ry`, localFrame, ov?.ry ?? 0, true);
+          const ovRz = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.rz`, localFrame, ov?.rz ?? 0, true);
+          const ovScale = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.scale`, localFrame, ov?.scale ?? 1);
+          const ovOp = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.opacity`, localFrame, ov?.opacity ?? 1);
+
+          // Apply entity-level displacement spread & twist around formation center
+          const sx = localX * dispSpread * entityScale;
+          const sy = localY * dispSpread * entityScale;
+          const sz = localZ * dispSpread * entityScale;
+          const pos = new THREE.Vector3(sx, sy, sz);
+          if (dispTwistRad !== 0) {
+            const twistAngle = dispTwistRad * ((cardIdx / Math.max(1, count - 1)) - 0.5);
+            pos.applyAxisAngle(new THREE.Vector3(0, 1, 0), twistAngle);
+          }
+          pos.applyQuaternion(entityQuat);
+
+          // Combine entity rotation + card animation rotation + per-card individual-axis rotation
+          const cardQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(localRx, localRy, localRz, 'XYZ'));
+          const ovQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(ovRx * DEG, ovRy * DEG, ovRz * DEG, 'XYZ'));
+          const combinedQuat = entityQuat.clone().multiply(cardQuat).multiply(ovQuat);
+          const combinedEuler = new THREE.Euler().setFromQuaternion(combinedQuat, 'XYZ');
+
+          // Per-card offset (ovX, ovY, ovZ) moves along the card's own individual axes
+          const cardLocalOffset = new THREE.Vector3(ovX, ovY, ovZ).applyQuaternion(combinedQuat);
+
+          return {
+            x: entityOffsetX + pos.x + cardLocalOffset.x,
+            y: entityOffsetY + pos.y + cardLocalOffset.y,
+            z: entityOffsetZ + pos.z + cardLocalOffset.z,
+            rx: combinedEuler.x,
+            ry: combinedEuler.y,
+            rz: combinedEuler.z,
+            scale: entityScale * localScale * ovScale,
+            alpha: fOpacity * lt.opacity * localAlpha * ovOp,
+          };
+        };
+
         for (let i = 0; i < count; i++) {
           const ov = layer.cardOverrides?.[i];
           const key = `${layer.id}:card:${i}`;
@@ -808,79 +928,49 @@ export class StudioRenderer3D {
 
           let base: Pose3D;
           if (ov?.detached) {
-            base = {
-              x: fx + lt.x + (ov.x ?? 0),
-              y: fy + lt.y + (ov.y ?? 0),
-              z: fz + lt.z + (ov.z ?? 0),
-              rx: (lt.rx + (ov.rx ?? 0)) * DEG,
-              ry: (lt.ry + (ov.ry ?? 0)) * DEG,
-              rz: (lt.rz + (ov.rz ?? 0)) * DEG,
-              scale: fScale * lt.scale * (ov.scale ?? 1),
-              scaleX: 1,
-              scaleY: 1,
-              alpha: fOpacity * lt.opacity * (ov.opacity ?? 1),
-              dim: 0,
-              bend: 0,
-              curl: 0,
-            };
+            const p = applyEntityAndCardAxes(0, 0, 0, 0, 0, 0, 1, 1, ov, i);
+            base = { ...p, scaleX: 1, scaleY: 1, dim: 0, bend: 0, curl: 0 };
           } else if (tpl?.transform3d) {
             const t3 = tpl.transform3d(localFrame, i, count, tplValues, ctx);
-            base = {
-              x: fx + lt.x + t3.x + (ov?.x ?? 0),
-              y: fy + lt.y + t3.y + (ov?.y ?? 0),
-              z: fz + lt.z + t3.z + (ov?.z ?? 0),
-              rx: (t3.rotationX ?? 0) + (lt.rx + (ov?.rx ?? 0)) * DEG,
-              ry: (t3.rotationY ?? 0) + (lt.ry + (ov?.ry ?? 0)) * DEG,
-              rz: (t3.rotationZ ?? 0) + (lt.rz + (ov?.rz ?? 0)) * DEG,
-              scale: fScale * lt.scale * t3.scale * (ov?.scale ?? 1),
-              scaleX: 1,
-              scaleY: 1,
-              alpha: fOpacity * lt.opacity * t3.alpha * (ov?.opacity ?? 1),
-              dim: t3.dim ?? 0,
-              bend: t3.bend ?? 0,
-              curl: t3.curl ?? 0,
-            };
+            const p = applyEntityAndCardAxes(
+              t3.x,
+              t3.y,
+              t3.z,
+              t3.rotationX ?? 0,
+              t3.rotationY ?? 0,
+              t3.rotationZ ?? 0,
+              t3.scale,
+              t3.alpha,
+              ov,
+              i,
+            );
+            base = { ...p, scaleX: 1, scaleY: 1, dim: t3.dim ?? 0, bend: t3.bend ?? 0, curl: t3.curl ?? 0 };
           } else if (tpl) {
             const t2 = tpl.transform(localFrame, i, count, tplValues, ctx);
-            base = {
-              x: fx + lt.x + t2.x + (ov?.x ?? 0),
-              y: fy + lt.y + t2.y + (ov?.y ?? 0),
-              z: fz + lt.z + (t2.depth ?? 0) * 10 + (ov?.z ?? 0),
-              rx: (lt.rx + (ov?.rx ?? 0)) * DEG,
-              ry: (lt.ry + (ov?.ry ?? 0)) * DEG,
-              rz: -(t2.rotation ?? 0) + (lt.rz + (ov?.rz ?? 0)) * DEG,
-              scale: fScale * lt.scale * t2.scale * (ov?.scale ?? 1),
-              scaleX: t2.scaleX ?? 1,
-              scaleY: t2.scaleY ?? 1,
-              alpha: fOpacity * lt.opacity * t2.alpha * (ov?.opacity ?? 1),
-              dim: t2.dim ?? 0,
-              bend: 0,
-              curl: 0,
-            };
+            const p = applyEntityAndCardAxes(
+              t2.x,
+              t2.y,
+              (t2.depth ?? 0) * 10,
+              0,
+              0,
+              -(t2.rotation ?? 0),
+              t2.scale,
+              t2.alpha,
+              ov,
+              i,
+            );
+            base = { ...p, scaleX: t2.scaleX ?? 1, scaleY: t2.scaleY ?? 1, dim: t2.dim ?? 0, bend: 0, curl: 0 };
           } else {
             // Procedural Layout (10 user-configurable layouts: strip, grid, parallax, ring, sphere, helix, etc.)
-            const lp = evaluateLayout(layer.layoutId ?? 'strip', i, count, layer.layoutValues ?? {}, {
+            const lp = evaluateLayout(layer.layoutId ?? 'strip', i, count, layoutValues, {
               width: comp.width,
               height: comp.height,
               timeSec,
               durationSec: shot.durationSec,
               cardAspect: ctx.cardAspect,
             });
-            base = {
-              x: fx + lt.x + lp.x + (ov?.x ?? 0),
-              y: fy + lt.y + lp.y + (ov?.y ?? 0),
-              z: fz + lt.z + lp.z + (ov?.z ?? 0),
-              rx: lp.rx + (lt.rx + (ov?.rx ?? 0)) * DEG,
-              ry: lp.ry + (lt.ry + (ov?.ry ?? 0)) * DEG,
-              rz: lp.rz + (lt.rz + (ov?.rz ?? 0)) * DEG,
-              scale: fScale * lt.scale * lp.scale * (ov?.scale ?? 1),
-              scaleX: lp.scaleX,
-              scaleY: lp.scaleY,
-              alpha: fOpacity * lt.opacity * lp.alpha * (ov?.opacity ?? 1),
-              dim: lp.dim,
-              bend: lp.bend,
-              curl: lp.curl,
-            };
+            const p = applyEntityAndCardAxes(lp.x, lp.y, lp.z, lp.rx, lp.ry, lp.rz, lp.scale, lp.alpha, ov, i);
+            base = { ...p, scaleX: lp.scaleX, scaleY: lp.scaleY, dim: lp.dim, bend: lp.bend, curl: lp.curl };
           }
 
           const evalCtx: BehaviorEvalContext = {
@@ -895,7 +985,7 @@ export class StudioRenderer3D {
             cameraPanRad: shot.camera.pan * DEG,
             cameraTiltRad: shot.camera.tilt * DEG,
           };
-          let pose = applyBehaviorStack(base, layer.behaviors, evalCtx);
+          let pose = applyBehaviorStack(base, layerBehaviors, evalCtx);
           if (ov?.behaviors?.length) {
             pose = applyBehaviorStack(pose, ov.behaviors, evalCtx);
           }
@@ -949,7 +1039,7 @@ export class StudioRenderer3D {
           cameraPanRad: shot.camera.pan * DEG,
           cameraTiltRad: shot.camera.tilt * DEG,
         };
-        const pose = applyBehaviorStack(base, layer.behaviors, evalCtx);
+        const pose = applyBehaviorStack(base, layerBehaviors, evalCtx);
 
         let tex: THREE.Texture;
         let w = 360;
@@ -1326,6 +1416,12 @@ export class StudioRenderer3D {
     this.texCache.clear();
     for (const ph of this.placeholders.values()) ph.dispose();
     this.placeholders.clear();
+    if (this.floorReflector) {
+      this.floorReflector.geometry.dispose();
+      (this.floorReflector.material as THREE.Material).dispose();
+      this.floorReflector.dispose();
+      this.floorReflector = null;
+    }
     if (this.floorMesh) {
       this.floorMesh.geometry.dispose();
       (this.floorMesh.material as THREE.Material).dispose();

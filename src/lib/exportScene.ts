@@ -263,6 +263,7 @@ export async function buildSceneZip(project: BoardProject): Promise<Blob> {
     const src = SCENE_SOURCES[f] || '';
     if (src.includes('./variant')) include.add('variant.ts');
     if (src.includes('./cardPath')) include.add('cardPath.ts');
+    if (src.includes('./stickersExact')) include.add('stickersExact.ts');
   }
 
   const JSZip = (await import('jszip')).default;

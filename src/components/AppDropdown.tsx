@@ -107,6 +107,25 @@ export default function AppDropdown({
     };
   }, [open]);
 
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const focusOptionByValue = (val: string) => {
+    requestAnimationFrame(() => {
+      const items = menuRef.current?.querySelectorAll<HTMLElement>('[role="option"][data-option-value]');
+      if (!items) return;
+      for (const el of items) {
+        if (el.getAttribute('data-option-value') === val) {
+          el.focus();
+          el.scrollIntoView({ block: 'nearest' });
+          break;
+        }
+      }
+    });
+  };
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -123,10 +142,13 @@ export default function AppDropdown({
         e.preventDefault();
         const enabled = flatOptions.filter((o) => !o.disabled);
         if (enabled.length === 0) return;
-        const idx = enabled.findIndex((o) => o.value === value);
+        const idx = enabled.findIndex((o) => o.value === valueRef.current);
         const delta = e.key === 'ArrowDown' ? 1 : -1;
         const next = enabled[(idx + delta + enabled.length) % enabled.length];
-        if (next) onChange(next.value);
+        if (next) {
+          onChangeRef.current(next.value);
+          focusOptionByValue(next.value);
+        }
       } else if (e.key === 'Enter') {
         e.preventDefault();
         const active = document.activeElement as HTMLElement | null;
@@ -135,7 +157,7 @@ export default function AppDropdown({
           const optVal = optEl?.getAttribute('data-option-value');
           if (optVal !== null && optVal !== undefined) {
             const matched = flatOptions.find((o) => o.value === optVal && !o.disabled);
-            if (matched) onChange(matched.value);
+            if (matched) onChangeRef.current(matched.value);
           }
         }
         setOpen(false);
@@ -150,7 +172,8 @@ export default function AppDropdown({
           ?? enabled.find((o) => o.label.toLowerCase().includes(ta.query));
         if (match) {
           e.preventDefault();
-          onChange(match.value);
+          onChangeRef.current(match.value);
+          focusOptionByValue(match.value);
         }
       }
     };
@@ -160,7 +183,7 @@ export default function AppDropdown({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, flatOptions, value, onChange]);
+  }, [open, flatOptions]);
 
   // Scroll the selected item into view when menu opens
   useEffect(() => {

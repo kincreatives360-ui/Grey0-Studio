@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 
 interface SafeZoneOverlayProps {
-  canvasElement: HTMLCanvasElement | null;
+  canvasElement: HTMLElement | null;
+  containerElement?: HTMLElement | null;
 }
 
 export type SafeZoneMode = 'off' | 'broadcast' | 'social' | 'grid';
 
-export default function SafeZoneOverlay({ canvasElement }: SafeZoneOverlayProps) {
+export default function SafeZoneOverlay({ canvasElement, containerElement }: SafeZoneOverlayProps) {
   const safeArea = useSceneStore((s) => s.safeArea);
   const mode = useSceneStore((s) => s.safeZoneMode);
   const setMode = useSceneStore((s) => s.setSafeZoneMode);
@@ -25,7 +26,8 @@ export default function SafeZoneOverlay({ canvasElement }: SafeZoneOverlayProps)
 
     const updateBox = () => {
       const rect = canvasElement.getBoundingClientRect();
-      const parent = canvasElement.parentElement?.getBoundingClientRect();
+      const parentEl = containerElement ?? canvasElement.parentElement;
+      const parent = parentEl?.getBoundingClientRect();
       if (!parent) return;
 
       setBox({
@@ -39,14 +41,15 @@ export default function SafeZoneOverlay({ canvasElement }: SafeZoneOverlayProps)
     updateBox();
     const ro = new ResizeObserver(updateBox);
     ro.observe(canvasElement);
-    if (canvasElement.parentElement) ro.observe(canvasElement.parentElement);
+    const parentEl = containerElement ?? canvasElement.parentElement;
+    if (parentEl) ro.observe(parentEl);
     window.addEventListener('resize', updateBox);
 
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', updateBox);
     };
-  }, [canvasElement, safeArea]);
+  }, [canvasElement, containerElement, safeArea]);
 
   if (!safeArea || !box || box.width === 0 || box.height === 0) return null;
 

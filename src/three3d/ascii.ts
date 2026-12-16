@@ -5,6 +5,28 @@ import { CHAR_SETS, asciiDefaults, isOn } from './asciiControls';
 import { fitAndCenter } from './frame';
 import { asset } from '@/lib/paths';
 import type { CameraRig } from './cameraRig';
+import { makeCameraRig } from './cameraRig';
+
+function disposeGltfObject(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    const mat = mesh.material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
+    const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+    for (const m of mats) {
+      m.map?.dispose();
+      m.normalMap?.dispose();
+      m.roughnessMap?.dispose();
+      m.metalnessMap?.dispose();
+      m.aoMap?.dispose();
+      m.emissiveMap?.dispose();
+      m.alphaMap?.dispose();
+      m.bumpMap?.dispose();
+      m.envMap?.dispose();
+      m.dispose();
+    }
+  });
+}
 
 // ── ASCII 3D effect ─────────────────────────────────────────────────────────
 // Port of 3D/ASCII/index.html, extended to read live control values. Loads a
@@ -124,12 +146,14 @@ export function initAscii(
   let CHARS = CHAR_SETS.Detailed;
   let PITCH = 8;
   let GLYPH = 8;
-  const ac = asciiCanvas.getContext('2d')!;
+  const ac = asciiCanvas.getContext('2d');
+  if (!ac) return () => {};
 
   const readCanvas: HTMLCanvasElement | OffscreenCanvas = (typeof OffscreenCanvas !== 'undefined')
     ? new OffscreenCanvas(1, 1)
     : document.createElement('canvas');
-  const rc = (readCanvas as any).getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const rc = (readCanvas as any).getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null;
+  if (!rc) return () => {};
 
   const MAX_COLS = 4096;
   const charOverrides = new Map<number, { ch: string; expiresAt: number }>();
@@ -368,17 +392,7 @@ export function initAscii(
     MODEL_URL,
     (gltf) => {
       if (disposed) {
-        gltf.scene.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (mesh.geometry) mesh.geometry.dispose();
-          const mat = mesh.material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
-          const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
-          for (const m of mats) {
-            m.map?.dispose();
-            m.normalMap?.dispose();
-            m.dispose();
-          }
-        });
+        disposeGltfObject(gltf.scene);
         return;
       }
       model = gltf.scene;
@@ -394,6 +408,36 @@ export function initAscii(
   resize();
   const ro = new ResizeObserver(resize);
   ro.observe(stage);
+
+  const rig = makeCameraRig(camera, controls);
+  opts.onCamera?.(rig);
+
+  const renderFrameAt = () => {
+    if (disposed) return;
+    rig.update();
+    controls.update();
+    renderer.render(scene, camera);
+    renderASCII();
+  };
+
+  opts.onRenderer?.({
+    renderFrame: () => renderFrameAt(),
+    captureFrame: (_frame: number, format?: 'png' | 'jpeg') => {
+      renderFrameAt();
+      return format === 'jpeg' ? asciiCanvas.toDataURL('image/jpeg', 0.92) : asciiCanvas.toDataURL('image/png');
+    },
+    setCaptureScale: (k: number) => {
+      const W = Math.max(1, Math.round(stage.clientWidth * k));
+      const H = Math.max(1, Math.round(stage.clientHeight * k));
+      const cols = Math.max(1, Math.floor(W / PITCH));
+      const rows = Math.max(1, Math.floor(H / PITCH));
+      renderer.setSize(cols, rows);
+      readCanvas.width = cols;
+      readCanvas.height = rows;
+      asciiCanvas.width = W;
+      asciiCanvas.height = H;
+    },
+  });
 
   function loop() {
     if (disposed) return;
@@ -423,6 +467,7 @@ export function initAscii(
       }
     }
 
+    rig.update();
     controls.update();
     renderer.render(scene, camera);
     renderASCII();
@@ -432,21 +477,13 @@ export function initAscii(
   // ─── DISPOSE ─────────────────────────────────────────────────────────────
   return function dispose() {
     disposed = true;
+    opts.onRenderer?.(null);
+    opts.onCamera?.(null);
     cancelAnimationFrame(animId);
     ro.disconnect();
     controls.dispose();
     if (model) {
-      model.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const mat = mesh.material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
-        const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
-        for (const m of mats) {
-          m.map?.dispose();
-          m.normalMap?.dispose();
-          m.dispose();
-        }
-      });
+      disposeGltfObject(model);
     }
     renderer.dispose();
     if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);

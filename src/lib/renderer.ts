@@ -260,7 +260,11 @@ export class SceneRenderer {
         this.videoEls.set(url, video);
         this.markVideoAccessed(url);
         await whenVideoReady(video); // videoWidth/height valid past here
-        if (!this.ready) return null;
+        if (!this.ready || this.destroyed) {
+          try { video.pause(); video.removeAttribute('src'); video.load(); video.remove(); } catch {}
+          this.videoEls.delete(url);
+          return null;
+        }
         // updateFPS:0 → re-upload the frame on every render (Ticker-driven).
         const source = new PIXI.VideoSource({ resource: video, autoPlay: true, loop: true, muted: true, updateFPS: 0 });
         const tex = new PIXI.Texture({ source });
@@ -392,6 +396,7 @@ export class SceneRenderer {
         }
         if (rt.kineticUnits) {
           for (const u of rt.kineticUnits) {
+            u.blurFilter?.destroy();
             u.node.destroy({ children: true });
           }
           rt.kineticUnits = undefined;
@@ -1030,9 +1035,10 @@ export class SceneRenderer {
         if (rt.maskSig !== mSig) {
           rt.maskSig = mSig;
           const img = new Image();
+          img.crossOrigin = 'anonymous';
           const invertMask = !!track.mask.invert;
           img.onload = () => {
-            if (this.destroyed || rt.maskSig !== mSig) return;
+            if (this.destroyed || this.trackRTs.get(track.id) !== rt || rt.maskSig !== mSig) return;
             const mc = document.createElement('canvas');
             mc.width = img.naturalWidth || s.width;
             mc.height = img.naturalHeight || s.height;
@@ -1150,6 +1156,7 @@ export class SceneRenderer {
             }
             if (rt.kineticUnits) {
               for (const u of rt.kineticUnits) {
+                u.blurFilter?.destroy();
                 u.node.destroy({ children: true });
               }
             }

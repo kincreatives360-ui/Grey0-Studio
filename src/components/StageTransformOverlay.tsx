@@ -12,8 +12,6 @@ import { getRendererInstance } from '@/lib/rendererInstance';
  */
 export default function StageTransformOverlay() {
   const maskActive = useUIStore((s) => s.maskTool.active);
-  const width = useSceneStore((s) => s.width);
-  const height = useSceneStore((s) => s.height);
   const tracks = useSceneStore((s) => s.tracks);
   const activeTrackId = useSceneStore((s) => s.activeTrackId);
   const patchTrack = useSceneStore((s) => s.patchTrack);
@@ -25,18 +23,42 @@ export default function StageTransformOverlay() {
   const track = tracks.find((t) => t.id === activeTrackId);
   const customCam = track?.values?.cameraCustom === 'on' || track?.values?.cameraCustom === true;
   const pickFocus = track?.values?.pickFocus === 'on' || track?.values?.pickFocus === true;
+  const overlayEnabled = !maskActive && !customCam && !pickFocus && !!track;
 
+  const overlayRef = useRef<HTMLDivElement>(null);
   const [snapX, setSnapX] = useState(false);
   const [snapY, setSnapY] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const dragRef = useRef<{
-    startClientX: number;
-    startClientY: number;
-    origX: number;
-    origY: number;
-    origScale: number;
-    mode: 'move' | 'scale';
-  } | null>(null);
+
+  useEffect(() => {
+    const onSnap = (e: Event) => {
+      const detail = (e as CustomEvent<{ x: boolean; y: boolean }>).detail;
+      if (!detail) return;
+      setSnapX(detail.x);
+      setSnapY(detail.y);
+    };
+    window.addEventListener('stage:snap', onSnap);
+    return () => window.removeEventListener('stage:snap', onSnap);
+  }, []);
+
+  useEffect(() => {
+    if (!overlayEnabled) return;
+    const parent = overlayRef.current?.parentElement;
+    if (!parent) return;
+    const onContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.stage-ctx-menu, .stage-hover-actions')) return;
+      e.preventDefault();
+      const menuW = 200;
+      const menuH = 260;
+      const x = Math.max(8, Math.min(window.innerWidth - menuW - 8, e.clientX));
+      const y = Math.max(8, Math.min(window.innerHeight - menuH - 8, e.clientY));
+      setMenu({ x, y });
+    };
+    parent.addEventListener('contextmenu', onContextMenu);
+    return () => parent.removeEventListener('contextmenu', onContextMenu);
+  }, [overlayEnabled]);
 
   useEffect(() => {
     if (!menu) return;
@@ -52,54 +74,7 @@ export default function StageTransformOverlay() {
     };
   }, [menu]);
 
-  if (maskActive || customCam || pickFocus || !track) return null;
-
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('.stage-ctx-menu')) return;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
-    dragRef.current = {
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      origX: track.transform?.x ?? 0,
-      origY: track.transform?.y ?? 0,
-      origScale: track.transform?.scale ?? 1,
-      mode: e.altKey ? 'scale' : 'move',
-    };
-  };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragRef.current;
-    if (!d) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const scaleFactor = width / Math.max(1, rect.width);
-    const dx = (e.clientX - d.startClientX) * scaleFactor;
-    const dy = (e.clientY - d.startClientY) * scaleFactor;
-
-    if (d.mode === 'scale') {
-      const nextScale = Math.max(0.1, Math.min(4, Number((d.origScale + dx / 250).toFixed(2))));
-      patchTrack(track.id, { transform: { ...track.transform, scale: nextScale } });
-      return;
-    }
-
-    let nx = Math.round(d.origX + dx);
-    let ny = Math.round(d.origY + dy);
-    const sx = Math.abs(nx) <= 12;
-    const sy = Math.abs(ny) <= 12;
-    if (sx) nx = 0;
-    if (sy) ny = 0;
-    setSnapX(sx);
-    setSnapY(sy);
-    patchTrack(track.id, { transform: { ...track.transform, x: nx, y: ny } });
-  };
-
-  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    setSnapX(false);
-    setSnapY(false);
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
-  };
+  if (!overlayEnabled || !track) return null;
 
   const trackIndex = tracks.findIndex((t) => t.id === track.id);
 
@@ -116,26 +91,14 @@ export default function StageTransformOverlay() {
 
   return (
     <div
+      ref={overlayRef}
       className="stage-transform-overlay"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        const menuW = 200;
-        const menuH = 260;
-        const x = Math.max(8, Math.min(window.innerWidth - menuW - 8, e.clientX));
-        const y = Math.max(8, Math.min(window.innerHeight - menuH - 8, e.clientY));
-        setMenu({ x, y });
-      }}
       style={{
         position: 'absolute',
         inset: 0,
         zIndex: 15,
-        pointerEvents: 'auto',
+        pointerEvents: 'none',
       }}
-      title="Drag to move active layer · Alt+Drag to scale · Right-click for actions"
     >
       {/* Center Snap Guides */}
       {snapX && (
@@ -179,6 +142,7 @@ export default function StageTransformOverlay() {
             left: menu.x,
             top: menu.y,
             zIndex: 120,
+            pointerEvents: 'auto',
             minWidth: 184,
             padding: 4,
             background: 'var(--card)',

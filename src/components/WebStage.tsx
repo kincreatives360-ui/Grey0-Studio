@@ -11,6 +11,7 @@ import { selectorFor, resolveSelector } from '@/lib/domSelector';
 import { getTemplate } from '@/templates';
 import { resolveEasing } from '@/lib/easing';
 import { poseFor, applyPose, clearPose } from '@/lib/webPose';
+import SafeZoneOverlay from './SafeZoneOverlay';
 
 // ============================================================
 //  WEB MODE STAGE (SPIKE)
@@ -64,6 +65,8 @@ export default function WebStage() {
 
   const frameRef = useRef<HTMLIFrameElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const [frameEl, setFrameEl] = useState<HTMLIFrameElement | null>(null);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
   const rootRef = useRef<Root | null>(null);
   const mountRef = useRef<HTMLElement | null>(null);
   const [frameReady, setFrameReady] = useState(false);
@@ -554,14 +557,24 @@ export default function WebStage() {
   }, [layoutMode, compiled, frameReady]);
 
   return (
-    <div className="web-stage" ref={stageRef}>
+    <div
+      className="web-stage"
+      style={{ position: 'relative' }}
+      ref={(el) => {
+        stageRef.current = el;
+        if (el !== stageEl) setStageEl(el);
+      }}
+    >
       {/* The frame carries the *scaled* pixel size; the scale itself lives on
           the mount inside it (see the zoom effect). */}
       <span id="web-stage-security-note" className="sr-only">
         Sandboxed web component preview. Only paste or run component code you trust.
       </span>
       <iframe
-        ref={frameRef}
+        ref={(el) => {
+          frameRef.current = el;
+          if (el !== frameEl) setFrameEl(el);
+        }}
         className="web-frame"
         title="Component preview — click elements to select them for motion"
         aria-label="Component preview iframe"
@@ -599,6 +612,7 @@ export default function WebStage() {
       )}
 
       {!compiled.ok && <div className="web-error" role="alert">{(compiled as any).error}</div>}
+      <SafeZoneOverlay canvasElement={frameEl} containerElement={stageEl} />
     </div>
   );
 }

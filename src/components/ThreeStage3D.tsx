@@ -8,8 +8,10 @@ import { useSceneStore } from '@/store/useSceneStore';
 import { isOn } from '@/three3d/asciiControls';
 import type { CameraRig } from '@/three3d/cameraRig';
 import { setRendererInstance } from '@/lib/rendererInstance';
+import { startThreeDAutosave } from '@/lib/three3dPersist';
 import type { IRenderer } from '@/lib/rendererTypes';
 import ViewGizmo from './ViewGizmo';
+import SafeZoneOverlay from './SafeZoneOverlay';
 
 // 3D preview stage. Renders the active 3D effect into a canvas, then layers CSS
 // post-processing driven by use3DStore params. The effect is (re)initialised
@@ -17,6 +19,7 @@ import ViewGizmo from './ViewGizmo';
 // live from the store inside the render loop, so slider drags don't re-init.
 export default function ThreeStage3D() {
   const stageRef = useRef<HTMLDivElement>(null);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const threeEngineRef = useRef<{
     renderFrame: (frame: number) => void;
@@ -99,7 +102,9 @@ export default function ThreeStage3D() {
     };
     setRendererInstance(threeRenderer);
 
+    const stopThreeDAutosave = startThreeDAutosave();
     return () => {
+      stopThreeDAutosave();
       setRendererInstance(null);
       threeEngineRef.current = null;
       setRig(null);
@@ -176,7 +181,10 @@ export default function ThreeStage3D() {
     <div className="stage-wrap" style={{ containerType: 'size' } as React.CSSProperties}>
       <div
         className="three3d-stage stage-canvas"
-        ref={stageRef}
+        ref={(el) => {
+          stageRef.current = el;
+          if (el !== stageEl) setStageEl(el);
+        }}
         style={{
           ...stageStyle,
           position: 'relative',
@@ -201,6 +209,7 @@ export default function ThreeStage3D() {
         {has('dotGrid') && isOn(p.dotGrid) && <div className="three3d-lens three3d-dotgrid" />}
 
         {rig && <ViewGizmo rig={rig} />}
+        <SafeZoneOverlay canvasElement={stageEl} containerElement={stageEl} />
       </div>
     </div>
   );

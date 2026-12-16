@@ -70,6 +70,9 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
 
   const webCodecsRequired = format !== 'gif' && format !== 'png' && !hasWebCodecs;
 
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+
   // The mobile export page mirrors the existing renderer instead of creating
   // a second Pixi/Three instance. Desktop hides this canvas completely.
   useEffect(() => {
@@ -77,6 +80,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     if (!window.matchMedia(MOBILE_QUERY).matches) return;
     let raf = 0;
     const draw = () => {
+      if (phaseRef.current === 'preparing' || phaseRef.current === 'capturing' || phaseRef.current === 'encoding') {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
       const target = previewCanvasRef.current;
       const source = getRendererInstance()?.extractCanvas();
       if (target && source && source.width > 0 && source.height > 0) {
@@ -293,18 +300,25 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     const wantsPng = format === 'png';
     const canEncodeInBrowser = wantsGif || wantsPng || supportsWebCodecs();
 
-    const capturePass = async <T,>(encode: () => Promise<T>): Promise<T> => {
+    const capturePass = async <T,>(encode: () => Promise<T>, useAlpha = false): Promise<T> => {
       const origFps = s.fps;
       const origFrame = s.frame;
+      const prevBgSource = s.background.source;
       setCaptured(0);
       setPhase('preparing');
       try {
+        if (useAlpha && prevBgSource !== 'transparent') {
+          s.setBackground({ source: 'transparent' });
+        }
         await renderer.beginVideoExport?.();
         setPhase('capturing');
         renderer.setCaptureScale(target.k);
         s.setFps(targetFps);
         return await encode();
       } finally {
+        if (useAlpha && prevBgSource !== 'transparent') {
+          s.setBackground({ source: prevBgSource });
+        }
         s.setFps(origFps);
         s.setFrame(origFrame);
         renderer.endVideoExport?.();
@@ -399,7 +413,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               codec: movCodec,
               transparent: keepAlpha,
               signal,
-            }));
+            }), keepAlpha);
             pushFile(`grey0_${stamp}.mov`, movBlob);
             setDoneLabel(`Done — encoded in-browser (QuickTime MOV ${movCodec.toUpperCase()}).`);
           } catch (movErr: any) {
@@ -442,11 +456,12 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               const baseFrame = f % loopFrames;
               await renderer.seekVideos?.(baseFrame);
               renderer.renderFrame(baseFrame);
-              const dataUrl = renderer.captureFrame(baseFrame, 'png');
-              const base64 = dataUrl.split(',')[1];
-              if (!base64) throw new Error('Captured frame returned empty PNG data');
+              const canvas = renderer.extractCanvas();
+              const pngBlob = await new Promise<Blob>((resolve, reject) => {
+                canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Captured frame returned empty PNG data'))), 'image/png');
+              });
               const num = String(f + 1).padStart(4, '0');
-              zip.file(`frame_${num}.png`, base64, { base64: true });
+              zip.file(`frame_${num}.png`, pngBlob);
               setCaptured(f + 1);
               if (f % 5 === 0) await new Promise((r) => setTimeout(r, 0));
             }

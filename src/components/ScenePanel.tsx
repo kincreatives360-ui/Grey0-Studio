@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { catalogTemplateList, getTemplate } from '@/templates';
 import type { ControlDef } from '@/lib/types';
@@ -37,6 +37,18 @@ function resolveSection(def: ControlDef): 'Layout' | 'Motion' | 'Depth' | 'Finis
 export default function ScenePanel() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [cameraAdvancedOpen, setCameraAdvancedOpen] = useState(false);
+  const cameraSectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onFocusCam = () => {
+      setCameraAdvancedOpen(true);
+      requestAnimationFrame(() => {
+        cameraSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    };
+    window.addEventListener('stage:focus-camera', onFocusCam);
+    return () => window.removeEventListener('stage:focus-camera', onFocusCam);
+  }, []);
   const activeTemplateId = useSceneStore((s) => s.activeTemplateId);
   const values = useSceneStore((s) => s.values);
   const setValue = useSceneStore((s) => s.setValue);
@@ -252,7 +264,7 @@ export default function ScenePanel() {
       )}
 
       {hasCameraControls && (
-        <>
+        <div ref={cameraSectionRef}>
           <CollapsibleSection title="Camera" defaultOpen>
             {zoomDef && (
               <ControlRow
@@ -302,7 +314,7 @@ export default function ScenePanel() {
             )}
           </CollapsibleSection>
           <div className="hairline" />
-        </>
+        </div>
       )}
 
       <TrackInspector />

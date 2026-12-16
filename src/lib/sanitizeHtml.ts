@@ -25,7 +25,7 @@ const BLOCKED_TAGS = new Set([
   'noscript',
 ]);
 
-const URL_ATTRS = new Set(['href', 'src', 'xlink:href', 'action', 'formaction', 'poster']);
+const URL_ATTRS = new Set(['href', 'src', 'xlink:href', 'action', 'formaction', 'poster', 'ping', 'data', 'background']);
 
 function isUnsafeUrl(raw: string): boolean {
   // Strip ASCII control characters and whitespace that browsers ignore inside URL schemes
@@ -39,6 +39,13 @@ function isUnsafeUrl(raw: string): boolean {
   return false;
 }
 
+function isUnsafeSrcset(raw: string): boolean {
+  return raw.split(',').some((candidate) => {
+    const urlPart = candidate.trim().split(/\s+/)[0] ?? '';
+    return isUnsafeUrl(urlPart);
+  });
+}
+
 function sanitizeNodeTree(root: ParentNode): void {
   const elements = Array.from(root.querySelectorAll('*'));
   for (const el of elements) {
@@ -49,7 +56,11 @@ function sanitizeNodeTree(root: ParentNode): void {
     }
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
-      if (name.startsWith('on') || name === 'srcdoc') {
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'style') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === 'srcset' && isUnsafeSrcset(attr.value)) {
         el.removeAttribute(attr.name);
         continue;
       }
@@ -71,10 +82,16 @@ export function sanitizeHtml(html: string): string {
     sanitizeNodeTree(doc.body);
     return doc.body.innerHTML;
   }
-  return html
-    .replace(/<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*\/?>/gi, '')
+  let out = html;
+  let prev = '';
+  const blockTagFull = /<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi;
+  const blockTagSelf = /<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*\/?>/gi;
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(blockTagFull, '').replace(blockTagSelf, '');
+  }
+  return out
     .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/[\s/]+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src|action|formaction|poster)\s*=\s*(?:"[^"]*(?:javascript|vbscript|data:\s*(?:text\/html|image\/svg))[^"]*"|'[^']*(?:javascript|vbscript|data:\s*(?:text\/html|image\/svg))[^']*'|[^\s>]*(?:javascript|vbscript)[^\s>]*)/gi, '$1=""');
+    .replace(/[\s/]+(?:srcdoc|style)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src|srcset|ping|data|background|action|formaction|poster)\s*=\s*(?:"[^"]*(?:javascript|vbscript|data:)[^"]*"|'[^']*(?:javascript|vbscript|data:)[^']*'|[^\s>]*(?:javascript|vbscript|data:)[^\s>]*)/gi, '$1=""');
 }

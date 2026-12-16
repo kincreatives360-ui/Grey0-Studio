@@ -707,9 +707,17 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const inHistory = prev ? isMediaReferencedInHistory(prev.id, prev.url) : false;
       if (prev?.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(prev.url);
       const prevShared = prev?.origin === 'upload' && (inHistory || isAssetReferencedInOtherProjects(prev.id, activeProjectId()));
-      if (prev?.origin === 'upload' && !prevShared) idbDelete(prev.id).catch(() => { });
       const targetId = prevShared ? nid('asset') : (prev?.id ?? nid('asset'));
-      if (blob) idbPut(targetId, blob).catch(() => { });
+      if (prev?.origin === 'upload' && !prevShared) {
+        if (blob && prev.id === targetId) {
+          idbDelete(prev.id).catch(() => { }).then(() => idbPut(targetId, blob).catch(() => { }));
+        } else {
+          idbDelete(prev.id).catch(() => { });
+          if (blob) idbPut(targetId, blob).catch(() => { });
+        }
+      } else if (blob) {
+        idbPut(targetId, blob).catch(() => { });
+      }
       const realName = (it.name && it.name.trim() !== '')
         ? it.name
         : (it.url ? it.url.split('/').pop()?.split('?')[0] : '') || `Slot ${index + 1}`;
@@ -859,6 +867,24 @@ export const useSceneStore = create<SceneState>((set, get) => {
 
       const nextDuration = partial.duration ?? s.duration;
       const nextFps = partial.fps ?? s.fps;
+      const nextAudioUrl = 'audioUrl' in partial ? partial.audioUrl : s.audioUrl;
+
+      const nextUrls = new Set<string>();
+      for (const a of assets) if (a.url?.startsWith('blob:')) nextUrls.add(a.url);
+      if (background.imageUrl?.startsWith('blob:')) nextUrls.add(background.imageUrl);
+      if ((partial.logo?.url ?? s.logo.url)?.startsWith('blob:')) nextUrls.add((partial.logo?.url ?? s.logo.url)!);
+      if (nextAudioUrl?.startsWith('blob:')) nextUrls.add(nextAudioUrl);
+
+      const prevCandidates: string[] = [];
+      for (const a of s.assets) if (a.url?.startsWith('blob:')) prevCandidates.push(a.url);
+      if (s.background.imageUrl?.startsWith('blob:')) prevCandidates.push(s.background.imageUrl);
+      if (s.logo.url?.startsWith('blob:')) prevCandidates.push(s.logo.url);
+      if (s.audioUrl?.startsWith('blob:')) prevCandidates.push(s.audioUrl);
+      for (const url of prevCandidates) {
+        if (!nextUrls.has(url) && !isMediaReferencedInHistory(null, url)) {
+          try { URL.revokeObjectURL(url); } catch {}
+        }
+      }
 
       return {
         ...s,
@@ -1194,46 +1220,70 @@ export const useSceneStore = create<SceneState>((set, get) => {
   },
 
   cutSelectedKeyframe: () => {
-    const s = get();
-    const sel = s.selectedKeyframe;
-    if (!sel) return false;
-    const copied = s.copySelectedKeyframe();
-    if (copied) {
-      s.removeKeyframe(sel.trackId, sel.property, sel.keyframeId);
+    let didCut = false;
+    set((s) => {
+      const sel = s.selectedKeyframe;
+      if (!sel) return s;
+      const track = s.tracks.find((t) => t.id === sel.trackId);
+      const channel = track?.keyframes?.[sel.property];
+      const kf = channel?.find((k) => k.id === sel.keyframeId);
+      if (!track || !channel || !kf) return s;
+      const updatedChannel = removeKeyframeById(channel, sel.keyframeId);
+      const nextKeyframes = { ...track.keyframes };
+      if (updatedChannel.length === 0) delete nextKeyframes[sel.property];
+      else nextKeyframes[sel.property] = updatedChannel;
       const propLabel = sel.property.startsWith('values.')
         ? sel.property.replace('values.', '')
         : sel.property.replace('transform.', '');
-      set({
+      didCut = true;
+      return {
+        ...withTrack(s, track.id, { keyframes: nextKeyframes }),
+        keyframeClipboard: {
+          property: sel.property,
+          value: kf.value,
+          easing: kf.easing,
+          bezier: kf.bezier,
+          sourceLabel: propLabel,
+        },
         keyframeNotification: `Cut ${propLabel} keyframe`,
         selectedKeyframe: null,
-      });
-      return true;
-    }
-    return false;
+      };
+    });
+    return didCut;
   },
 
   deleteSelectedKeyframe: () => {
-    const s = get();
-    let sel = s.selectedKeyframe;
-    if (!sel) {
-      const activeTrack = s.tracks.find((t) => t.id === s.activeTrackId);
-      if (activeTrack?.keyframes) {
-        for (const [prop, kfs] of Object.entries(activeTrack.keyframes)) {
-          const matchingKf = kfs.find((k) => k.frame === s.frame);
-          if (matchingKf) {
-            sel = { trackId: activeTrack.id, property: prop, keyframeId: matchingKf.id };
-            break;
+    let didDelete = false;
+    set((s) => {
+      let sel = s.selectedKeyframe;
+      if (!sel) {
+        const activeTrack = s.tracks.find((t) => t.id === s.activeTrackId);
+        if (activeTrack?.keyframes) {
+          for (const [prop, kfs] of Object.entries(activeTrack.keyframes)) {
+            const matchingKf = kfs.find((k) => k.frame === s.frame);
+            if (matchingKf) {
+              sel = { trackId: activeTrack.id, property: prop, keyframeId: matchingKf.id };
+              break;
+            }
           }
         }
       }
-    }
-    if (!sel) return false;
-    s.removeKeyframe(sel.trackId, sel.property, sel.keyframeId);
-    set({
-      keyframeNotification: `Deleted keyframe`,
-      selectedKeyframe: null,
+      if (!sel) return s;
+      const track = s.tracks.find((t) => t.id === sel!.trackId);
+      const channel = track?.keyframes?.[sel.property];
+      if (!track || !channel) return s;
+      const updatedChannel = removeKeyframeById(channel, sel.keyframeId);
+      const nextKeyframes = { ...track.keyframes };
+      if (updatedChannel.length === 0) delete nextKeyframes[sel.property];
+      else nextKeyframes[sel.property] = updatedChannel;
+      didDelete = true;
+      return {
+        ...withTrack(s, track.id, { keyframes: nextKeyframes }),
+        keyframeNotification: `Deleted keyframe`,
+        selectedKeyframe: null,
+      };
     });
-    return true;
+    return didDelete;
   },
   toggleTrackExpanded: (trackId) =>
     set((s) => ({

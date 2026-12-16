@@ -122,21 +122,21 @@ export function setStudioSaveTarget(
 }
 
 /** Write the current Studio composition into the active project. */
-export function saveStudio(preSerialized?: string): boolean {
+export function saveStudio(preSerialized?: string, settleQueue = true): boolean {
   if (!target) return false;
   try {
     const comp = useStudioStore.getState().composition;
     const serialized = preSerialized ?? JSON.stringify(comp);
     if (!writeProjectStudio(target, comp, serialized)) {
-      markSaveError('Storage full — could not save Studio composition.');
+      markSaveError('Storage full — could not save Studio composition.', settleQueue);
       return false;
     }
     lastSaved = serialized;
     touchProject(target);
-    markSaved();
+    markSaved(Date.now(), settleQueue);
     return true;
   } catch {
-    markSaveError('Failed to save Studio composition.');
+    markSaveError('Failed to save Studio composition.', settleQueue);
     return false;
   }
 }
@@ -153,69 +153,86 @@ export function isStudioDirty(): boolean {
 
 export type StudioFlushResult = 'saved' | 'unchanged' | 'error';
 
-export function flushStudioResult(): StudioFlushResult {
+export function flushStudioResult(settleQueue = false): StudioFlushResult {
   if (!target) return 'unchanged';
   try {
     const comp = useStudioStore.getState().composition;
     const serialized = JSON.stringify(comp);
     if (serialized === lastSaved) return 'unchanged';
-    return saveStudio(serialized) ? 'saved' : 'error';
+    return saveStudio(serialized, settleQueue) ? 'saved' : 'error';
   } catch {
-    markSaveError('Failed to serialize Studio composition.');
+    markSaveError('Failed to serialize Studio composition.', settleQueue);
     return 'error';
   }
 }
 
 /** Flush now if the Studio composition has unsaved edits. */
 export function flushStudio(): boolean {
-  return flushStudioResult() === 'saved';
+  return flushStudioResult(false) === 'saved';
 }
+
+let studioAutosaveRefs = 0;
+let studioAutosaveTeardown: (() => void) | null = null;
 
 /**
  * Throttled autosave of the Studio composition into the open project.
- * Only schedules a write when `state.composition` reference changes.
+ * Ref-counted so multiple mounts never create competing timers or corrupt saveStatus.
  */
 export function startStudioAutosave(): () => void {
-  let scheduled = false;
-  let scheduledTarget: string | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  studioAutosaveRefs += 1;
+  if (!studioAutosaveTeardown) {
+    let scheduled = false;
+    let scheduledTarget: string | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const cancelPending = () => {
-    if (timer !== null) {
-      clearTimeout(timer);
+    const cancelPending = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      const wasScheduled = scheduled;
+      scheduled = false;
+      scheduledTarget = null;
+      if (wasScheduled) markSettled();
+    };
+    cancelPendingStudio = cancelPending;
+
+    const flush = () => {
+      const expectedTarget = scheduledTarget;
+      scheduled = false;
+      scheduledTarget = null;
       timer = null;
-    }
-    const wasScheduled = scheduled;
-    scheduled = false;
-    scheduledTarget = null;
-    if (wasScheduled) markSettled();
-  };
-  cancelPendingStudio = cancelPending;
+      if (!expectedTarget || expectedTarget !== target) {
+        markSettled();
+        return;
+      }
+      if (flushStudioResult(true) === 'unchanged') markSettled();
+    };
 
-  const flush = () => {
-    const expectedTarget = scheduledTarget;
-    scheduled = false;
-    scheduledTarget = null;
-    timer = null;
-    if (!expectedTarget || expectedTarget !== target) {
-      markSettled();
-      return;
-    }
-    if (flushStudioResult() === 'unchanged') markSettled();
-  };
+    const unsub = useStudioStore.subscribe((state, prev) => {
+      if (state.composition === prev.composition) return;
+      if (!target || scheduled) return;
+      scheduled = true;
+      scheduledTarget = target;
+      markPending();
+      timer = setTimeout(flush, 500);
+    });
 
-  const unsub = useStudioStore.subscribe((state, prev) => {
-    if (state.composition === prev.composition) return;
-    if (!target || scheduled) return;
-    scheduled = true;
-    scheduledTarget = target;
-    markPending();
-    timer = setTimeout(flush, 500);
-  });
+    studioAutosaveTeardown = () => {
+      unsub();
+      cancelPending();
+      if (cancelPendingStudio === cancelPending) cancelPendingStudio = null;
+    };
+  }
 
+  let released = false;
   return () => {
-    unsub();
-    cancelPending();
-    if (cancelPendingStudio === cancelPending) cancelPendingStudio = null;
+    if (released) return;
+    released = true;
+    studioAutosaveRefs = Math.max(0, studioAutosaveRefs - 1);
+    if (studioAutosaveRefs === 0 && studioAutosaveTeardown) {
+      studioAutosaveTeardown();
+      studioAutosaveTeardown = null;
+    }
   };
 }

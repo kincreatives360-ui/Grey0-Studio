@@ -46,6 +46,7 @@ export function buildScenePartial(s: SceneState) {
       ? { ...s.background, imageUrl: null }
       : s.background,
     logo: s.logo.url?.startsWith('blob:') ? { ...s.logo, url: null } : s.logo,
+    audioUrl: s.audioUrl?.startsWith('blob:') ? null : s.audioUrl,
     cardShape: s.cardShape,
     videoEnd: s.videoEnd,
     effects: s.effects,
@@ -114,7 +115,7 @@ export type FlushResult = 'saved' | 'unchanged' | 'error';
  * Returns `'saved'`, `'unchanged'`, or `'error'` so callers can distinguish
  * a no-op from a storage failure without double-settling saveStatus.
  */
-export function flushSceneResult(): FlushResult {
+export function flushSceneResult(settleQueue = false): FlushResult {
   if (!autosaveTarget) return 'unchanged';
   try {
     const partial = buildScenePartial(useSceneStore.getState());
@@ -122,21 +123,21 @@ export function flushSceneResult(): FlushResult {
     if (sig === lastSig) return 'unchanged';
     const ok = writeProjectScene(autosaveTarget, partial);
     if (!ok) {
-      markSaveError('Storage full — could not save project to localStorage.');
+      markSaveError('Storage full — could not save project to localStorage.', settleQueue);
       return 'error';
     }
     lastSig = sig;
-    markSaved();
+    markSaved(Date.now(), settleQueue);
     return 'saved';
   } catch (err: unknown) {
     const name = err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name) : '';
-    markSaveError(name === 'QuotaExceededError' ? 'Storage full — could not save project.' : 'Failed to save project.');
+    markSaveError(name === 'QuotaExceededError' ? 'Storage full — could not save project.' : 'Failed to save project.', settleQueue);
     return 'error';
   }
 }
 
 export function flushScene(): boolean {
-  return flushSceneResult() === 'saved';
+  return flushSceneResult(false) === 'saved';
 }
 
 // Start throttled auto-save into the active project. Returns an unsubscribe. At
@@ -170,7 +171,7 @@ export function startSceneAutosave(): () => void {
       announced = false;
       return;
     }
-    const res = flushSceneResult();          // reports markSaved / markSaveError itself
+    const res = flushSceneResult(announced);          // reports markSaved / markSaveError itself
     if (announced && res === 'unchanged') markSettled();
     announced = false;
   };
@@ -199,7 +200,7 @@ export function startSceneAutosave(): () => void {
 const DOC_KEYS = [
   'tracks', 'activeTrackId', 'activeTemplateId', 'values', 'easing', 'fps', 'duration',
   'aspect', 'width', 'height', 'customW', 'customH', 'safeArea', 'safeZoneMode', 'studioLighting',
-  'background', 'logo', 'captions', 'cardShape', 'videoEnd', 'effects', 'assets',
+  'background', 'logo', 'audioUrl', 'captions', 'cardShape', 'videoEnd', 'effects', 'assets',
 ] as const satisfies readonly (keyof SceneState)[];
 
 function documentTouched(a: SceneState, b: SceneState): boolean {

@@ -123,6 +123,8 @@ export interface StudioLayer {
   keep2DOverlay?: boolean;
   blend: BlendMode;
   transform: StudioTransform3D;
+  /** Optional entity-level displacement applied to the entire layer/template formation. */
+  displacement?: StudioDisplacement;
   /** Timing inside the owning Shot (in frames). */
   inFrame: number;
   outFrame: number;
@@ -186,6 +188,17 @@ export interface StudioLightingRig {
   intensity: number;
   angle: number;
   reflectiveFloor: boolean;
+  floorOpacity?: number;
+  floorTint?: string;
+  floorOffsetY?: number;
+}
+
+export interface StudioDisplacement {
+  x: number;
+  y: number;
+  z: number;
+  spread?: number;
+  twist?: number;
 }
 
 export interface StudioShot {
@@ -194,6 +207,7 @@ export interface StudioShot {
   durationSec: number;
   shared3DWorld: boolean;
   camera: StudioCameraRig;
+  cameraKeyframes?: Record<string, Keyframe<number>[]>;
   lighting: StudioLightingRig;
   frames: StudioFrame[];
   layers: StudioLayer[];

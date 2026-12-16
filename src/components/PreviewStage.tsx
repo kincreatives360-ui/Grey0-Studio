@@ -247,7 +247,7 @@ export default function PreviewStage() {
     };
   }, [engine]);
 
-  type DragMode = 'camera_orbit' | 'camera_dolly' | 'offset' | 'transform';
+  type DragMode = 'camera_orbit' | 'camera_dolly' | 'offset' | 'transform' | 'transform_scale';
 
   const dragRef = useRef<{
     mode: DragMode;
@@ -264,6 +264,7 @@ export default function PreviewStage() {
     initOffsetY: number;
     initTransformX: number;
     initTransformY: number;
+    initTransformScale: number;
     moved: boolean;
   } | null>(null);
   const wasDraggingRef = useRef<boolean>(false);
@@ -389,6 +390,7 @@ export default function PreviewStage() {
     }
 
     const isCustomCam = isControlTruthy(interactionTrack.values?.cameraCustom);
+    if (!isCustomCam && e.button === 2) return;
     let mode: DragMode = 'transform';
     if (isCustomCam) {
       if (e.shiftKey || e.button === 1 || e.button === 2) {
@@ -396,6 +398,8 @@ export default function PreviewStage() {
       } else {
         mode = 'camera_orbit';
       }
+    } else if (e.altKey) {
+      mode = 'transform_scale';
     } else {
       // When custom camera is off: regular offset or transform
       const template = getTemplate(interactionTrack.templateId);
@@ -423,6 +427,7 @@ export default function PreviewStage() {
       initOffsetY: Number(curOffset.y ?? 0),
       initTransformX: interactionTrack.transform.x,
       initTransformY: interactionTrack.transform.y,
+      initTransformScale: interactionTrack.transform.scale ?? 1,
       moved: false,
     };
 
@@ -486,15 +491,27 @@ export default function PreviewStage() {
             x: Math.round(d.initOffsetX + canvasDx),
             y: Math.round(d.initOffsetY + canvasDy),
           });
+        } else if (d.mode === 'transform_scale') {
+          const nextScale = Math.max(0.1, Math.min(4, Number((d.initTransformScale + dx / 250).toFixed(2))));
+          st.patchTrack(d.trackId, {
+            transform: { ...trk.transform, scale: nextScale },
+          });
         } else {
-          // Track transform
+          // Track transform with center snap guides
           const canvasDx = canvasX - d.startCanvasX;
           const canvasDy = canvasY - d.startCanvasY;
+          let nx = Math.round(d.initTransformX + canvasDx);
+          let ny = Math.round(d.initTransformY + canvasDy);
+          const sx = Math.abs(nx) <= 12;
+          const sy = Math.abs(ny) <= 12;
+          if (sx) nx = 0;
+          if (sy) ny = 0;
+          window.dispatchEvent(new CustomEvent('stage:snap', { detail: { x: sx, y: sy } }));
           st.patchTrack(d.trackId, {
             transform: {
               ...trk.transform,
-              x: Math.round(d.initTransformX + canvasDx),
-              y: Math.round(d.initTransformY + canvasDy),
+              x: nx,
+              y: ny,
             },
           });
         }
@@ -515,10 +532,9 @@ export default function PreviewStage() {
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = null;
+    window.dispatchEvent(new CustomEvent('stage:snap', { detail: { x: false, y: false } }));
     try {
-      try {
       e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch { /* ignore */ }
     } catch { /* ignore if not captured */ }
     if (stageRef.current) {
       const canvas = stageRef.current.querySelector('canvas');
@@ -631,7 +647,7 @@ export default function PreviewStage() {
     >
       <div ref={canvasHostRef} className="stage-canvas-host" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
         <div ref={canvasMountRef} className="stage-canvas-mount" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }} />
-        <SafeZoneOverlay canvasElement={activeCanvas} />
+        <SafeZoneOverlay canvasElement={activeCanvas} containerElement={canvasHostRef.current} />
         {rendererError && (
           <div className="pointer-events-auto absolute inset-0 flex items-center justify-center p-6">
             <div className="rounded-xl border border-red-500/30 dark:border-red-500/30 bg-red-500/10 dark:bg-red-500/10 backdrop-blur-md px-5 py-4 text-center shadow-sm max-w-[320px]">

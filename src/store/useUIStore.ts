@@ -52,7 +52,10 @@ export interface UIState {
 
 const PREFS_KEY = 'motion-ui-preferences';
 
-type UIPreferences = Pick<UIState, 'theme' | 'leftCollapsed' | 'rightCollapsed' | 'tplCollapsed' | 'customPalette'>;
+type UIPreferences = Pick<
+  UIState,
+  'theme' | 'leftCollapsed' | 'rightCollapsed' | 'tplCollapsed' | 'customPalette' | 'timeFormat' | 'timelineDensity' | 'audioVolume' | 'audioMuted'
+>;
 
 const DEFAULT_PALETTE = ['#0f172a', '#6366f1', '#22d3ee', '#f43f5e', '#fef08a', '#ffffff'];
 
@@ -66,6 +69,10 @@ function savePreferences(prefs: UIPreferences) {
       rightCollapsed: prefs.rightCollapsed,
       tplCollapsed: prefs.tplCollapsed,
       customPalette: prefs.customPalette,
+      timeFormat: prefs.timeFormat,
+      timelineDensity: prefs.timelineDensity,
+      audioVolume: prefs.audioVolume,
+      audioMuted: prefs.audioMuted,
     }));
   } catch {
     // QuotaExceededError or restricted storage — non-fatal
@@ -79,14 +86,28 @@ export const useUIStore = create<UIState>((set) => ({
   timeFormat: 'standard',
   timelineDensity: 'snug',
   maskTool: { active: false, tool: 'brush', size: 42, hardness: 0.85 },
-  setMaskTool: (patch) => set((state) => ({ maskTool: { ...state.maskTool, ...patch } })),
+  setMaskTool: (patch) => set((state) => {
+    const next = { ...state.maskTool, ...patch };
+    if (patch.size !== undefined) {
+      next.size = Number.isFinite(patch.size) ? Math.max(4, Math.min(160, Math.round(patch.size))) : state.maskTool.size;
+    }
+    if (patch.hardness !== undefined) {
+      next.hardness = Number.isFinite(patch.hardness) ? Math.max(0, Math.min(1, patch.hardness)) : state.maskTool.hardness;
+    }
+    return { maskTool: next };
+  }),
   audioVolume: 1,
   audioMuted: false,
   customPalette: DEFAULT_PALETTE,
-  setAudioVolume: (audioVolume) => set((state) => (
-    Number.isFinite(audioVolume) ? { audioVolume: Math.max(0, Math.min(1, audioVolume)) } : { audioVolume: state.audioVolume }
-  )),
-  setAudioMuted: (audioMuted) => set({ audioMuted }),
+  setAudioVolume: (audioVolume) => set((state) => {
+    const nextVol = Number.isFinite(audioVolume) ? Math.max(0, Math.min(1, audioVolume)) : state.audioVolume;
+    savePreferences({ ...state, audioVolume: nextVol });
+    return { audioVolume: nextVol };
+  }),
+  setAudioMuted: (audioMuted) => set((state) => {
+    savePreferences({ ...state, audioMuted });
+    return { audioMuted };
+  }),
   addPaletteColor: (hex) => set((state) => {
     const clean = hex.trim().toLowerCase();
     if (!/^#[0-9a-f]{6}$/.test(clean) || state.customPalette.includes(clean)) return {};
@@ -112,8 +133,14 @@ export const useUIStore = create<UIState>((set) => ({
     savePreferences(next);
     return { theme: next.theme };
   }),
-  setTimeFormat: (timeFormat) => set({ timeFormat }),
-  setTimelineDensity: (timelineDensity) => set({ timelineDensity }),
+  setTimeFormat: (timeFormat) => set((state) => {
+    savePreferences({ ...state, timeFormat });
+    return { timeFormat };
+  }),
+  setTimelineDensity: (timelineDensity) => set((state) => {
+    savePreferences({ ...state, timelineDensity });
+    return { timelineDensity };
+  }),
   toggleLeftPanel: () => set((state) => {
     const next = { ...state, leftCollapsed: !state.leftCollapsed };
     savePreferences(next);
@@ -148,6 +175,10 @@ export const useUIStore = create<UIState>((set) => ({
       rightCollapsed: typeof saved.rightCollapsed === 'boolean' ? saved.rightCollapsed : state.rightCollapsed,
       tplCollapsed: typeof saved.tplCollapsed === 'boolean' ? saved.tplCollapsed : state.tplCollapsed,
       customPalette: validPalette.length > 0 ? validPalette : state.customPalette,
+      timeFormat: (saved.timeFormat === 'standard' || saved.timeFormat === 'timecode' || saved.timeFormat === 'frames') ? saved.timeFormat : state.timeFormat,
+      timelineDensity: (saved.timelineDensity === 'tight' || saved.timelineDensity === 'snug' || saved.timelineDensity === 'normal' || saved.timelineDensity === 'relaxed') ? saved.timelineDensity : state.timelineDensity,
+      audioVolume: typeof saved.audioVolume === 'number' && Number.isFinite(saved.audioVolume) ? Math.max(0, Math.min(1, saved.audioVolume)) : state.audioVolume,
+      audioMuted: typeof saved.audioMuted === 'boolean' ? saved.audioMuted : state.audioMuted,
     };
     savePreferences({ ...state, ...next });
     return next;

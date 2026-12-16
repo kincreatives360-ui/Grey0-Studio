@@ -10,7 +10,6 @@ import { getTemplate, layerCountFor } from '@/templates';
 import { CARD_SHAPES, cardAspectFor } from '@/lib/crop';
 import { isVideoSource } from '@/lib/videoTexture';
 import { useMobileInteractions } from './MobileInteractions';
-import { swapBlobUrl } from '@/lib/blobUrl';
 import CollapsibleSection from './CollapsibleSection';
 import AppDropdown from './AppDropdown';
 import { CropIcon, EyeIcon, GripIcon, XIcon } from './assets/AssetIcons';
@@ -304,10 +303,9 @@ export default function AssetsPanel() {
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) {
-              const prevUrl = assets[slotTarget.current]?.url;
               replaceAssetAt(slotTarget.current, {
                 name: f.name,
-                url: swapBlobUrl(prevUrl, URL.createObjectURL(f)),
+                url: URL.createObjectURL(f),
                 kind: f.type.startsWith('video/') ? 'video' : 'image',
                 blob: f,
               });

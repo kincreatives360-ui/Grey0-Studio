@@ -66,36 +66,43 @@ export default function StudioCardOverrideInspector({ layer, cardIndex }: Props)
         <ControlRow
           def={{ key: '_cx', label: 'X Offset', type: 'slider', min: -800, max: 800, step: 2, default: 0, unit: 'px' }}
           value={ov.x ?? 0}
+          studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `card.${cardIndex}.x` }}
           onChange={(v) => updateCardOverride(layer.id, cardIndex, { x: Number(v) })}
         />
         <ControlRow
           def={{ key: '_cy', label: 'Y Offset', type: 'slider', min: -800, max: 800, step: 2, default: 0, unit: 'px' }}
           value={ov.y ?? 0}
+          studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `card.${cardIndex}.y` }}
           onChange={(v) => updateCardOverride(layer.id, cardIndex, { y: Number(v) })}
         />
         <ControlRow
           def={{ key: '_cz', label: 'Z Depth', type: 'slider', min: -1200, max: 1200, step: 5, default: 0, unit: 'px' }}
           value={ov.z ?? 0}
+          studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `card.${cardIndex}.z` }}
           onChange={(v) => updateCardOverride(layer.id, cardIndex, { z: Number(v) })}
         />
         <ControlRow
           def={{ key: '_crx', label: 'Rotate X', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
           value={ov.rx ?? 0}
+          studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `card.${cardIndex}.rx` }}
           onChange={(v) => updateCardOverride(layer.id, cardIndex, { rx: Number(v) })}
         />
         <ControlRow
           def={{ key: '_cry', label: 'Rotate Y', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
           value={ov.ry ?? 0}
+          studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `card.${cardIndex}.ry` }}
           onChange={(v) => updateCardOverride(layer.id, cardIndex, { ry: Number(v) })}
         />
         <ControlRow
           def={{ key: '_crz', label: 'Rotate Z', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
           value={ov.rz ?? 0}
+          studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `card.${cardIndex}.rz` }}
           onChange={(v) => updateCardOverride(layer.id, cardIndex, { rz: Number(v) })}
         />
         <ControlRow
           def={{ key: '_csc', label: 'Scale', type: 'slider', min: 0.1, max: 3, step: 0.05, default: 1 }}
           value={ov.scale ?? 1}
+          studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `card.${cardIndex}.scale` }}
           onChange={(v) => updateCardOverride(layer.id, cardIndex, { scale: Number(v) })}
         />
 

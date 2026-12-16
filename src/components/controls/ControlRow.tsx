@@ -27,9 +27,9 @@ function renderControl(def: ControlDef, value: any, onChange: (v: any) => void) 
   }
 }
 
-export function ControlRow({ def, value, onChange, propertyKey, noKeyframe }: ControlRowProps) {
+export function ControlRow({ def, value, onChange, propertyKey, noKeyframe, studioKeyframeTarget }: ControlRowProps) {
   if (def.type === 'slider') {
-    return <SliderControl def={def} value={value} onChange={onChange} propertyKey={propertyKey} noKeyframe={noKeyframe} />;
+    return <SliderControl def={def} value={value} onChange={onChange} propertyKey={propertyKey} noKeyframe={noKeyframe} studioKeyframeTarget={studioKeyframeTarget} />;
   }
   if (def.key === 'cameraCustom') {
     return <CameraCustomControlRow def={def} value={value} onChange={onChange} propertyKey={propertyKey} noKeyframe={noKeyframe} />;

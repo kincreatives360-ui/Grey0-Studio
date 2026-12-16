@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, ChevronLeft, ChevronRight, Trash2, ChevronDown, Upload, Image as ImageIcon, Check } from 'lucide-react';
 import { useSceneStore, type AssetItem } from '@/store/useSceneStore';
 import { BLEND_MODE_GROUPS, type BlendMode } from '@/lib/tracks';
-import { swapBlobUrl } from '@/lib/blobUrl';
 import AppDropdown from './AppDropdown';
 
 export default function AdjustMediaPanel({ presentation = 'overlay' }: { presentation?: 'overlay' | 'inline' }) {
@@ -114,8 +113,7 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
 
   const handleFilePicked = (file: File) => {
     const isVideo = file.type.startsWith('video/');
-    const prevUrl = existingAsset?.url;
-    const url = swapBlobUrl(prevUrl, URL.createObjectURL(file));
+    const url = URL.createObjectURL(file);
     const targetIdx = displayIndex;
 
     replaceAssetAt(targetIdx, {
@@ -132,12 +130,10 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
       opacity: asset.opacity,
     });
 
-    setTimeout(() => {
-      const curAssets = useSceneStore.getState().assets;
-      if (curAssets[targetIdx]) {
-        setSelectedCardId(curAssets[targetIdx].id);
-      }
-    }, 50);
+    const curAssets = useSceneStore.getState().assets;
+    if (curAssets[targetIdx]) {
+      setSelectedCardId(curAssets[targetIdx].id);
+    }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {

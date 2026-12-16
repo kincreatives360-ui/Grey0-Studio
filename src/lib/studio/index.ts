@@ -7,6 +7,7 @@ export type {
   StudioShapeKind,
   StudioMaskKind,
   StudioTransform3D,
+  StudioDisplacement,
   StudioMaskConfig,
   StudioCardOverride,
   StudioTextConfig,
@@ -50,6 +51,9 @@ export {
 
 export {
   evaluateLayerTransformAtFrame,
+  evaluateLayerDisplacementAtFrame,
+  evaluateShotCameraAtFrame,
+  evaluateStudioProp,
   STUDIO_KEYFRAME_PROPS,
   type StudioKeyframeProp,
 } from './studioKeyframes';

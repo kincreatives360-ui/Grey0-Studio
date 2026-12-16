@@ -72,9 +72,9 @@ export const useBoardStore = create<BoardState>((set) => ({
   resetBoard: () => set({ board: freshBoard(), perCard: {} }),
   setMotionOn: (motionOn) => set({ motionOn }),
   setHoverPlay: (hoverPlay) => set({ hoverPlay }),
-  setHoverMs: (hoverMs) => set({ hoverMs: Math.min(2000, Math.max(0, Math.round(hoverMs))) }),
+  setHoverMs: (hoverMs) => set({ hoverMs: Number.isFinite(hoverMs) ? Math.min(2000, Math.max(0, Math.round(hoverMs))) : 350 }),
   setHoverScope: (hoverScope) => set({ hoverScope }),
-  setHoverRadius: (hoverRadius) => set({ hoverRadius: Math.min(20, Math.max(0, Math.round(hoverRadius))) }),
+  setHoverRadius: (hoverRadius) => set({ hoverRadius: Number.isFinite(hoverRadius) ? Math.min(20, Math.max(0, Math.round(hoverRadius))) : 1 }),
   setHoverSide: (hoverSide) => set({ hoverSide }),
   setLiftOn: (liftOn) => set({ liftOn }),
   setFrameSize: (w, h) => set({

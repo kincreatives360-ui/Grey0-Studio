@@ -20,6 +20,7 @@ export default function MaskPaintOverlay() {
 
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cursorElRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     active: boolean;
     lastX: number;
@@ -28,7 +29,6 @@ export default function MaskPaintOverlay() {
     startY: number;
     snapshot?: ImageData;
   } | null>(null);
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
 
   const maskSpec = track?.mask ?? { enabled: true, mode: 'reveal' as const, invert: false, feather: 0 };
 
@@ -113,9 +113,10 @@ export default function MaskPaintOverlay() {
 
   const toCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    const scaleX = rect.width / Math.max(1, width);
     const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * width;
     const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * height;
-    return { x, y, clientX: e.clientX - rect.left, clientY: e.clientY - rect.top };
+    return { x, y, clientX: e.clientX - rect.left, clientY: e.clientY - rect.top, scaleX };
   };
 
   const commitMask = () => {
@@ -175,7 +176,15 @@ export default function MaskPaintOverlay() {
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = toCanvasCoords(e);
-    setCursor({ x: pt.clientX, y: pt.clientY });
+    const cur = cursorElRef.current;
+    if (cur) {
+      const sizePx = Math.max(6, maskTool.size * pt.scaleX);
+      cur.style.display = 'block';
+      cur.style.left = `${pt.clientX}px`;
+      cur.style.top = `${pt.clientY}px`;
+      cur.style.width = `${sizePx}px`;
+      cur.style.height = `${sizePx}px`;
+    }
     const d = dragRef.current;
     if (!d?.active) return;
     const c = maskCanvasRef.current;
@@ -286,7 +295,9 @@ export default function MaskPaintOverlay() {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
-          onPointerLeave={() => setCursor(null)}
+          onPointerLeave={() => {
+            if (cursorElRef.current) cursorElRef.current.style.display = 'none';
+          }}
           style={{
             width: '100%',
             height: '100%',
@@ -294,14 +305,16 @@ export default function MaskPaintOverlay() {
             cursor: maskTool.tool === 'rect' || maskTool.tool === 'ellipse' ? 'crosshair' : 'none',
           }}
         />
-        {cursor && (maskTool.tool === 'brush' || maskTool.tool === 'eraser') && (
+        {(maskTool.tool === 'brush' || maskTool.tool === 'eraser') && (
           <div
+            ref={cursorElRef}
             style={{
               position: 'absolute',
-              left: cursor.x,
-              top: cursor.y,
-              width: Math.max(6, maskTool.size * 0.5),
-              height: Math.max(6, maskTool.size * 0.5),
+              display: 'none',
+              left: 0,
+              top: 0,
+              width: Math.max(6, maskTool.size),
+              height: Math.max(6, maskTool.size),
               transform: 'translate(-50%, -50%)',
               borderRadius: '50%',
               border: '1.5px solid #ffffff',

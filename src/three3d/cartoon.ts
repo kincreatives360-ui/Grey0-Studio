@@ -6,7 +6,6 @@ import { isOn } from './asciiControls';
 import { fitAndCenter } from './frame';
 import { asset } from '@/lib/paths';
 import { makeCameraRig } from './cameraRig';
-import { use3DStore } from '../store/use3DStore';
 import { useSceneStore } from '../store/useSceneStore';
 import {
   advancedRasterSize,
@@ -442,7 +441,10 @@ vec4 stochNormal(sampler2D tex, vec2 uv){
             `#ifdef USE_MAP
              if (uRim > 0.5) {
                float fres = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-               vec3 gN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+               vec3 dpdx = dFdx(vViewPosition);
+               vec3 dpdy = dFdy(vViewPosition);
+               vec3 gCross = cross(dpdx, dpdy);
+               vec3 gN = length(gCross) > 1e-6 ? normalize(gCross) : vec3(0.0, 0.0, 1.0);
                float curv = clamp(length(fwidth(gN)) * uRimCurv, 0.0, 1.0);   // per-element edges
                float edge = max(fres * uRimAmt, curv);
                float amask = stochGrey(uAlphaTex, vMapUv);
@@ -454,6 +456,16 @@ vec4 stochNormal(sampler2D tex, vec2 uv){
           mat.userData.shader = shader;
         };
         mesh.material = mat;
+        if (orig && orig !== (mat as unknown)) {
+          orig.normalMap?.dispose();
+          orig.roughnessMap?.dispose();
+          orig.metalnessMap?.dispose();
+          orig.aoMap?.dispose();
+          orig.emissiveMap?.dispose();
+          orig.alphaMap?.dispose();
+          orig.bumpMap?.dispose();
+          orig.dispose();
+        }
         mesh.castShadow = true;
         materials.push(mat);
         meshList.push(mesh);
@@ -645,14 +657,16 @@ vec4 stochNormal(sampler2D tex, vec2 uv){
     renderer.render(scene, camera);
   }
 
-  const renderFrameAt = (frame: number) => {
+  const renderFrameAt = (_frame: number) => {
     if (disposed) return;
-    const sceneState = useSceneStore.getState();
-    sceneState.setFrame(frame);
     const md = opts.getModel?.() ?? { scale: 1, rotX: 0, rotY: 0, offsetX: 0, offsetY: 0, centerNonce: 0 };
     pivot.scale.setScalar(Math.max(0.05, md.scale));
     pivot.rotation.set(md.rotX, md.rotY, 0);
     pivot.position.set(md.offsetX ?? 0, md.offsetY ?? 0, 0);
+    const bf = opts.getBgFill?.();
+    if (bf && bf.type !== 'transparent') {
+      syncWallGradient(bf);
+    }
     rig.update();
     if (controls.enabled) controls.update();
     renderer.render(scene, camera);
@@ -671,6 +685,7 @@ vec4 stochNormal(sampler2D tex, vec2 uv){
     const st = useSceneStore.getState();
     const w = Math.max(1, Math.round(st.width * k));
     const h = Math.max(1, Math.round(st.height * k));
+    renderer.setPixelRatio(k === 1 ? Math.min(2, window.devicePixelRatio || 1) : 1);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();

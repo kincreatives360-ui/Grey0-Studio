@@ -155,7 +155,7 @@ export const useWebStore = create<WebState>((set) => ({
   setCanvas: (c) => set({ canvas: c && { w: clampDim(c.w), h: clampDim(c.h) } }),
   setMeasured: (measured) => set({ measured }),
   setHoverPause: (hoverPause) => set({ hoverPause }),
-  setHoverMs: (hoverMs) => set({ hoverMs: Math.min(3000, Math.max(0, Math.round(hoverMs))) }),
+  setHoverMs: (hoverMs) => set({ hoverMs: Number.isFinite(hoverMs) ? Math.min(3000, Math.max(0, Math.round(hoverMs))) : 450 }),
   toggleSelected: (sel) =>
     set((s) => ({
       selected: s.selected.includes(sel)

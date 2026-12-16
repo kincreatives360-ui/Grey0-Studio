@@ -32,7 +32,7 @@ import {
   setStudioSaveTarget,
 } from '@/lib/studioPersist';
 import { useSceneStore } from './useSceneStore';
-import { reset3DMemory } from './use3DStore';
+import { use3DStore, reset3DMemory } from './use3DStore';
 import { useStudioStore } from './useStudioStore';
 import { useHistoryStore } from './useHistoryStore';
 
@@ -90,8 +90,13 @@ function loadProject(meta: ProjectMeta): void {
     useSceneStore.getState().blankScene();
   }
   setAutosaveTarget(meta.id, scene);
-  reset3DMemory();
-  setThreeDSaveTarget(null);
+  const threeD = readProjectThreeD(meta.id);
+  if (threeD) {
+    use3DStore.getState().hydrate3D(threeD);
+  } else {
+    reset3DMemory();
+  }
+  setThreeDSaveTarget(meta.id, threeD);
 
   const studioComp = readProjectStudio(meta.id);
   if (studioComp) {

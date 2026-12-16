@@ -17,6 +17,20 @@ const CORE_LIB_FILES = [
   'sceneEngine.ts',
 ];
 
+function collectTemplateFiles(dir: string, prefix = ''): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name === 'align') continue; // unreferenced legacy catalog
+      const subPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+      results.push(...collectTemplateFiles(path.join(dir, entry.name), subPrefix));
+    } else if (entry.isFile() && entry.name.endsWith('.ts') && (prefix !== '' || entry.name !== 'index.ts')) {
+      results.push(prefix ? `${prefix}/${entry.name}` : entry.name);
+    }
+  }
+  return results;
+}
+
 export async function checkExportSources(): Promise<{ passed: boolean; errors: string[] }> {
   const errors: string[] = [];
 
@@ -25,10 +39,7 @@ export async function checkExportSources(): Promise<{ passed: boolean; errors: s
   console.log('------------------------------------------------------------\n');
 
   // 1. Check all expected files exist in SCENE_SOURCES
-  const templateFiles = fs
-    .readdirSync(TEMPLATES_DIR)
-    .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
-    .sort();
+  const templateFiles = collectTemplateFiles(TEMPLATES_DIR).sort();
 
   const allExpectedFiles = [...CORE_LIB_FILES, ...templateFiles];
 

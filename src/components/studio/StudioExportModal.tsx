@@ -19,6 +19,8 @@ import {
   type StudioExportScope,
 } from '@/lib/studio';
 import { StudioRenderer3D } from '@/lib/studio/studioRenderer';
+import { encodeWebmWebCodecs } from '@/lib/webmExport';
+import { supportsWebCodecs } from '@/lib/webcodecsExport';
 import AppDropdown from '@/components/AppDropdown';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 
@@ -30,7 +32,10 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   const composition = useStudioStore((s) => s.composition);
   const loadComposition = useStudioStore((s) => s.loadComposition);
   const assets = useSceneStore((s) => s.assets);
-  const bgColor = useSceneStore((s) => s.background.color || '#0c0c0f');
+  const background = useSceneStore((s) => s.background);
+  const effects = useSceneStore((s) => s.effects);
+  const audioUrl = useSceneStore((s) => s.audioUrl);
+  const bgColor = background.color || '#0c0c0f';
 
   const [selectedAspects, setSelectedAspects] = useState<StudioExportAspectId[]>(['4:5', '9:16']);
   const [format, setFormat] = useState<StudioExportFormat>('webm');
@@ -42,6 +47,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   const jobsRef = useRef<RenderQueueJob[]>([]);
   jobsRef.current = jobs;
   const cancelledRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const modalRef = useRef<HTMLDivElement>(null);
   useFocusTrap(modalRef, { onEscape: onClose });
@@ -52,6 +58,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
     return () => {
       mountedRef.current = false;
       cancelledRef.current = true;
+      abortRef.current?.abort();
       revokeJobOutputs(jobsRef.current);
     };
   }, []);
@@ -85,11 +92,15 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
     const pending = jobsRef.current.filter((j) => j.status === 'queued');
     if (pending.length === 0) return;
     cancelledRef.current = false;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setRunning(true);
 
     const activeShot =
       composition.shots.find((s) => s.id === composition.activeShotId) ?? composition.shots[0];
     const assetRefs = assets.map((a) => ({ id: a.id, name: a.name, url: a.url, visible: a.visible }));
+    const useDeterministicWebCodecs = supportsWebCodecs();
 
     for (const job of pending) {
       if (cancelledRef.current) break;
@@ -105,13 +116,63 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
         renderer.init(canvas, job.width, job.height);
         const scaledComp = { ...composition, width: job.width, height: job.height };
 
+        const renderJobFrame = (f: number) => {
+          if (job.scope === 'sequence') {
+            const res = resolveCompositionFrame(scaledComp, f);
+            if (res.kind === 'morph') {
+              renderer.renderMorph(
+                scaledComp,
+                res.fromShot,
+                res.toShot,
+                res.bridge,
+                res.progress,
+                res.fromFrame,
+                res.toFrame,
+                assetRefs,
+                'active',
+                bgColor,
+              );
+            } else {
+              renderer.render(scaledComp, res.shot, res.localFrame, assetRefs, 'active', bgColor, effects, background);
+            }
+          } else if (activeShot) {
+            renderer.render(scaledComp, activeShot, f, assetRefs, 'active', bgColor, effects, background);
+          }
+        };
+
         if (job.format === 'png-frame') {
           if (activeShot) {
-            renderer.render(scaledComp, activeShot, 0, assetRefs, 'active', bgColor || '#0c0c0f');
+            renderer.render(scaledComp, activeShot, 0, assetRefs, 'active', bgColor, effects, background);
           }
           const blob = await new Promise<Blob>((resolve, reject) =>
             canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG capture failed'))), 'image/png'),
           );
+          if (cancelledRef.current || !mountedRef.current) break;
+          const url = URL.createObjectURL(blob);
+          updateJob(job.id, { status: 'done', progress: 1, outputUrl: url });
+        } else if (useDeterministicWebCodecs) {
+          const tl = resolveCompositionTimeline(scaledComp);
+          const totalFrames =
+            job.scope === 'sequence'
+              ? Math.max(1, tl.totalFrames)
+              : Math.max(1, Math.round((activeShot?.durationSec ?? 4) * job.fps));
+          const blob = await encodeWebmWebCodecs({
+            width: job.width,
+            height: job.height,
+            fps: job.fps,
+            totalFrames,
+            renderFrame: async (f) => {
+              renderJobFrame(f);
+              return canvas;
+            },
+            onProgress: (done) => {
+              if (done % 4 === 0 || done === totalFrames) {
+                updateJob(job.id, { progress: done / totalFrames });
+              }
+            },
+            audioUrl,
+            signal: controller.signal,
+          });
           if (cancelledRef.current || !mountedRef.current) break;
           const url = URL.createObjectURL(blob);
           updateJob(job.id, { status: 'done', progress: 1, outputUrl: url });
@@ -148,27 +209,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
           const frameMs = Math.max(8, Math.round(1000 / job.fps));
           for (let f = 0; f < totalFrames; f++) {
             if (cancelledRef.current) break;
-            if (job.scope === 'sequence') {
-              const res = resolveCompositionFrame(scaledComp, f);
-              if (res.kind === 'morph') {
-                renderer.renderMorph(
-                  scaledComp,
-                  res.fromShot,
-                  res.toShot,
-                  res.bridge,
-                  res.progress,
-                  res.fromFrame,
-                  res.toFrame,
-                  assetRefs,
-                  'active',
-                  bgColor || '#0c0c0f',
-                );
-              } else {
-                renderer.render(scaledComp, res.shot, res.localFrame, assetRefs, 'active', bgColor || '#0c0c0f');
-              }
-            } else if (activeShot) {
-              renderer.render(scaledComp, activeShot, f, assetRefs, 'active', bgColor || '#0c0c0f');
-            }
+            renderJobFrame(f);
             if (f % 4 === 0 || f === totalFrames - 1) {
               updateJob(job.id, { progress: (f + 1) / totalFrames });
             }

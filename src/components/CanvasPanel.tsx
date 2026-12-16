@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { useSceneStore, ASPECTS } from '@/store/useSceneStore';
 import { useUIStore } from '@/store/useUIStore';
 import { ControlRow, controlVisible } from './Controls';
-import { swapBlobUrl } from '@/lib/blobUrl';
 import CollapsibleSection from './CollapsibleSection';
 import AppDropdown from './AppDropdown';
 import { ColorPickerTrigger } from './color-picker';
@@ -286,7 +285,7 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
               <div className="ctl-row">
                 <label className="ctl-label">Image</label>
                 <label className="upload">
-                  <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) setBackground({ imageUrl: swapBlobUrl(background.imageUrl, URL.createObjectURL(f)) }); e.target.value = ''; }} />
+                  <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) setBackground({ imageUrl: URL.createObjectURL(f) }); e.target.value = ''; }} />
                   <span>{background.imageUrl ? 'Replace…' : 'Upload…'}</span>
                 </label>
               </div>
@@ -374,7 +373,7 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
                   accept="image/*,image/svg+xml,.svg,.png"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) setLogo({ url: swapBlobUrl(logo.url, URL.createObjectURL(f)) });
+                    if (f) setLogo({ url: URL.createObjectURL(f) });
                     e.target.value = '';
                   }}
                 />
@@ -385,7 +384,7 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
                   type="button"
                   className="btn-icon"
                   title="Remove logo"
-                  onClick={() => setLogo({ url: swapBlobUrl(logo.url, null) })}
+                  onClick={() => setLogo({ url: null })}
                   style={{ width: 26, height: 26, padding: 0 }}
                 >
                   ✕
@@ -416,14 +415,14 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
             <label className="ctl-label">Track</label>
             <div className="flex items-center gap-1.5 flex-1 justify-end">
               <label className="upload">
-                <input type="file" accept="audio/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) setAudioUrl(swapBlobUrl(audioUrl, URL.createObjectURL(f))); e.target.value = ''; }} />
+                <input type="file" accept="audio/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) setAudioUrl(URL.createObjectURL(f)); e.target.value = ''; }} />
                 <span>{audioUrl ? 'Replace…' : 'Upload…'}</span>
               </label>
               {audioUrl && (
                 <button
                   type="button"
                   className="pill text-xs px-2.5 py-1 text-[#ff6b6b] hover:bg-[#ff6b6b]/10 transition"
-                  onClick={() => setAudioUrl(swapBlobUrl(audioUrl, null))}
+                  onClick={() => setAudioUrl(null)}
                   title="Remove audio track"
                 >
                   Clear

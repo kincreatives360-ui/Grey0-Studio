@@ -292,7 +292,8 @@ export class SceneRenderer3D implements IRenderer {
 
     const isControlTruthy = (val: any) => val === true || val === 'on' || val === 'yes';
     const customEnabled = isControlTruthy(trackValues?.cameraCustom);
-    let fov = pose?.fov ?? lerp(15, 95, clamp(perspective, 0, 200) / 200);
+    const refFov = pose?.fov ?? lerp(15, 95, clamp(perspective, 0, 200) / 200);
+    let fov = refFov;
 
     const customFov = trackValues?.camFov ?? trackValues?.cameraFov ?? trackValues?.fov;
     if (customEnabled && typeof customFov === 'number' && Number.isFinite(customFov)) {
@@ -301,7 +302,7 @@ export class SceneRenderer3D implements IRenderer {
 
     camera.fov = fov;
     camera.aspect = this.width / this.height;
-    const D = (this.height / 2) / Math.tan((fov * Math.PI) / 360);
+    const D = (this.height / 2) / Math.tan((refFov * Math.PI) / 360);
 
     let position = pose?.position
       ? { x: pose.position.x, y: pose.position.y, z: pose.position.z }
@@ -1324,7 +1325,7 @@ export class SceneRenderer3D implements IRenderer {
       slot.back.material.needsUpdate = true;
       return;
     }
-    const aspect = slot.texW / slot.texH;
+    const aspect = slot.texW / Math.max(1, slot.texH);
     const key = `${fracR.toFixed(2)}|${aspect.toFixed(2)}`;
     let map = this.cornerMaps.get(key);
     if (!map) { map = makeCornerAlphaMap(fracR, aspect); this.cornerMaps.set(key, map); }
@@ -2499,7 +2500,7 @@ export class SceneRenderer3D implements IRenderer {
         roughness,
         tint,
       }).then((result) => {
-        if (rt.centerpieceSig !== sig) {
+        if (this.destroyed || !this.ready || rt.centerpieceSig !== sig) {
           result.dispose();
           return;
         }
