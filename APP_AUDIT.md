@@ -105,3 +105,13 @@ The shared orbit fixture compares Pixi, Three and Studio at the same dimensions,
 One 100-layer Studio run measured 13.7 ms p95 render submission time, 83.3 ms p95 animation-frame interval, 726 ms for three PNG captures and approximately 49 MiB of JavaScript heap. The development-server shell took 25.4 seconds on a cold run. Its startup budget is 60 seconds to accommodate on-demand compilation. Use the production preview profiler for deployment measurements.
 
 The spatial scanner reports `carousel-r05` and `carousel-r17` at distance 0.0079. `npm run test:preset-motion` samples the actual transforms over a loop and measures maximum roll of 0° and 15° respectively. The presets use different easing and spacing, so both remain available. The nearest Ring pair scores 0.026.
+
+## Phase 6 — Automated quality coverage
+
+The browser gate covers desktop and touch project workflows, shared controls, renderer and control screenshots, save failure and recovery, project archive round trips, and PNG export. Persistence unit tests also exercise failed writes, retry, recovery retention and cleanup after failed snapshot indexing.
+
+The [component checklist](tests/coverage/COMPONENTS.md) inventories every component. Its [test mapping](tests/coverage/checklist.ts) currently covers 20 of 106 components and primitives with representative checks. Unmapped components remain visible as open items. Run `npm run check:coverage` to verify the mapping and inventory.
+
+The [quality workflow](.github/workflows/quality.yml) runs checks and a production build on pull requests and pushes to `main`. The [release workflow](.github/workflows/release.yml) runs the same gate for `v*` tags and creates a draft release only after it passes. GitHub branch protection must be configured separately to require the quality checks.
+
+Local browser verification passed 18 tests with one desktop-only skip for the mobile-specific test. Visual baselines use Windows Chrome. Full codec round trips, physical-device touch testing and all component variants remain outside the current coverage.
