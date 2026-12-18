@@ -10,6 +10,7 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
   const mobile = useMobileInteractions();
   const min = def.min ?? 0, max = def.max ?? 100, step = def.step ?? 1;
   const trackRef = useRef<HTMLDivElement>(null);
+  const exactButtonRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [draft, setDraft] = useState(String(value));
@@ -23,6 +24,7 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
   const fillWidth = signed ? Math.abs(pct - zeroPct) : pct;
   const decimals = def.precision ?? (step < 1 ? Math.min(3, Math.ceil(-Math.log10(step))) : 0);
   const [inputVal, setInputVal] = useState(String(Number(num.toFixed(decimals))));
+  const cancelledEdit = useRef(false);
 
   const clampValue = (next: number) => {
     if (!Number.isFinite(next)) return num;
@@ -93,51 +95,53 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
             max={max}
             step={step}
             value={inputVal}
+            aria-label={`${def.label} exact value`}
             onPointerDown={(e) => e.stopPropagation()}
             onChange={(e) => {
               setInputVal(e.target.value);
-              const parsed = parseFloat(e.target.value);
-              if (Number.isFinite(parsed)) {
-                onChange(clampValue(parsed));
-              }
             }}
             onBlur={() => {
+              if (cancelledEdit.current) { setEditing(false); return; }
               const parsed = parseFloat(inputVal);
               if (Number.isFinite(parsed)) {
                 onChange(clampValue(parsed));
-              } else {
-                onChange(clampValue(num));
               }
               setEditing(false);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
-                const parsed = parseFloat(inputVal);
-                if (Number.isFinite(parsed)) {
-                  onChange(clampValue(parsed));
-                }
-                setEditing(false);
+                e.preventDefault();
+                e.currentTarget.blur();
+                requestAnimationFrame(() => exactButtonRef.current?.focus());
               } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                cancelledEdit.current = true;
                 setEditing(false);
+                requestAnimationFrame(() => exactButtonRef.current?.focus());
               }
             }}
           />
         ) : (
-          <span
+          <button
+            ref={exactButtonRef}
+            type="button"
             className="sval"
             title="Click to type exact number, double-click slider to reset"
-            onPointerDown={(e) => {
+            aria-label={`Edit ${def.label} exact value, ${num.toFixed(decimals)}${def.unit ?? ''}`}
+            onClick={(e) => {
               e.stopPropagation();
               if (mobile) {
                 openExact();
               } else {
+                cancelledEdit.current = false;
                 setInputVal(String(Number(num.toFixed(decimals))));
                 setEditing(true);
               }
             }}
           >
             {num.toFixed(decimals)}{def.unit ?? ''}
-          </span>
+          </button>
         )}
       </div>
 
@@ -146,6 +150,12 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
           ref={trackRef}
           className={`strack ${mobile ? 'strack-mobile' : ''} ${dragging ? 'is-dragging' : ''}`}
           tabIndex={0}
+          role="slider"
+          aria-label={def.label}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={Math.max(min, Math.min(max, num))}
+          aria-valuetext={`${num.toFixed(decimals)}${def.unit ?? ''}`}
           onPointerDown={(e) => {
             if (editing) return;
             (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -156,7 +166,13 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
           onPointerUp={() => setDragging(false)}
           onPointerCancel={() => setDragging(false)}
           onKeyDown={(e) => {
-            if (editing || !['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+            if (editing) return;
+            if (e.key === 'Home' || e.key === 'End') {
+              e.preventDefault();
+              onChange(e.key === 'Home' ? min : max);
+              return;
+            }
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
             e.preventDefault();
             const sign = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : -1;
             const delta = step * (e.shiftKey ? 0.1 : 1) * sign;
@@ -182,6 +198,7 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
             <button onClick={() => setDraft(String(clampValue((Number(draft) || 0) - step)))} aria-label={`Decrease ${def.label}`}>−</button>
             <input
               type="number"
+              aria-label={def.label + ' exact value'}
               min={min}
               max={max}
               step={step}

@@ -15,6 +15,7 @@
     "test:keyframes": "tsx scripts/test-keyframes.ts",
     "test:studio": "tsx scripts/test-studio-runtime.ts",
     "test:persistence": "tsx scripts/test-persistence.ts",
+    "test:editor-controls": "tsx scripts/test-editor-controls.ts",
     "render": "tsx scripts/render-cli.ts",
     "check:export-sources": "tsx scripts/genExportSources.ts && tsx scripts/check-export-sources.ts",
     "gen:export-sources": "tsx scripts/genExportSources.ts",

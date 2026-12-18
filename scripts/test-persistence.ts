@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { storeMedia, serializeMedia, resolveMedia } from '../src/lib/persistedMedia';
-import { buildScenePartial } from '../src/lib/scenePersist';
+import { buildScenePartial, flushSceneResult } from '../src/lib/scenePersist';
+import { captureProjectDocument, createProjectBundle, importProjectBundle } from '../src/lib/projectDocuments';
+import { listRecovery, readRecovery, saveRecovery } from '../src/lib/projectRecovery';
+import { useProjectConflict } from '../src/lib/projectConflict';
+import { flushWorkspace, readWorkspace } from '../src/lib/workspacePersist';
+import { useBoardStore } from '../src/store/useBoardStore';
+import { uploadProjectMedia } from '../src/lib/uploadMedia';
 import { buildThreeDPartial, flushThreeDResult } from '../src/lib/three3dPersist';
 import { deleteProject, readProjectScene } from '../src/lib/projects';
 import { useProjectStore } from '../src/store/useProjectStore';
@@ -35,6 +41,7 @@ Object.assign(globalThis, {
             const tx: any = {};
             const store = {
               put(value: Blob, key: string) { if (key) blobs.set(key, value); },
+              delete(key: string) { blobs.delete(key); },
               get(key: string) {
                 const req: any = {};
                 queueMicrotask(() => { req.result = blobs.get(key); req.onsuccess?.(); });
@@ -104,6 +111,33 @@ async function run() {
   useSceneStore.getState().hydrate({ ...buildScenePartial(useSceneStore.getState()), assets: [savedAsset] });
   await useSceneStore.getState().rehydrateUploads();
   assert.ok(useSceneStore.getState().assets[0].url.startsWith('blob:'));
+
+  const active = useProjectStore.getState().activeId!;
+  useBoardStore.getState().setCount(7);
+  assert.equal(flushWorkspace(), 'saved');
+  assert.equal(readWorkspace(active)?.board.count, 7);
+  const document = captureProjectDocument('Portable test');
+  const bundle = await createProjectBundle(document);
+  assert.ok(Object.keys(bundle.media).length > 0);
+  const imported = await importProjectBundle(JSON.stringify(bundle));
+  assert.notEqual(imported.scene.assets[0].blobId, document.scene.assets[0].blobId);
+  assert.equal(imported.workspace?.board.count, 7);
+  await saveRecovery(active, document);
+  const entries = listRecovery(active);
+  assert.equal(entries.length, 1);
+  assert.deepEqual(await readRecovery(entries[0]), JSON.parse(JSON.stringify(document)));
+  useSceneStore.getState().setLogo({ position: 'tl' });
+  useProjectConflict.getState().setConflict(active);
+  assert.equal(flushSceneResult(), 'error');
+  useProjectConflict.getState().setConflict(null);
+  const applied: string[] = [];
+  await Promise.all([
+    uploadProjectMedia(new Blob(['first']), () => applied.push('first'), 'test-slot'),
+    uploadProjectMedia(new Blob(['second']), () => applied.push('second'), 'test-slot'),
+  ]);
+  assert.deepEqual(applied, ['second']);
+  assert.ok(useProjectStore.getState().importDocument(imported));
+  assert.equal(useBoardStore.getState().count, 7);
 
   failDb = true;
   const before = useSceneStore.getState().assets;

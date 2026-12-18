@@ -25,12 +25,13 @@ export function ToggleControl({ def, value, onChange }: ControlRowProps) {
   };
 
   return (
-    <div className="segmented">
+    <div className="segmented" role="group" aria-label={def.label}>
       {options.map((opt) => (
         <button
           key={opt}
           type="button"
           className={`seg ${isOptActive(opt) ? 'active' : ''}`}
+          aria-pressed={isOptActive(opt)}
           onClick={() => handleSelect(opt)}
         >
           {opt}

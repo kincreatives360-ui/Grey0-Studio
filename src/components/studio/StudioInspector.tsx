@@ -170,6 +170,7 @@ export default function StudioInspector() {
           <ControlRow
             def={{ key: '_lxy', label: 'Position', type: 'xypad', min: -900, max: 900, step: 2, default: { x: 0, y: 0 } }}
             value={{ x: layer.transform.x, y: layer.transform.y }}
+            studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'x' }}
             onChange={(v) => {
               if (v && typeof v === 'object' && 'x' in v && 'y' in v) {
                 updateLayerTransform(layer.id, {

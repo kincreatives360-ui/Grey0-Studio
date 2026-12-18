@@ -1,15 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, Plus, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowLeftRight, ChevronDown, Clapperboard, Plus, X } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 
-/**
- * Compact multishot control placed at the right end of the Keyframes header row.
- * - Single shot: shows only the constant `+` button (reveals "multishot" on hover).
- * - Multiple shots: shows a truncated `{N} shots` pill that opens a popover list
- *   of all shots, morph bridges, and Seq/Shot playback scope toggle, alongside `+`.
- */
+/** Shot selection and management in the timeline header. */
 export default function StudioShotBar() {
   const composition = useStudioStore((s) => s.composition);
   const selectedMorphId = useStudioStore((s) => s.selectedMorphId);
@@ -23,24 +19,46 @@ export default function StudioShotBar() {
 
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState({ top: 0, left: 0, maxHeight: 260, transform: 'none' });
 
   const shots = composition.shots;
   const activeShotId = composition.activeShotId;
 
   useEffect(() => {
     if (!open) return;
+    const place = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = Math.min(260, window.innerWidth - 16);
+      const above = rect.top - 8;
+      const below = window.innerHeight - rect.bottom - 8;
+      const up = above >= Math.min(260, below);
+      const height = Math.min(320, Math.max(80, up ? above : below));
+      setPosition({ left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
+        top: up ? rect.top - 8 : rect.bottom + 8, maxHeight: height, transform: up ? 'translateY(-100%)' : 'none' });
+    };
+    place();
     const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      if (!rootRef.current?.contains(e.target as Node) && !popupRef.current?.contains(e.target as Node)) {
         setOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpen(false); triggerRef.current?.focus(); }
+    };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
   }, [open]);
-
-  useEffect(() => {
-    if (shots.length <= 1 && open) setOpen(false);
-  }, [shots.length, open]);
 
   return (
     <div
@@ -49,22 +67,24 @@ export default function StudioShotBar() {
       role="region"
       aria-label="Shots"
     >
-      {shots.length > 1 && (
+      {(
         <div className="st-shots-trigger-wrap">
           <button
+            ref={triggerRef}
             type="button"
-            className={`st-shots-trigger ${open ? 'is-open' : ''}`}
+            className={`app-dd-trigger is-compact st-shot-trigger ${open ? 'is-open' : ''}`}
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
-            aria-haspopup="listbox"
+            aria-haspopup="dialog"
             title={`${shots.length} shots — click to manage shots`}
           >
-            <span className="st-shots-trigger-text">{shots.length} shots</span>
-            <ChevronDown size={11} />
+            <Clapperboard size={14} />
+            <span className="st-shots-trigger-text">{shots.length} {shots.length === 1 ? 'shot' : 'shots'}</span>
+            <ChevronDown size={12} className="app-dd-chevron" />
           </button>
 
-          {open && (
-            <div className="st-shots-popover" role="listbox" aria-label="Shots list">
+          {open && createPortal(
+            <div ref={popupRef} className="app-dd-menu st-shots-portal" style={{ position: 'fixed', ...position }} role="dialog" aria-label="Manage shots">
               <div className="st-shots-popover-head">
                 <span>Shots ({shots.length})</span>
                 <div className="st-shot-scope" role="group" aria-label="Playback scope">
@@ -100,7 +120,7 @@ export default function StudioShotBar() {
                   return (
                     <div key={shot.id} className="st-shots-popover-entry">
                       <div
-                        className={`st-shot-list-row ${isActive ? 'active' : ''}`}
+                        className={`app-dd-item st-shot-list-row ${isActive ? 'is-selected' : ''}`}
                         onClick={() => {
                           selectShot(shot.id);
                           setOpen(false);
@@ -125,6 +145,7 @@ export default function StudioShotBar() {
                           className="st-shot-close"
                           title={`Delete ${shot.name}`}
                           aria-label={`Delete ${shot.name}`}
+                          disabled={shots.length <= 1}
                           onClick={(e) => {
                             e.stopPropagation();
                             removeShot(shot.id);
@@ -161,20 +182,19 @@ export default function StudioShotBar() {
                   );
                 })}
               </div>
-            </div>
+            </div>, document.body
           )}
         </div>
       )}
 
       <button
         type="button"
-        className="st-multishot-btn"
+        className="app-dd-trigger is-compact st-shot-add"
         onClick={() => addShot()}
         title="Add new Shot (Multishot)"
         aria-label="Add Shot"
       >
         <Plus size={12} />
-        <span className="st-multishot-label">multishot</span>
       </button>
     </div>
   );

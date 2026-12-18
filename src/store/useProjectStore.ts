@@ -14,9 +14,10 @@ type ProjectMeta,
 } from '@/lib/projects';
 import { capturePoster, copyPoster, deletePoster } from '@/lib/projectPoster';
 import { resetSaveStatus } from '@/lib/saveStatus';
-import { flushScene, flushSceneResult, setAutosaveTarget } from '@/lib/scenePersist';
+import { buildScenePartial, flushScene, flushSceneResult, setAutosaveTarget } from '@/lib/scenePersist';
 import {
 deleteProjectThreeD,
+buildThreeDPartial,
 flushThreeDResult,
 readProjectThreeD,
 setThreeDSaveTarget,
@@ -29,12 +30,15 @@ import {
   isStudioDirty,
   readProjectStudio,
   setStudioSaveTarget,
+  writeProjectStudio,
 } from '@/lib/studioPersist';
 import { useSceneStore } from './useSceneStore';
 import { use3DStore, reset3DMemory } from './use3DStore';
 import { useStudioStore } from './useStudioStore';
 import { useHistoryStore } from './useHistoryStore';
 import { restoreProjectMedia } from '@/lib/restoreProjectMedia';
+import { clearWorkspaceTarget, deleteWorkspace, flushWorkspace, loadWorkspace, readWorkspace, writeWorkspace } from '@/lib/workspacePersist';
+import type { ProjectDocument } from '@/lib/projectDocuments';
 
 // Any switch of the open project drops undo history: undoing across a switch
 // would write one project's scene into another.
@@ -57,6 +61,8 @@ export interface ProjectState {
   open: (id: string) => void;
   create: (name: string, mode?: ProjectMode) => void;
   duplicate: (id: string) => void;
+  importDocument: (document: ProjectDocument) => boolean;
+  reloadActive: () => void;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
   clearError: () => void;
@@ -75,6 +81,7 @@ function flushProject(meta: ProjectMeta | undefined): boolean {
     return false;
   }
   if (flushThreeDResult() === 'error') return false;
+  if (flushWorkspace() === 'error') return false;
   if (isStudioDirty() && !flushStudio()) {
     return false;
   }
@@ -90,14 +97,14 @@ function loadProject(meta: ProjectMeta): void {
   } else {
     useSceneStore.getState().blankScene();
   }
-  setAutosaveTarget(meta.id, scene);
+  setAutosaveTarget(meta.id, buildScenePartial(useSceneStore.getState()));
   const threeD = readProjectThreeD(meta.id);
   if (threeD) {
     use3DStore.getState().hydrate3D(threeD);
   } else {
     reset3DMemory();
   }
-  setThreeDSaveTarget(meta.id, threeD);
+  setThreeDSaveTarget(meta.id, buildThreeDPartial(use3DStore.getState()));
 
   const studioComp = readProjectStudio(meta.id);
   if (studioComp) {
@@ -105,7 +112,8 @@ function loadProject(meta: ProjectMeta): void {
   } else {
     useStudioStore.getState().resetStudio();
   }
-  setStudioSaveTarget(meta.id, studioComp);
+  setStudioSaveTarget(meta.id, useStudioStore.getState().composition);
+  loadWorkspace(meta.id);
   restoreProjectMedia();
 }
 
@@ -117,6 +125,53 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   refresh: () => set(() => ({ projects: listProjects() })),
 
+  reloadActive: () => {
+    const meta = listProjects().find((p) => p.id === get().activeId);
+    if (!meta) return;
+    setAutosaveTarget(null);
+    setThreeDSaveTarget(null);
+    setStudioSaveTarget(null);
+    clearWorkspaceTarget();
+    loadProject(meta);
+    resetHistory();
+    resetSaveStatus(meta.updatedAt);
+    set({ projects: listProjects(), lastError: null });
+  },
+
+  importDocument: (document) => {
+    const current = get().projects.find((p) => p.id === get().activeId);
+    if (!flushProject(current)) {
+      set({ lastError: 'Could not save the current project before importing.' });
+      return false;
+    }
+    let meta: ProjectMeta | undefined;
+    try {
+      meta = createProject(document.name, '2d', document.scene);
+      if (document.threeD && !writeProjectThreeD(meta.id, document.threeD)) throw new Error('Could not save 3D state');
+      if (document.studio && !writeProjectStudio(meta.id, document.studio)) throw new Error('Could not save Studio state');
+      if (document.workspace) writeWorkspace(meta.id, document.workspace);
+    } catch {
+      if (meta) {
+        deleteProject(meta.id);
+        deleteProjectThreeD(meta.id);
+        deleteProjectStudio(meta.id);
+        deleteWorkspace(meta.id);
+      }
+      if (current) setActiveProject(current.id);
+      set({ projects: listProjects(), lastError: 'Could not import the project. Check browser storage.' });
+      return false;
+    }
+    setAutosaveTarget(null);
+    setThreeDSaveTarget(null);
+    setStudioSaveTarget(null);
+    clearWorkspaceTarget();
+    loadProject(meta);
+    resetHistory();
+    resetSaveStatus(meta.updatedAt);
+    set({ projects: listProjects(), activeId: meta.id, lastError: null });
+    return true;
+  },
+
   reconcileExternalDeletion: () => {
     const projects = listProjects();
     const previous = get().activeId;
@@ -127,6 +182,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
     setStudioSaveTarget(null);
+    clearWorkspaceTarget();
     const nextId = activeProjectId() ?? projects[0]?.id;
     const next = projects.find((p) => p.id === nextId);
     if (next) {
@@ -200,6 +256,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     setThreeDSaveTarget(meta.id, null);
     useStudioStore.getState().resetStudio();
     setStudioSaveTarget(meta.id, null);
+    loadWorkspace(meta.id, null);
     flushScene();
     resetHistory();
     resetSaveStatus(Date.now());
@@ -223,6 +280,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const sourceThreeD = readProjectThreeD(id);
     if (sourceThreeD) writeProjectThreeD(meta.id, sourceThreeD);
     copyProjectStudio(id, meta.id);
+    const workspace = readWorkspace(id);
+    if (workspace) writeWorkspace(meta.id, workspace);
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
     setStudioSaveTarget(null);
@@ -249,9 +308,11 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       setAutosaveTarget(null);
       setThreeDSaveTarget(null);
       setStudioSaveTarget(null);
+      clearWorkspaceTarget();
     }
     deleteProjectThreeD(id);
     deleteProjectStudio(id);
+    deleteWorkspace(id);
     deletePoster(id);
 
     const nextActive = activeProjectId();
@@ -268,6 +329,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
           setAutosaveTarget(meta.id, null);
           setThreeDSaveTarget(meta.id, null);
           setStudioSaveTarget(meta.id, null);
+          loadWorkspace(meta.id, null);
           flushScene();
           set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
         } catch (err) {

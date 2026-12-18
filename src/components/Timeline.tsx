@@ -8,6 +8,7 @@ import TrackLane from './TrackLane';
 import { CompactTimeline } from './timeline/CompactTimeline';
 import { StudioTimelineLanes } from './timeline/StudioTimelineLanes';
 import StudioShotBar from './studio/StudioShotBar';
+import StudioViewSelect from './timeline/StudioViewSelect';
 import { ExportIcon, PauseIcon, PlayIcon } from './EditorIcons';
 import { selectTracksLosingWebglFidelity } from './PreviewStage';
 import {
@@ -486,236 +487,45 @@ export default function Timeline({
         </div>
       )}
 
-      {/* Top Header / Bar */}
-      <div className="fullwidth-tl-header">
-        <div className="fullwidth-tl-left flex items-center gap-1.5">
-          {isStudio && (
-            <div className="workspace-studio-views" role="group" aria-label="Studio view mode">
-              <button
-                type="button"
-                className={`floating-dock-item ${studioViewMode === 'studio' ? 'active' : ''}`}
-                onClick={() => setStudioViewMode('studio')}
-                title="3D Studio Viewport"
-                aria-label="3D Studio Viewport"
-                aria-pressed={studioViewMode === 'studio'}
-              >
-                <LayoutGrid size={12} />
-              </button>
-              <button
-                type="button"
-                className={`floating-dock-item ${studioViewMode === 'split' ? 'active' : ''}`}
-                onClick={() => setStudioViewMode('split')}
-                title="Split Viewport + Node Graph"
-                aria-label="Split Viewport and Node Graph"
-                aria-pressed={studioViewMode === 'split'}
-              >
-                <Columns2 size={12} />
-              </button>
-              <button
-                type="button"
-                className={`floating-dock-item ${studioViewMode === 'graph' ? 'active' : ''}`}
-                onClick={() => setStudioViewMode('graph')}
-                title="Node Graph View"
-                aria-label="Node Graph View"
-                aria-pressed={studioViewMode === 'graph'}
-              >
-                <GitBranch size={12} />
-              </button>
-            </div>
-          )}
-          <button
-            type="button"
-            className="tl-rewind-btn"
-            onClick={handleRewind}
-            title="Jump to Start (Frame 0)"
-            aria-label="Jump to Start"
-          >
-            <SkipBack size={12} />
-          </button>
-          <button
-            type="button"
-            className="play-btn"
-            onClick={() => setPlaying(!playing)}
-            title={playing ? 'Pause (Space)' : 'Play (Space)'}
-            aria-label={playing ? 'Pause' : 'Play'}
-          >
-            {playing ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
-          </button>
-
-          <span className="time-readout font-mono text-[11px] px-1.5 whitespace-nowrap">
-            <b>{formatDisplayTime(frame, fps, timeFormat)}</b> / {duration.toFixed(0)}s
-          </span>
-
-          <details className="tl-add-layer-menu">
-            <summary className="tl-kf-action-btn" title="Add layer" aria-label="Add layer" aria-haspopup="true">
-              <Plus size={12} />
-            </summary>
-            <div className="tl-add-layer-options" aria-label="Layer type">
-              <button
-                type="button"
-                onClick={(event) => {
-                  addTrack();
-                  event.currentTarget.closest('details')?.removeAttribute('open');
-                }}
-              >
-                <SlidersHorizontal size={13} />
-                <span><b>Motion layer</b><small>Animate a template</small></span>
-              </button>
-              <button
-                type="button"
-                onClick={(event) => {
-                  addHeadingTrack();
-                  const activeTrackId = useSceneStore.getState().activeTrackId;
-                  if (activeTrackId) setSelectedCardId(`text_${activeTrackId}`);
-                  event.currentTarget.closest('details')?.removeAttribute('open');
-                }}
-              >
-                <Type size={14} />
-                <span><b>Text / heading</b><small>Add an editable text layer</small></span>
-              </button>
-            </div>
-          </details>
-
-          <button
-            type="button"
-            className="tl-kf-action-btn"
-            onClick={() => addAdjustmentTrack()}
-            title="Add adjustment layer"
-            aria-label="Add adjustment layer"
-          >
-            <SlidersHorizontal size={12} />
-          </button>
-
-          <button
-            type="button"
-            className="tl-kf-action-btn"
-            onClick={() => {
-              const activeId = useSceneStore.getState().activeTrackId;
-              if (activeId) splitTrackAtFrame(activeId, frame);
-            }}
-            title="Split active layer at playhead (Ctrl+B)"
-            aria-label="Split active layer"
-          >
-            <Scissors size={12} />
-          </button>
-
-          <button
-            type="button"
-            className={`tl-kf-action-btn ${selectedKeyframe ? 'is-active' : ''}`}
-            onClick={() => copySelectedKeyframe()}
-            title={selectedKeyframe ? 'Copy selected keyframe (Ctrl+C)' : 'Copy keyframe at playhead (Ctrl+C)'}
-            aria-label="Copy keyframe"
-          >
-            <Copy size={12} />
-          </button>
-          <button
-            type="button"
-            className={`tl-kf-action-btn ${keyframeClipboard ? 'is-active' : ''}`}
-            disabled={!keyframeClipboard}
-            onClick={() => pasteKeyframe()}
-            title={
-              keyframeClipboard
-                ? `Paste ${keyframeClipboard.property.replace('values.', '').replace('transform.', '')} keyframe at F${frame} (Ctrl+V)`
-                : 'No keyframe in clipboard (Ctrl+V)'
-            }
-            aria-label="Paste keyframe"
-          >
-            <Clipboard size={12} />
-          </button>
+      <div className={`fullwidth-tl-header ${isStudio ? 'is-studio' : ''}`}>
+        {isStudio && <StudioViewSelect />}
+        <div className="tl-header-center">
+        <div className="tl-toolbar-group tl-transport" aria-label="Playback">
+          <button type="button" className="tl-rewind-btn" onClick={handleRewind} aria-label="Jump to start" title="Jump to start"><SkipBack size={14} /></button>
+          <button type="button" className="play-btn" onClick={() => setPlaying(!playing)} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}</button>
+          <span className="time-readout font-mono"><b>{formatDisplayTime(frame, fps, timeFormat)}</b> / {duration.toFixed(0)}s</span>
         </div>
-
-        {/* Center Pill Button to Collapse into Compact Mode */}
-        <div className="fullwidth-tl-center">
-          <button
-            type="button"
-            className="compact-tl-pill-btn active"
-            onClick={() => setTimelineMode('compact')}
-            title="Collapse to Compact Timeline"
-          >
-            <span>Keyframes</span>
-            <ChevronDown size={13} />
-          </button>
+        <div className="tl-toolbar-group tl-workspace-tools">
+          <button type="button" className="compact-tl-pill-btn active" onClick={() => setTimelineMode('compact')} title="Collapse keyframes"><span>Keyframes</span><ChevronDown size={13} /></button>
         </div>
-
-        {/* Right Tools Bar */}
-        <div className="fullwidth-tl-right flex items-center gap-1.5">
-          <div className="tl-kf-nav-btns flex items-center gap-0.5" title="Jump to previous / next keyframe">
-            <button
-              type="button"
-              className="tl-kf-jump-btn"
-              onClick={() => handleJumpKeyframe('prev')}
-              title="Previous keyframe"
-              aria-label="Previous keyframe"
-            >
-              <ChevronLeft size={13} />
-            </button>
-            <button
-              type="button"
-              className="tl-kf-jump-btn"
-              onClick={() => handleJumpKeyframe('next')}
-              title="Next keyframe"
-              aria-label="Next keyframe"
-            >
-              <ChevronRight size={13} />
-            </button>
+        <div className="tl-toolbar-group tl-edit-tools" aria-label="Timeline tools">
+          <div className="tl-kf-nav-btns">
+            <button type="button" className="tl-kf-jump-btn" onClick={() => handleJumpKeyframe('prev')} aria-label="Previous keyframe" title="Previous keyframe"><ChevronLeft size={14} /></button>
+            <button type="button" className="tl-kf-jump-btn" onClick={() => handleJumpKeyframe('next')} aria-label="Next keyframe" title="Next keyframe"><ChevronRight size={14} /></button>
           </div>
-
-          <button
-            type="button"
-            className={`tl-autokf-btn ${autoKeyframe ? 'is-active' : ''}`}
-            onClick={() => setAutoKeyframe(!autoKeyframe)}
-            title={
-              autoKeyframe
-                ? 'Auto-Keyframing ON: Parameter adjustments create keyframes at playhead'
-                : 'Auto-Keyframing OFF: Click to enable recording'
-            }
-            aria-label="Toggle Auto-Keyframing"
-          >
-            <CircleDot size={12} className={autoKeyframe ? 'animate-pulse text-red-500' : ''} />
-          </button>
-
-          {/* Duration Field */}
-          <label className="dur-field" title="Total Scene Duration (seconds)">
-            <input
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              value={duration}
-              onChange={(e) => {
-                const parsed = Number(e.target.value);
-                if (Number.isFinite(parsed)) setDuration(Math.max(1, Math.min(60, parsed)));
-              }}
-            />
-            <span>s</span>
-          </label>
-
-          {audioUrl && (
-            <button
-              type="button"
-              className={`tl-snap-btn ${snapToBeats ? 'active' : ''}`}
-              onClick={() => setSnapToBeats(!snapToBeats)}
-              title={snapToBeats ? 'Beat Snapping enabled' : 'Beat Snapping disabled'}
-              aria-label="Toggle Beat Snapping"
-            >
-              <Radio size={12} />
-            </button>
-          )}
-
-          {isStudio && <StudioShotBar />}
+          {!isStudio && <>
+            <details className="tl-add-layer-menu tl-actions-menu">
+              <summary className="tl-kf-action-btn" aria-label="Layer and keyframe actions"><Plus size={14} /> Actions</summary>
+              <div className="tl-add-layer-options">
+                <button type="button" onClick={(e) => { addTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add motion layer</button>
+                <button type="button" onClick={(e) => { addHeadingTrack(); const id = useSceneStore.getState().activeTrackId; if (id) setSelectedCardId('text_' + id); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add text layer</button>
+                <button type="button" onClick={(e) => { addAdjustmentTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add adjustment layer</button>
+                <button type="button" disabled={!activeTrackId} onClick={(e) => { if (activeTrackId) splitTrackAtFrame(activeTrackId, frame); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Split active layer</button>
+                <button type="button" onClick={(e) => { copySelectedKeyframe(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Copy keyframe</button>
+                <button type="button" disabled={!keyframeClipboard} onClick={(e) => { pasteKeyframe(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Paste keyframe</button>
+              </div>
+            </details>
+            <button type="button" className={'tl-autokf-btn ' + (autoKeyframe ? 'is-active' : '')} onClick={() => setAutoKeyframe(!autoKeyframe)} aria-label="Auto-keyframe" aria-pressed={autoKeyframe} title="Auto-keyframe"><CircleDot size={14} /></button>
+            <label className="dur-field" title="Scene duration">
+              <input aria-label="Scene duration in seconds" type="number" min={1} max={60} step={1} value={duration} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) setDuration(Math.max(1, Math.min(60, n))); }} /><span>s</span>
+            </label>
+          </>}
+          {audioUrl && <button type="button" className={'tl-snap-btn ' + (snapToBeats ? 'active' : '')} onClick={() => setSnapToBeats(!snapToBeats)} aria-label="Snap to beats" aria-pressed={snapToBeats}><Radio size={14} /></button>}
           {extra}
-
-          {showExport && (
-            <button
-              type="button"
-              className="export-btn"
-              onClick={() => setShowExportDialog(true)}
-            >
-              <ExportIcon size={14} />
-              <span>Export</span>
-            </button>
-          )}
+          {showExport && <button type="button" className="export-btn" onClick={() => setShowExportDialog(true)}><ExportIcon size={14} /><span>Export</span></button>}
         </div>
+        </div>
+        {isStudio && <StudioShotBar />}
       </div>
 
       {/* Full Width Keyframe Tracks Area & Ruler */}

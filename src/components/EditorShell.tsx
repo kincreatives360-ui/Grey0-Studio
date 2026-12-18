@@ -16,6 +16,10 @@ import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
 import { MOBILE_QUERY, type ViewportMode } from '@/lib/viewport';
 import { useMultiTabSync } from '@/lib/multiTabSync';
+import { flushWorkspace, startWorkspaceAutosave } from '@/lib/workspacePersist';
+import ProjectConflictBanner from '@/components/ProjectConflictBanner';
+import { captureProjectDocument } from '@/lib/projectDocuments';
+import { saveRecovery } from '@/lib/projectRecovery';
 
 // The desktop shell is a five-column grid whose four fixed columns need
 // 64 + 296 + 280 + 280 = 920px before the stage — minmax(0, 1fr) — gets ANY
@@ -68,16 +72,33 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
   }, []);
 
   useEffect(() => {
+    let previous = '';
+    const snapshot = () => {
+      const state = useProjectStore.getState();
+      const project = state.projects.find((p) => p.id === state.activeId);
+      if (!project) return;
+      const doc = captureProjectDocument(project.name);
+      const signature = project.id + JSON.stringify(doc);
+      if (signature === previous) return;
+      void saveRecovery(project.id, doc).then(() => { previous = signature; }).catch(() => {});
+    };
+    const timer = setInterval(snapshot, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     useUIStore.getState().hydratePreferences();
     useProjectStore.getState().bootstrap();
     const stopHistory = useHistoryStore.getState().start();
     const stopAutosave = startSceneAutosave();
     const stopThreeD = startThreeDAutosave();
     const stopStudio = startStudioAutosave();
+    const stopWorkspace = startWorkspaceAutosave();
     const flush = () => {
       flushSceneResult();
       flushThreeDResult();
       flushStudioResult();
+      flushWorkspace();
     };
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
     window.addEventListener('pagehide', flush);
@@ -92,6 +113,7 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
       stopAutosave();
       stopThreeD();
       stopStudio();
+      stopWorkspace();
     };
   }, []);
 
@@ -131,6 +153,7 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
 
   return (
     <EditorErrorBoundary>
+      <ProjectConflictBanner />
       <AudioSyncManager />
       {mode === 'mobile' ? <MobileEditor /> : <DesktopEditor />}
       {children}

@@ -1,4 +1,6 @@
 import { nextStudioId } from './defaults';
+import type { StudioComposition } from './types';
+import { resolveCompositionTimeline } from './shotSequencer';
 
 export type StudioExportAspectId = '16:9' | '9:16' | '4:5' | '1:1';
 export type StudioExportFormat = 'webm' | 'png-frame';
@@ -28,6 +30,8 @@ export interface RenderQueueJob {
   fps: number;
   format: StudioExportFormat;
   scope: StudioExportScope;
+  posterFrame?: number;
+  shotId?: string;
   status: RenderJobStatus;
   progress: number; // 0..1
   outputUrl?: string;
@@ -37,6 +41,14 @@ export interface RenderQueueJob {
 
 export function getAspectPreset(id: StudioExportAspectId): AspectPreset {
   return STUDIO_ASPECT_PRESETS.find((p) => p.id === id) ?? STUDIO_ASPECT_PRESETS[2];
+}
+
+/** Clamp a playhead to the selected export scope without wrapping at its end. */
+export function posterFrameIndex(comp: StudioComposition, scope: StudioExportScope, frame: number, shotId?: string): number {
+  const shot = comp.shots.find((s) => s.id === shotId) ?? comp.shots.find((s) => s.id === comp.activeShotId) ?? comp.shots[0];
+  const count = scope === 'sequence' ? resolveCompositionTimeline(comp).totalFrames
+    : Math.max(1, Math.round((shot?.durationSec ?? 1) * Math.max(1, comp.fps)));
+  return Math.max(0, Math.min(count - 1, Number.isFinite(frame) ? Math.round(frame) : 0));
 }
 
 export function createBatchRenderJobs(

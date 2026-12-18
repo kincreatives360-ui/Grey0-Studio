@@ -1,5 +1,6 @@
 import { useSceneStore } from '@/store/useSceneStore';
 import { use3DStore } from '@/store/use3DStore';
+import { useStudioStore } from '@/store/useStudioStore';
 import { resolveMedia } from './persistedMedia';
 
 let generation = 0;
@@ -18,5 +19,11 @@ export function restoreProjectMedia(): void {
     const before = use3DStore.getState();
     const after = apply(before);
     if (after !== before) use3DStore.setState(after);
+  });
+  void resolveMedia(useStudioStore.getState().composition).then((apply) => {
+    if (current !== generation) { apply({} as ReturnType<typeof useStudioStore.getState>['composition']); return; }
+    const before = useStudioStore.getState().composition;
+    const after = apply(before);
+    if (after !== before) useStudioStore.setState({ composition: after });
   });
 }

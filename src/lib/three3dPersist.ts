@@ -1,6 +1,7 @@
 import { use3DStore, type ThreeDState } from '@/store/use3DStore';
 import { touchProject } from './projects';
 import { markPending, markSaved, markSaveError, markSettled } from './saveStatus';
+import { isProjectConflicted } from './projectConflict';
 import { isStoredMedia, serializeMedia } from './persistedMedia';
 
 // Per-project persistence for 3D state.
@@ -114,6 +115,7 @@ export function setThreeDSaveTarget(projectId: string | null, seed?: ThreeDParti
 /** Write the current 3D state into the open project. Returns false if it could not. */
 export function saveThreeD(settleQueue = false): boolean {
   if (!target) return false;
+  if (isProjectConflicted(target)) { markSaveError('Resolve the project conflict before saving.', settleQueue); return false; }
   try {
     const partial = buildThreeDPartial(use3DStore.getState());
     const serialized = JSON.stringify(partial);

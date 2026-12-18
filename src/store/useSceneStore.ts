@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { defaultsFor, easingFor, templates } from '@/templates';
 import { resolveReferencePresetLayout } from '@/templates/referenceDurations';
 import { isDemoAssetSource } from '@/lib/demoAssets';
-import { idbPut, idbGet, idbDelete } from '@/lib/assetDb';
+import { idbPut, idbGet } from '@/lib/assetDb';
 import { newMediaId } from '@/lib/persistedMedia';
 import { markSaveError } from '@/lib/saveStatus';
 import { activeProjectId, isAssetReferencedInOtherProjects } from '@/lib/projects';
@@ -752,9 +752,6 @@ export const useSceneStore = create<SceneState>((set, get) => {
     const a = current[index];
     const inHistory = a ? isMediaReferencedInHistory(a.id, a.url) : false;
     if (a?.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(a.url);
-    if (a?.origin === 'upload' && !a.blobId && !inHistory && !isAssetReferencedInOtherProjects(id, activeProjectId())) {
-      idbDelete(id).catch(() => { });
-    }
     if (index < 0) return;
     // Removal must remove the media item itself.
     set((s) => ({ assets: s.assets.filter((asset) => asset.id !== id) }));
@@ -776,9 +773,6 @@ export const useSceneStore = create<SceneState>((set, get) => {
     for (const a of get().assets) {
       const inHistory = isMediaReferencedInHistory(a.id, a.url);
       if (a.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(a.url);
-      if (a.origin === 'upload' && !a.blobId && !inHistory && !isAssetReferencedInOtherProjects(a.id, activeProjectId())) {
-        idbDelete(a.id).catch(() => { });
-      }
     }
     set(() => ({ assets: [] }));
   },

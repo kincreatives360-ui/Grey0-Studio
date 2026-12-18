@@ -1,9 +1,12 @@
 'use client';
 
 import { swapBlobUrl } from '@/lib/blobUrl';
-import { uploadProjectMedia } from '@/lib/uploadMedia';
+import { useEffect, useId } from 'react';
+import { cancelProjectMediaUpload, uploadProjectMedia } from '@/lib/uploadMedia';
 
 export function UploadControl({ value, onChange }: { value: any; onChange: (v: any) => void }) {
+  const slot = useId();
+  useEffect(() => () => cancelProjectMediaUpload(slot), [slot]);
   return (
     <div className="flex items-center gap-1.5 flex-1 justify-end">
       <label className="upload">
@@ -12,7 +15,7 @@ export function UploadControl({ value, onChange }: { value: any; onChange: (v: a
           accept="image/*,image/svg+xml,.svg,.png"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) void uploadProjectMedia(f, (url) => onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, url)));
+            if (f) void uploadProjectMedia(f, (url) => onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, url)), slot);
             e.target.value = '';
           }}
         />
@@ -23,7 +26,7 @@ export function UploadControl({ value, onChange }: { value: any; onChange: (v: a
           type="button"
           className="btn-icon"
           title="Remove file"
-          onClick={() => onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, null) ?? '')}
+          onClick={() => { cancelProjectMediaUpload(slot); onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, null) ?? ''); }}
           style={{ width: 26, height: 26, padding: 0 }}
         >
           ✕

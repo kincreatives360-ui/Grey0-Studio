@@ -1,6 +1,7 @@
 import { useSceneStore, type SceneState } from '@/store/useSceneStore';
 import { writeProjectScene } from './projects';
 import { markPending, markSaved, markSaveError, markSettled } from './saveStatus';
+import { isProjectConflicted } from './projectConflict';
 import { isStoredMedia, serializeMedia } from './persistedMedia';
 
 // Client-side scene persistence. Settings live in localStorage; uploaded media
@@ -108,6 +109,10 @@ export function setAutosaveTarget(projectId: string | null, seedSig?: SceneParti
   if (seedSig) lastSig = JSON.stringify(seedSig);
 }
 
+export function isSceneDirty(): boolean {
+  return !!autosaveTarget && JSON.stringify(buildScenePartial(useSceneStore.getState())) !== lastSig;
+}
+
 export type FlushResult = 'saved' | 'unchanged' | 'error';
 
 /**
@@ -117,6 +122,7 @@ export type FlushResult = 'saved' | 'unchanged' | 'error';
  */
 export function flushSceneResult(settleQueue = false): FlushResult {
   if (!autosaveTarget) return 'unchanged';
+  if (isProjectConflicted(autosaveTarget)) { markSaveError('Resolve the project conflict before saving.', settleQueue); return 'error'; }
   try {
     const partial = buildScenePartial(useSceneStore.getState());
     const sig = JSON.stringify(partial);

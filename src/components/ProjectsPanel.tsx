@@ -5,6 +5,8 @@ import { Copy, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { loadPoster, subscribePosters } from '@/lib/projectPoster';
 import { ago } from '@/lib/relativeTime';
+import { captureProjectDocument, createProjectBundle, downloadProjectBundle, importProjectBundle } from '@/lib/projectDocuments';
+import { listRecovery, readRecovery, type RecoveryEntry } from '@/lib/projectRecovery';
 
 function ProjectPoster({ projectId, name }: { projectId: string; name: string }) {
   const [posterUrl, setPosterUrl] = useState<string | null>(null);
@@ -67,6 +69,30 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [recoveryId, setRecoveryId] = useState<string | null>(null);
+  const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([]);
+  const [transferMessage, setTransferMessage] = useState('');
+  const [transferring, setTransferring] = useState(false);
+
+  const transfer = async (action: () => Promise<void>) => {
+    setTransferring(true);
+    setTransferMessage('');
+    try { await action(); }
+    catch (error) { setTransferMessage(error instanceof Error ? error.message : 'Project transfer failed.'); }
+    finally { setTransferring(false); }
+  };
+  const exportProject = () => transfer(async () => {
+    const project = projects.find((p) => p.id === activeId);
+    if (!project) return;
+    downloadProjectBundle(await createProjectBundle(captureProjectDocument(project.name)));
+    setTransferMessage('Project archive exported.');
+  });
+  const importProject = (file: File) => transfer(async () => {
+    const doc = await importProjectBundle(await file.text());
+    if (!useProjectStore.getState().importDocument(doc)) throw new Error(useProjectStore.getState().lastError ?? 'Import failed.');
+    setTransferMessage('Project imported.');
+    onProjectOpen?.();
+  });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -106,6 +132,15 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
           </div>
 
           <div className="pj-tools">
+            <button type="button" className="btn" disabled={!activeId || transferring} onClick={() => void exportProject()}>Export project</button>
+            <label className="btn" style={{ cursor: 'pointer' }}>
+              Import project
+              <input type="file" accept=".grey0,.json" disabled={transferring} style={{ display: 'none' }} onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void importProject(file);
+              }} />
+            </label>
             <label className="pj-search-wrap">
               <Search size={13} className="pj-search-icon" />
               <input
@@ -173,6 +208,20 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
             )}
           </div>
         </header>
+
+        {transferMessage && <p role="status">{transferMessage}</p>}
+        {recoveryId && <section className="pj-recovery" aria-label="Project recovery">
+          <h2>Recovery snapshots</h2>
+          {recoveries.length === 0 && <p>No snapshots available yet.</p>}
+          {recoveries.map((entry) => <button key={entry.id} className="btn" disabled={transferring} onClick={() => void transfer(async () => {
+            const doc = await readRecovery(entry);
+            if (!useProjectStore.getState().importDocument({ ...doc, name: doc.name + ' (recovered)' })) throw new Error('Could not restore snapshot.');
+            setRecoveryId(null);
+            setTransferMessage('Recovery opened as a new project.');
+            onProjectOpen?.();
+          })}>{new Date(entry.createdAt).toLocaleString()} · Restore</button>)}
+          <button className="btn" onClick={() => setRecoveryId(null)}>Close</button>
+        </section>}
 
         {lastError && (
           <div
@@ -331,6 +380,7 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
                     <div className="pj-facts">
                       <span className="pj-fact">2D</span>
                       <span className="pj-fact">Autosaved</span>
+                      <button className="btn" type="button" onClick={() => { setRecoveryId(p.id); setRecoveries(listRecovery(p.id)); }}>Recovery</button>
                     </div>
                   </div>
                 </article>

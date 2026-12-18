@@ -17,12 +17,13 @@ export function PillsControl({ def, value, onChange }: ControlRowProps) {
     );
   }
   return (
-    <div className="pills pills-fit">
+    <div className="pills pills-fit" role="group" aria-label={def.label}>
       {options.map((opt) => (
         <button
           key={opt}
           type="button"
           className={`pill ${current === opt ? 'active' : ''}`}
+          aria-pressed={current === opt}
           onClick={() => onChange(opt)}
         >
           {def.optionLabels?.[opt] ?? opt}

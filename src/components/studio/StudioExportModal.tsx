@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, Film, FolderArchive, Play, Trash2, Upload, X } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
+import { posterFrameIndex } from '@/lib/studio/renderQueue';
+import { useProjectStore } from '@/store/useProjectStore';
+import { captureProjectDocument, createProjectBundle, downloadProjectBundle, importProjectBundle } from '@/lib/projectDocuments';
 import {
   STUDIO_ASPECT_PRESETS,
   createBatchRenderJobs,
-  downloadGrey0Archive,
   hydrateArchiveExtras,
   parseGrey0Archive,
   resolveCompositionFrame,
@@ -79,7 +81,10 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
       scope,
       composition.fps || 30,
     );
-    setJobs((prev) => [...prev, ...next]);
+    const frame = posterFrameIndex(composition, scope, useSceneStore.getState().frame, composition.activeShotId);
+    setJobs((prev) => [...prev, ...next.map((job) => ({
+      ...job, shotId: composition.activeShotId, ...(format === 'png-frame' ? { posterFrame: frame } : {}),
+    }))]);
   };
 
   const updateJob = (jobId: string, patch: Partial<RenderQueueJob>) => {
@@ -97,13 +102,13 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
     abortRef.current = controller;
     setRunning(true);
 
-    const activeShot =
-      composition.shots.find((s) => s.id === composition.activeShotId) ?? composition.shots[0];
     const assetRefs = assets.map((a) => ({ id: a.id, name: a.name, url: a.url, visible: a.visible }));
     const useDeterministicWebCodecs = supportsWebCodecs();
 
     for (const job of pending) {
       if (cancelledRef.current) break;
+      const activeShot = composition.shots.find((s) => s.id === job.shotId) ??
+        composition.shots.find((s) => s.id === composition.activeShotId) ?? composition.shots[0];
       updateJob(job.id, { status: 'rendering', progress: 0, error: undefined });
       const canvas = document.createElement('canvas');
       canvas.width = job.width;
@@ -141,9 +146,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
         };
 
         if (job.format === 'png-frame') {
-          if (activeShot) {
-            renderer.render(scaledComp, activeShot, 0, assetRefs, 'active', bgColor, effects, background);
-          }
+          renderJobFrame(posterFrameIndex(scaledComp, job.scope, job.posterFrame ?? 0, job.shotId));
           const blob = await new Promise<Blob>((resolve, reject) =>
             canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG capture failed'))), 'image/png'),
           );
@@ -243,6 +246,13 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   const handleImportArchive = async (file: File) => {
     try {
       const text = await file.text();
+      if (JSON.parse(text)?.format === 'grey0-project') {
+        const doc = await importProjectBundle(text);
+        if (!useProjectStore.getState().importDocument(doc)) throw new Error('Could not import project.');
+        setArchiveMsg('Project imported as a new project.');
+        onClose();
+        return;
+      }
       const archive = parseGrey0Archive(text);
       hydrateArchiveExtras(archive);
       loadComposition(archive.composition);
@@ -282,8 +292,12 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
                 type="button"
                 className="btn"
                 onClick={() => {
-                  downloadGrey0Archive(composition);
-                  setArchiveMsg('Exported .grey0 archive.');
+                  const state = useProjectStore.getState();
+                  const name = state.projects.find((p) => p.id === state.activeId)?.name ?? composition.name;
+                  void createProjectBundle(captureProjectDocument(name)).then((bundle) => {
+                    downloadProjectBundle(bundle);
+                    setArchiveMsg('Exported .grey0 archive.');
+                  }).catch((error: Error) => setArchiveMsg(error.message));
                 }}
               >
                 <Download size={13} /> Export .grey0
@@ -357,6 +371,9 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
               </button>
             </div>
 
+            {format === 'png-frame' && <p className="st-exp-note">
+              PNG captures the playhead frame when queued. Sequence includes morphs. Active Shot uses the frame within the selected shot.
+            </p>}
             {jobs.length > 0 && (
               <div className="st-exp-queue">
                 {jobs.map((job) => (
@@ -365,6 +382,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
                       <span className="st-exp-job-name">{job.label}</span>
                       <span className="st-exp-job-meta">
                         {job.width}×{job.height} · {job.format} · {job.status}
+                        {job.format === 'png-frame' && job.posterFrame !== undefined ? ` · Frame ${job.posterFrame}` : ''}
                         {job.status === 'rendering' ? ` (${Math.round(job.progress * 100)}%)` : ''}
                         {job.error ? ` — ${job.error}` : ''}
                       </span>

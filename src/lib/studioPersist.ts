@@ -2,6 +2,8 @@ import { useStudioStore } from '@/store/useStudioStore';
 import type { StudioComposition } from '@/lib/studio/types';
 import { touchProject } from './projects';
 import { markPending, markSaved, markSaveError, markSettled } from './saveStatus';
+import { isProjectConflicted } from './projectConflict';
+import { serializeMedia } from './persistedMedia';
 
 // Per-project persistence for Studio Mode compositions.
 // Mirrors three3dPersist.ts: stored under its own localStorage key prefix,
@@ -63,7 +65,7 @@ export function writeProjectStudio(projectId: string, composition: StudioComposi
       ? `{"schemaVersion":${CURRENT_STUDIO_SCHEMA_VERSION},"composition":${preSerializedComp}}`
       : JSON.stringify({
           schemaVersion: CURRENT_STUDIO_SCHEMA_VERSION,
-          composition,
+          composition: serializeMedia(composition),
         } satisfies PersistedStudioPayload);
     localStorage.setItem(keyFor(projectId), body);
     return true;
@@ -115,7 +117,7 @@ export function setStudioSaveTarget(
   // as dirty until the user actually edits it.
   const baseline = seed ?? useStudioStore.getState().composition;
   try {
-    lastSaved = JSON.stringify(baseline);
+    lastSaved = JSON.stringify(serializeMedia(baseline));
   } catch {
     lastSaved = '';
   }
@@ -124,9 +126,10 @@ export function setStudioSaveTarget(
 /** Write the current Studio composition into the active project. */
 export function saveStudio(preSerialized?: string, settleQueue = true): boolean {
   if (!target) return false;
+  if (isProjectConflicted(target)) { markSaveError('Resolve the project conflict before saving.', settleQueue); return false; }
   try {
     const comp = useStudioStore.getState().composition;
-    const serialized = preSerialized ?? JSON.stringify(comp);
+    const serialized = preSerialized ?? JSON.stringify(serializeMedia(comp));
     if (!writeProjectStudio(target, comp, serialized)) {
       markSaveError('Storage full — could not save Studio composition.', settleQueue);
       return false;
@@ -145,7 +148,7 @@ export function saveStudio(preSerialized?: string, settleQueue = true): boolean 
 export function isStudioDirty(): boolean {
   if (!target) return false;
   try {
-    return JSON.stringify(useStudioStore.getState().composition) !== lastSaved;
+    return JSON.stringify(serializeMedia(useStudioStore.getState().composition)) !== lastSaved;
   } catch {
     return false;
   }
@@ -157,7 +160,7 @@ export function flushStudioResult(settleQueue = false): StudioFlushResult {
   if (!target) return 'unchanged';
   try {
     const comp = useStudioStore.getState().composition;
-    const serialized = JSON.stringify(comp);
+    const serialized = JSON.stringify(serializeMedia(comp));
     if (serialized === lastSaved) return 'unchanged';
     return saveStudio(serialized, settleQueue) ? 'saved' : 'error';
   } catch {
