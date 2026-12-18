@@ -30,7 +30,7 @@ function AxisInput({ label, value, min, max, step, onChange }: {
 }
 
 export function XYPadControl({ def, value, onChange, noKeyframe, studioKeyframeTarget }: ControlRowProps) {
-  const mobile = useMobileInteractions();
+  const { isMobile: mobile } = useMobileInteractions();
   const range = Math.max(1, Math.abs(def.max ?? 400));
   const min = def.min ?? -range;
   const max = def.max ?? range;

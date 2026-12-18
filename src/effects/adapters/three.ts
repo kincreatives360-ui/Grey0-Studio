@@ -5,10 +5,11 @@ import { passesOf, threeFragment } from './glsl';
 const VERTEX = `varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-const cache = new Map<string, THREE.ShaderMaterial[]>();
+export type ThreeMaterialCache = Map<string, THREE.ShaderMaterial[]>;
+export const createThreeMaterialCache = (): ThreeMaterialCache => new Map();
 
 /** Um material por PASSE desta instancia, na ordem em que rodam. */
-export function threeMaterialsFor(effect: Effect, instanceId = effect.meta.id): THREE.ShaderMaterial[] {
+export function threeMaterialsFor(effect: Effect, instanceId: string, cache: ThreeMaterialCache): THREE.ShaderMaterial[] {
   const key = `${instanceId}:${effect.meta.id}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -40,11 +41,6 @@ export function threeMaterialsFor(effect: Effect, instanceId = effect.meta.id): 
   return materiais;
 }
 
-/** Atalho para quem so precisa do primeiro passe. */
-export function threeMaterialFor(effect: Effect, instanceId = effect.meta.id): THREE.ShaderMaterial {
-  return threeMaterialsFor(effect, instanceId)[0];
-}
-
 /** Push this frame's control values into the material. No recompilation. */
 export function applyThreeUniforms(
   material: THREE.ShaderMaterial,
@@ -67,7 +63,7 @@ export function applyThreeUniforms(
   }
 }
 
-export function dropThreeMaterials(activeKeys: Set<string>): void {
+export function dropThreeMaterials(activeKeys: Set<string>, cache: ThreeMaterialCache): void {
   for (const key of [...cache.keys()]) {
     if (!activeKeys.has(key)) {
       cache.get(key)?.forEach((m) => m.dispose());
@@ -76,7 +72,7 @@ export function dropThreeMaterials(activeKeys: Set<string>): void {
   }
 }
 
-export function disposeThreeMaterials(): void {
+export function disposeThreeMaterials(cache: ThreeMaterialCache): void {
   cache.forEach((lista) => lista.forEach((m) => m.dispose()));
   cache.clear();
 }

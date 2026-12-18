@@ -3,7 +3,7 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { getTemplate } from '@/templates';
 import { getEffect } from '@/effects';
-import { applyThreeUniforms, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
+import { applyThreeUniforms, createThreeMaterialCache, disposeThreeMaterials, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
 import { resolveEasing } from '@/lib/easing';
 import { applyEntrance3D, applyExit3D } from '@/lib/transitions';
 import { gradientSignature, normalizeGradientSpec, paintGradientCanvas } from '@/lib/gradient';
@@ -73,6 +73,7 @@ interface MeshEntry {
  * Three.js depth buffer so objects genuinely interleave in Z-depth.
  */
 export class StudioRenderer3D {
+  private fxMaterials = createThreeMaterialCache();
   onDirty?: () => void;
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
@@ -1063,6 +1064,7 @@ export class StudioRenderer3D {
       ? effects.filter((e) => e.enabled && getEffect(e.effectId))
       : [];
     const runPostFx = activeEffects.length > 0;
+    if (!runPostFx && this.fxMaterials.size) disposeThreeMaterials(this.fxMaterials);
 
     if (runPostFx) {
       const dbSize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -1088,7 +1090,7 @@ export class StudioRenderer3D {
         const def = getEffect(active.effectId);
         if (!def) continue;
         try {
-          const mats = threeMaterialsFor(def, active.instanceId);
+          const mats = threeMaterialsFor(def, active.instanceId, this.fxMaterials);
           for (let i = 0; i < mats.length; i++) {
             const mat = mats[i];
             applyThreeUniforms(mat, def, active.values, fxCtx, i);
@@ -1102,7 +1104,7 @@ export class StudioRenderer3D {
           }
         } catch { /* shader compile error must not crash studio viewport */ }
       }
-      dropThreeMaterials(liveFxKeys);
+      dropThreeMaterials(liveFxKeys, this.fxMaterials);
 
       // Composite final output (supporting interactive A/B Split-Wipe)
       this.fxOutputMat!.uniforms.tRaw.value = this.fxRawTarget!.texture;
@@ -1338,6 +1340,8 @@ export class StudioRenderer3D {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    disposeThreeMaterials(this.fxMaterials);
+    this.loadingUrls.clear();
     this.gizmo?.dispose();
     this.gizmo = null;
     this.gizmoHelper = null;

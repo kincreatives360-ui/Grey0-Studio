@@ -140,6 +140,7 @@ export default function AppDropdown({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         setOpen(false);
         triggerRef.current?.focus();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -182,10 +183,11 @@ export default function AppDropdown({
       }
     };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    // Handle the menu before a containing dialog's Escape listener.
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [open, flatOptions]);
 

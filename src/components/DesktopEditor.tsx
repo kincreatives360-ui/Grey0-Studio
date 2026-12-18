@@ -79,6 +79,7 @@ export default function DesktopEditor() {
   const selectedCardId = useSceneStore((s) => s.selectedCardId);
 
   const studioViewMode = useStudioStore((s) => s.viewMode);
+  const studioSelectedLayerId = useStudioStore((s) => s.selectedLayerId);
 
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [studioTemplatesOpen, setStudioTemplatesOpen] = useState(false);
@@ -175,6 +176,19 @@ export default function DesktopEditor() {
   const tourWorkspace = useRef<{ panels: Record<string, boolean>; nav: string; path: string } | null>(null);
   const selectionKey = `${activeTrack?.id ?? ''}|${selectedCardId ?? ''}`;
   const previousSelectionKey = useRef(selectionKey);
+  const previousStudioSelection = useRef(studioSelectedLayerId);
+
+  useEffect(() => {
+    if (previousStudioSelection.current === studioSelectedLayerId) return;
+    previousStudioSelection.current = studioSelectedLayerId;
+    if (!isStudio || !studioSelectedLayerId) return;
+    setRightTab('motion');
+    setCollapsedPanels((prev) => {
+      if (!prev.right) return prev;
+      try { localStorage.setItem('floating-panel-collapsed-right', 'false'); } catch { /* storage blocked */ }
+      return { ...prev, right: false };
+    });
+  }, [isStudio, studioSelectedLayerId]);
 
   useEffect(() => {
     if (previousSelectionKey.current === selectionKey) return;

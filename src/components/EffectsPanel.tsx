@@ -46,7 +46,7 @@ function MobileEffectCard({
 }
 
 export default function EffectsPanel() {
-  const mobile = useMobileInteractions();
+  const { isMobile: mobile } = useMobileInteractions();
   const effects = useSceneStore((s) => s.effects);
   const addEffect = useSceneStore((s) => s.addEffect);
   const removeEffect = useSceneStore((s) => s.removeEffect);

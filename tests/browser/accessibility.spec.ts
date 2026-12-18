@@ -1,0 +1,46 @@
+import { test, expect } from '@playwright/test';
+import { openScene, smallCanvas } from './helpers';
+
+test.use({ reducedMotion: 'reduce' });
+
+test('keyboard controls, modal focus and reduced motion', async ({ page }) => {
+  await page.goto('/library');
+  await smallCanvas(page);
+  await page.getByRole('tab', { name: 'Studio' }).click();
+  await openScene(page);
+  await expect(page.getByRole('button', { name: /^(Play|Resume)/i }).first()).toBeVisible();
+  await page.getByRole('button', { name: '+ Shape' }).click();
+  const position = page.getByRole('group', { name: /Position position/ }).first();
+  await expect(position).toBeVisible();
+  await position.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('spinbutton', { name: 'Position X' }).first()).not.toHaveValue('0');
+  const slider = page.getByRole('slider', { name: 'Scale' }).first();
+  await expect(slider).toBeVisible();
+  const exact = page.getByRole('button', { name: /Edit Scale exact value,/ }).first();
+  await exact.click();
+  const input = page.getByRole('spinbutton', { name: 'Scale exact value' });
+  await input.fill('2');
+  await input.press('Escape');
+  await expect(exact).toBeFocused({ timeout: 2000 });
+  await expect(slider).toHaveAttribute('aria-valuenow', '1');
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuenow', (await slider.getAttribute('aria-valuemin'))!);
+  await page.keyboard.press('End');
+  await expect(slider).toHaveAttribute('aria-valuenow', (await slider.getAttribute('aria-valuemax'))!);
+  const exportButton = page.getByRole('button', { name: 'Export', exact: true });
+  await exportButton.click();
+  const dialog = page.getByRole('dialog', { name: 'Studio Render Queue & .grey0 Archive' });
+  await expect(dialog).toBeVisible();
+  const format = dialog.getByRole('button', { name: 'Export format' });
+  await format.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox', { name: 'Export format' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await expect(format).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(exportButton).toBeFocused();
+});

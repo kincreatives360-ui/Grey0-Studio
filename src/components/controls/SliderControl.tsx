@@ -7,7 +7,7 @@ import KeyframeToggleBtn from '../KeyframeToggleBtn';
 import type { ControlRowProps } from './types';
 
 export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, studioKeyframeTarget }: ControlRowProps) {
-  const mobile = useMobileInteractions();
+  const { isMobile: mobile } = useMobileInteractions();
   const min = def.min ?? 0, max = def.max ?? 100, step = def.step ?? 1;
   const trackRef = useRef<HTMLDivElement>(null);
   const exactButtonRef = useRef<HTMLButtonElement>(null);
@@ -111,14 +111,14 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
+                window.setTimeout(() => exactButtonRef.current?.focus(), 0);
                 e.currentTarget.blur();
-                requestAnimationFrame(() => exactButtonRef.current?.focus());
               } else if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
                 cancelledEdit.current = true;
+                window.setTimeout(() => exactButtonRef.current?.focus(), 0);
                 setEditing(false);
-                requestAnimationFrame(() => exactButtonRef.current?.focus());
               }
             }}
           />

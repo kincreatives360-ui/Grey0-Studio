@@ -20,7 +20,7 @@ import { MobileAssetRow } from './assets/MobileAssetRow';
 const SHAPE_OPTIONS = ['auto', ...Object.keys(CARD_SHAPES)];
 
 export default function AssetsPanel() {
-  const mobile = useMobileInteractions();
+  const { isMobile: mobile } = useMobileInteractions();
   const isStudio = useUIStore((s) => s.nav === 'studio');
   const studioCardCount = useStudioStore((s) => {
     const shot = s.composition.shots.find((sh) => sh.id === s.composition.activeShotId) ?? s.composition.shots[0];

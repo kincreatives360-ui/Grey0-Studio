@@ -163,6 +163,7 @@ export default function DockedPanel({
 
   return (
     <motion.div
+      inert={isCollapsed}
       className={`docked-panel ${isResizing ? 'is-resizing' : ''} ${isCollapsed ? 'is-collapsed' : ''} ${className}`}
       initial={false}
       animate={animateProps}

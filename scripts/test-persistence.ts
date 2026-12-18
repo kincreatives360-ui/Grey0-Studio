@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { storeMedia, serializeMedia, resolveMedia } from '../src/lib/persistedMedia';
-import { buildScenePartial, flushSceneResult } from '../src/lib/scenePersist';
+import { buildScenePartial, flushSceneResult, isSceneDirty } from '../src/lib/scenePersist';
 import { captureProjectDocument, createProjectBundle, importProjectBundle } from '../src/lib/projectDocuments';
 import { listRecovery, readRecovery, saveRecovery } from '../src/lib/projectRecovery';
 import { useProjectConflict } from '../src/lib/projectConflict';
@@ -126,6 +126,26 @@ async function run() {
   const entries = listRecovery(active);
   assert.equal(entries.length, 1);
   assert.deepEqual(await readRecovery(entries[0]), JSON.parse(JSON.stringify(document)));
+  // Failed scene writes retain the pending edit and can be retried.
+  useSceneStore.getState().setLogo({ position: 'tr' });
+  failKey = `motion-project-${active}`;
+  assert.equal(flushSceneResult(), 'error');
+  assert.equal(isSceneDirty(), true);
+  failKey = '';
+  assert.equal(flushSceneResult(), 'saved');
+  assert.equal(isSceneDirty(), false);
+
+  // Recovery metadata failure must remove the newly written blob.
+  const blobCount = blobs.size;
+  failKey = 'motion-recovery-v1:';
+  await assert.rejects(saveRecovery(active, document));
+  assert.equal(blobs.size, blobCount);
+  assert.equal(listRecovery(active).length, 1);
+  failKey = '';
+  for (let i = 0; i < 6; i++) await saveRecovery(active, document);
+  assert.equal(listRecovery(active).length, 5);
+  assert.equal(blobs.size, blobCount + 4);
+  await assert.rejects(readRecovery({ id: 'missing', createdAt: 0 }));
   useSceneStore.getState().setLogo({ position: 'tl' });
   useProjectConflict.getState().setConflict(active);
   assert.equal(flushSceneResult(), 'error');
@@ -140,6 +160,8 @@ async function run() {
   assert.equal(useBoardStore.getState().count, 7);
 
   failDb = true;
+  await assert.rejects(saveRecovery(active, document));
+  assert.equal(listRecovery(active).length, 5);
   const before = useSceneStore.getState().assets;
   await useSceneStore.getState().replaceAssetAt(0, {
     name: 'failed.png', url: URL.createObjectURL(new Blob(['x'])), kind: 'image', blob: new Blob(['x']),

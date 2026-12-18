@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { vignette } from '../src/effects/vignette';
+import { createThreeMaterialCache, disposeThreeMaterials, dropThreeMaterials, threeMaterialsFor } from '../src/effects/adapters/three';
+
+const preview = createThreeMaterialCache();
+const exportCache = createThreeMaterialCache();
+const previewMaterials = threeMaterialsFor(vignette, 'shared-instance', preview);
+const exportMaterials = threeMaterialsFor(vignette, 'shared-instance', exportCache);
+assert.ok(previewMaterials.length > 0);
+assert.notEqual(previewMaterials[0], exportMaterials[0]);
+assert.equal(threeMaterialsFor(vignette, 'shared-instance', preview), previewMaterials);
+let previewDisposals = 0, exportDisposals = 0;
+previewMaterials.forEach((material) => material.addEventListener('dispose', () => previewDisposals++));
+exportMaterials.forEach((material) => material.addEventListener('dispose', () => exportDisposals++));
+dropThreeMaterials(new Set(), preview);
+assert.equal(preview.size, 0);
+assert.equal(previewDisposals, previewMaterials.length);
+assert.equal(exportDisposals, 0);
+assert.equal(exportCache.size, 1);
+disposeThreeMaterials(exportCache);
+disposeThreeMaterials(exportCache);
+assert.equal(exportDisposals, exportMaterials.length);
+console.log('Renderer material ownership and disposal checks passed.');

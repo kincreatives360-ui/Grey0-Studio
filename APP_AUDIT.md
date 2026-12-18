@@ -76,3 +76,32 @@ The Vite production build succeeded with a chunk-size warning. The main chunk wa
 | Local browser | Studio and Classic visible; navigation between them checked |
 
 Findings marked P1/P2 are source-derived unless noted otherwise. The reproduction steps are proposed checks and have not all been executed. No application code was changed during this audit.
+
+## Phase 4 verification
+
+The browser acceptance suite covers desktop and touch project workflows, Studio PNG download and render cancellation, keyboard controls and modal focus, reduced motion, six renderer snapshots, and a 100-layer performance fixture. Setup and budgets are documented in [tests/browser/README.md](tests/browser/README.md).
+
+Browser acceptance passed 11/11 on Windows Chrome. TypeScript, reference, keyframe, Studio runtime, persistence, editor-control and app checks passed. The production build passed with the existing large-chunk warning. Visual baselines and performance measurements are specific to the tested browser and graphics environment. Full video codec and GPU-memory coverage remain outside this suite.
+
+## Phase 5 — Rendering and performance
+
+The production preview was profiled with `npm run profile:browser` after `npm run build`. The local Chrome runs used software WebGL and reduced motion. Shell timing measures the editor tab becoming visible. Canvas timing measures the first visible canvas, which can precede completed GPU work. Timings varied substantially between runs and do not establish a reliable speedup.
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Main JavaScript chunk, minified | 1,259,960 B | 771,968 B |
+| Total JavaScript, minified | 4,902,306 B | 4,904,714 B |
+| Studio initial JavaScript, encoded | 866,628 B | 865,263 B |
+| Library initial JavaScript, encoded | 834,429 B | 831,469 B |
+| Studio cold shell / canvas | 11,920 / 13,948 ms | 3,069 / 3,223 ms |
+| Studio warm shell / canvas | 8,212 / 10,101 ms | 2,602 / 2,644 ms |
+
+Desktop and mobile editors now load separately. The smaller entry chunk has a modest effect on initial bytes because desktop and shared graphics dependencies still load on entry. The export and Three chunks remain large. Total output increased slightly from chunk splitting.
+
+Three post-processing materials now belong to each renderer. Disabled effects and renderer teardown release their materials without affecting another preview or export. `npm run test:render-resources` checks ownership and disposal. The browser resource test repeatedly adds and removes 100 Studio layers and checks that texture and geometry counters stabilize. WebGL counters do not measure all driver allocations.
+
+The shared orbit fixture compares Pixi, Three and Studio at the same dimensions, duration, image and frames. It checks foreground overlap, color difference and motion. The existing visual suite also checks each renderer’s preview against its PNG capture. This is representative coverage and does not establish parity for every effect or 3D material.
+
+One 100-layer Studio run measured 13.7 ms p95 render submission time, 83.3 ms p95 animation-frame interval, 726 ms for three PNG captures and approximately 49 MiB of JavaScript heap. The development-server shell took 25.4 seconds on a cold run. Its startup budget is 60 seconds to accommodate on-demand compilation. Use the production preview profiler for deployment measurements.
+
+The spatial scanner reports `carousel-r05` and `carousel-r17` at distance 0.0079. `npm run test:preset-motion` samples the actual transforms over a loop and measures maximum roll of 0° and 15° respectively. The presets use different easing and spacing, so both remain available. The nearest Ring pair scores 0.026.

@@ -1,8 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import MobileEditor from '@/components/MobileEditor';
-import DesktopEditor from '@/components/DesktopEditor';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import EditorLoadingSkeleton from '@/components/EditorLoadingSkeleton';
 import AudioSyncManager from '@/components/AudioSyncManager';
 import EditorErrorBoundary from '@/components/EditorErrorBoundary';
@@ -11,6 +9,7 @@ import { flushSceneResult, startSceneAutosave } from '@/lib/scenePersist';
 import { flushThreeDResult, startThreeDAutosave } from '@/lib/three3dPersist';
 import { flushStudioResult, readProjectStudio, startStudioAutosave } from '@/lib/studioPersist';
 import { useStudioStore } from '@/store/useStudioStore';
+import { useSceneStore } from '@/store/useSceneStore';
 import { useHistoryStore } from '@/store/useHistoryStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -20,6 +19,9 @@ import { flushWorkspace, startWorkspaceAutosave } from '@/lib/workspacePersist';
 import ProjectConflictBanner from '@/components/ProjectConflictBanner';
 import { captureProjectDocument } from '@/lib/projectDocuments';
 import { saveRecovery } from '@/lib/projectRecovery';
+
+const MobileEditor = lazy(() => import('@/components/MobileEditor'));
+const DesktopEditor = lazy(() => import('@/components/DesktopEditor'));
 
 // The desktop shell is a five-column grid whose four fixed columns need
 // 64 + 296 + 280 + 280 = 920px before the stage — minmax(0, 1fr) — gets ANY
@@ -59,6 +61,16 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
   const nav = useUIStore((s) => s.nav);
   const projectId = useProjectStore((s) => s.activeId);
   useMultiTabSync();
+
+  // Respect the motion preference on entry and when it changes. Playback can
+  // still be started explicitly by the user.
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => { if (preference.matches) useSceneStore.getState().setPlaying(false); };
+    sync();
+    preference.addEventListener('change', sync);
+    return () => preference.removeEventListener('change', sync);
+  }, []);
 
   // Sync URL pathname -> store on mount and browser back/forward (popstate).
   useEffect(() => {
@@ -155,7 +167,9 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
     <EditorErrorBoundary>
       <ProjectConflictBanner />
       <AudioSyncManager />
-      {mode === 'mobile' ? <MobileEditor /> : <DesktopEditor />}
+      <Suspense fallback={<EditorLoadingSkeleton />}>
+        {mode === 'mobile' ? <MobileEditor /> : <DesktopEditor />}
+      </Suspense>
       {children}
     </EditorErrorBoundary>
   );

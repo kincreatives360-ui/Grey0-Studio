@@ -153,7 +153,7 @@ export function initialSceneState() {
     frame: 0,
     fps: 30,
     duration: 8,
-    playing: true, // autoplay loop by default
+    playing: typeof window === 'undefined' || !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
 
     aspect: '3:4',
     width: initDims.width,

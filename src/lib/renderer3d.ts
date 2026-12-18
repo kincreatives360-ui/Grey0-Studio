@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { getTemplate, layerCountFor } from '@/templates';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getEffect } from '@/effects';
-import { applyThreeUniforms, disposeThreeMaterials, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
+import { applyThreeUniforms, createThreeMaterialCache, disposeThreeMaterials, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
 import { resolveEasing } from '@/lib/easing';
 import { assetIndexForSlot, clamp, hash2, lerp } from '@/lib/motion';
 import { loadImage } from '@/lib/textureLoad';
@@ -59,6 +59,7 @@ export type { Slot3D };
 // depth buffer and RGBA render target; a full-screen compositor then applies
 // timeline order, opacity, fades and blend modes before the HUD/export pass.
 export class SceneRenderer3D implements IRenderer {
+  private fxMaterials = createThreeMaterialCache();
   onDirty?: () => void;   // preview loop hooks this to redraw once after async loads
   private renderer!: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -196,7 +197,7 @@ export class SceneRenderer3D implements IRenderer {
       this.composeQuad?.geometry.dispose();
       this.composeQuad?.material.dispose();
       this.fxQuad?.geometry.dispose();
-      disposeThreeMaterials();
+      disposeThreeMaterials(this.fxMaterials);
       this.outputQuad?.geometry.dispose();
       this.outputQuad?.material.dispose();
       this.composeScene.clear();
@@ -3239,7 +3240,6 @@ export class SceneRenderer3D implements IRenderer {
       const totalFramesForFx = Math.max(1, Math.round(s.duration * s.fps));
       const liveFxKeys = new Set<string>();
       for (const active of s.effects) {
-        liveFxKeys.add(`${active.instanceId}:${active.effectId}`);
         if (!active.enabled) continue;
         if (active.scope?.startsWith('track:')) {
           const tid = active.scope.slice(6);
@@ -3249,8 +3249,9 @@ export class SceneRenderer3D implements IRenderer {
         }
         const def = getEffect(active.effectId);
         if (!def) continue;
+        liveFxKeys.add(`${active.instanceId}:${active.effectId}`);
         try {
-          const materiais = threeMaterialsFor(def, active.instanceId);
+          const materiais = threeMaterialsFor(def, active.instanceId, this.fxMaterials);
           for (let i = 0; i < materiais.length; i++) {
             const material = materiais[i];
             applyThreeUniforms(material, def, active.values, fxCtx, i);
@@ -3263,7 +3264,7 @@ export class SceneRenderer3D implements IRenderer {
           }
         } catch { /* a shader that will not compile must not take the scene down */ }
       }
-      dropThreeMaterials(liveFxKeys);
+      dropThreeMaterials(liveFxKeys, this.fxMaterials);
 
       this.outputQuad.material.uniforms.map.value = read.texture;
       this.renderer.setRenderTarget(null);
@@ -3504,12 +3505,12 @@ export class SceneRenderer3D implements IRenderer {
     this.composeQuad?.material.dispose();
     this.composeQuad = null as any;
     this.fxQuad?.geometry.dispose();
-    this.fxQuad?.material.dispose();
+    // The quad borrows its material from the output pass, DoF, or the effect cache.
     this.fxQuad = null as any;
     this.outputQuad?.geometry.dispose();
     this.outputQuad?.material.dispose();
     this.outputQuad = null as any;
-    disposeThreeMaterials();
+    disposeThreeMaterials(this.fxMaterials);
     this.cardPlaneGeometry.dispose();
     this.cardBodyGeometry.dispose();
     this.bentCardGeometries.forEach((geometry) => geometry.dispose());

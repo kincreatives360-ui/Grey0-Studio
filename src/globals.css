@@ -6232,6 +6232,13 @@ button.sval { border: 0; cursor: text; }
   pointer-events: auto;
 }
 
+@media (hover: none), (pointer: coarse) {
+  .pj-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .pj-act {
   width: 28px;
   height: 28px;
