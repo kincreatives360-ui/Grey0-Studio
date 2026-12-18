@@ -1,6 +1,7 @@
 import { useSceneStore, type SceneState } from '@/store/useSceneStore';
 import { writeProjectScene } from './projects';
 import { markPending, markSaved, markSaveError, markSettled } from './saveStatus';
+import { isStoredMedia, serializeMedia } from './persistedMedia';
 
 // Client-side scene persistence. Settings live in localStorage; uploaded media
 // bytes live in IndexedDB (see lib/assetDb). A refresh restores the full working
@@ -19,7 +20,7 @@ export const CURRENT_SCENE_SCHEMA_VERSION = 2;
 // and separately-stored custom presets. Uploaded assets keep only metadata; their
 // url is rebuilt from IndexedDB on load, so a dead blob: string is never saved.
 export function buildScenePartial(s: SceneState) {
-  return {
+  return serializeMedia({
     schemaVersion: CURRENT_SCENE_SCHEMA_VERSION,
     // Motion tracks are the source of truth for what animates; the flat
     // activeTemplateId/values/easing triple below is the active track's
@@ -40,19 +41,18 @@ export function buildScenePartial(s: SceneState) {
     safeArea: s.safeArea,
     safeZoneMode: s.safeZoneMode,
     studioLighting: s.studioLighting,
-    // blob-backed logo/background images aren't persisted (they'd be dead on
-    // reload); remote/color backgrounds and logos restore normally.
-    background: s.background.imageUrl?.startsWith('blob:')
+    // Registered uploads are converted to durable references by serializeMedia.
+    background: s.background.imageUrl?.startsWith('blob:') && !isStoredMedia(s.background.imageUrl)
       ? { ...s.background, imageUrl: null }
       : s.background,
-    logo: s.logo.url?.startsWith('blob:') ? { ...s.logo, url: null } : s.logo,
-    audioUrl: s.audioUrl?.startsWith('blob:') ? null : s.audioUrl,
+    logo: s.logo.url?.startsWith('blob:') && !isStoredMedia(s.logo.url) ? { ...s.logo, url: null } : s.logo,
+    audioUrl: s.audioUrl?.startsWith('blob:') && !isStoredMedia(s.audioUrl) ? null : s.audioUrl,
     cardShape: s.cardShape,
     videoEnd: s.videoEnd,
     effects: s.effects,
     captions: s.captions,
     assets: s.assets.map((a) => (a.origin === 'upload' ? { ...a, url: '' } : a)),
-  };
+  });
 }
 
 export type ScenePartial = ReturnType<typeof buildScenePartial>;

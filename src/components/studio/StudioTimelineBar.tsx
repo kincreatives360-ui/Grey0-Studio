@@ -59,6 +59,31 @@ export default function StudioTimelineBar({
     setLayerKeyframe(selectedLayer.id, kfProp, clampedFrame, val);
   };
 
+  // In sequence scope, show all shots' layers with their local frame positions
+  const getLayersForTimeline = () => {
+    if (playbackScope === 'sequence') {
+      const layers: Array<{ layer: typeof selectedLayer; shotId: string; shotName: string; offset: number }> = [];
+      for (const seg of seqTimeline.segments) {
+        if (seg.kind === 'shot' && seg.shotId) {
+          const s = composition.shots.find((sh) => sh.id === seg.shotId);
+          if (s) {
+            for (const layer of s.layers) {
+              layers.push({ layer, shotId: s.id, shotName: s.name, offset: seg.startFrame });
+            }
+          }
+        }
+      }
+      return layers;
+    }
+    // Shot scope - only active shot's layers
+    if (shot) {
+      return shot.layers.map((layer) => ({ layer, shotId: shot.id, shotName: shot.name, offset: 0 }));
+    }
+    return [];
+  };
+
+  const timelineLayers = getLayersForTimeline();
+
   return (
     <footer className="st-timeline" aria-label="Shot Timeline">
       <div className="st-tl-transport">
@@ -185,36 +210,40 @@ export default function StudioTimelineBar({
           }}
         />
       ) : (
-        shot && shot.layers.length > 0 && (
+        timelineLayers.length > 0 && (
           <div className="st-tl-lanes">
-            {shot.layers.map((layer) => {
+            {timelineLayers.map(({ layer, shotId, shotName, offset }) => {
               const allKfs = Object.entries(layer.keyframes ?? {}).flatMap(([prop, list]) =>
                 (list ?? []).map((k) => ({ ...k, prop: prop as StudioKeyframeProp })),
               );
               return (
                 <div
-                  key={layer.id}
+                  key={`${shotId}-${layer.id}`}
                   className={`st-tl-lane ${selectedLayerId === layer.id ? 'is-selected' : ''}`}
                   onClick={() => selectLayer(layer.id, null)}
                 >
-                  <span className="st-tl-lane-name">{layer.name}</span>
+                  <span className="st-tl-lane-name">
+                    {playbackScope === 'sequence' && shotName !== composition.shots[0]?.name ? `${shotName} › ` : ''}
+                    {layer.name}
+                  </span>
                   <div className="st-tl-lane-track">
                     <span className="st-tl-lane-bar" />
                     {allKfs.map((kf) => {
-                      const leftPct = (kf.frame / Math.max(1, totalFrames - 1)) * 100;
+                      const globalFrame = kf.frame + offset;
+                      const leftPct = (globalFrame / Math.max(1, totalFrames - 1)) * 100;
                       return (
                         <button
-                          key={kf.id}
+                          key={`${shotId}-${kf.id}`}
                           type="button"
                           className={`st-kf-diamond ${selectedKfId === kf.id ? 'is-active' : ''}`}
                           style={{ left: `${leftPct}%` }}
-                          title={`${kf.prop} @ frame ${kf.frame} = ${kf.value}`}
+                          title={`${shotName} › ${layer.name} › ${kf.prop} @ frame ${kf.frame} (global ${globalFrame}) = ${kf.value}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             selectLayer(layer.id, null);
                             setKfProp(kf.prop);
                             setSelectedKfId(kf.id);
-                            onScrub(kf.frame);
+                            onScrub(globalFrame);
                           }}
                         />
                       );

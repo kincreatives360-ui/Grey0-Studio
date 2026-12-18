@@ -1,5 +1,6 @@
 'use client';
 
+import { Trash2 } from 'lucide-react';
 import type { StudioLayer, StudioMaskConfig, StudioMaskKind } from '@/lib/studio';
 import { useStudioStore } from '@/store/useStudioStore';
 import { ControlRow } from '@/components/Controls';
@@ -8,6 +9,7 @@ import AppDropdown from '@/components/AppDropdown';
 
 interface Props {
   layer: StudioLayer;
+  onRemove?: () => void;
 }
 
 const DEFAULT_MASK: StudioMaskConfig = {
@@ -24,7 +26,7 @@ const DEFAULT_MASK: StudioMaskConfig = {
   portalOffset: 0,
 };
 
-export default function StudioMaskSection({ layer }: Props) {
+export default function StudioMaskSection({ layer, onRemove }: Props) {
   const composition = useStudioStore((s) => s.composition);
   const updateLayer = useStudioStore((s) => s.updateLayer);
 
@@ -40,7 +42,26 @@ export default function StudioMaskSection({ layer }: Props) {
 
   return (
     <>
-      <CollapsibleSection title="Masking" defaultOpen={mask.enabled}>
+      <CollapsibleSection
+        title="Masking"
+        defaultOpen={mask.enabled || Boolean(onRemove)}
+        headerAction={
+          onRemove ? (
+            <button
+              type="button"
+              className="st-tree-act danger"
+              title="Remove Masking tool"
+              aria-label="Remove Masking tool"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemove();
+              }}
+            >
+              <Trash2 size={12} />
+            </button>
+          ) : undefined
+        }
+      >
         <div className="ctl-row">
           <label className="ctl-label">Type</label>
           <AppDropdown

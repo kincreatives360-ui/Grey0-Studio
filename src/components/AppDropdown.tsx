@@ -81,11 +81,15 @@ export default function AppDropdown({
     if (!open) return;
     updatePosition();
     const onResize = () => updatePosition();
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) return;
+      updatePosition();
+    };
     window.addEventListener('resize', onResize);
-    window.addEventListener('scroll', onResize, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('scroll', onResize, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, flatOptions.length]);
 
@@ -185,12 +189,15 @@ export default function AppDropdown({
     };
   }, [open, flatOptions]);
 
-  // Scroll the selected item into view when menu opens
+  // Scroll the selected item into view only when the menu opens
   useEffect(() => {
-    if (!open || !menuRef.current) return;
-    const activeEl = menuRef.current.querySelector<HTMLElement>('.app-dd-item.is-selected');
-    activeEl?.scrollIntoView({ block: 'nearest' });
-  }, [open, menuPos]);
+    if (!open) return;
+    const raf = requestAnimationFrame(() => {
+      const activeEl = menuRef.current?.querySelector<HTMLElement>('.app-dd-item.is-selected');
+      activeEl?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
 
   const handleSelect = (opt: AppDropdownOption) => {
     if (opt.disabled) return;

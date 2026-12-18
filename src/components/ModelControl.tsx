@@ -6,7 +6,7 @@ import { use3DStore, defaultModelFor } from '@/store/use3DStore';
 import { ControlRow } from './Controls';
 import RotationBall from './RotationBall';
 import type { ControlDef } from '@/lib/types';
-import { swapBlobUrl } from '@/lib/blobUrl';
+import { uploadProjectMedia } from '@/lib/uploadMedia';
 import CollapsibleSection from './CollapsibleSection';
 
 const scaleDef: ControlDef = { key: 'scale', label: 'Scale', type: 'slider', min: 0.1, max: 4, step: 0.05, default: 1 };
@@ -30,8 +30,10 @@ export default function ModelControl() {
 
   const onFile = (f: File | undefined) => {
     if (!f) return;
-    const url = swapBlobUrl(model.url, URL.createObjectURL(f));
-    setModelUrl(url, f.name);
+    void uploadProjectMedia(f, (url) => {
+      if (use3DStore.getState().effectId !== effectId) { URL.revokeObjectURL(url); return; }
+      setModelUrl(url, f.name);
+    });
   };
 
   return (
@@ -72,7 +74,7 @@ export default function ModelControl() {
           {model.name ? `↑ ${model.name}` : 'Upload .glb…'}
         </button>
         {model.url && (
-          <button type="button" className="mc-reset-model" onClick={() => setModelUrl(swapBlobUrl(model.url, null), null)}>Use default model</button>
+          <button type="button" className="mc-reset-model" onClick={() => setModelUrl(null, null)}>Use default model</button>
         )}
       </div>
     </CollapsibleSection>

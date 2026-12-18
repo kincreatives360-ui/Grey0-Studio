@@ -4,14 +4,6 @@ import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react'
 import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type, Sparkles, Camera } from 'lucide-react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import AssetsPanel from '@/components/AssetsPanel';
-
-type LeftPanelTab = 'library' | 'canvas' | 'text';
-
-const PANEL_SPRING: Transition = {
-  type: 'spring',
-  visualDuration: 0.36,
-  bounce: 0.14,
-};
 import BackgroundFill from '@/components/BackgroundFill';
 import BoardExportBar from '@/components/BoardExportBar';
 import BoardPanel from '@/components/BoardPanel';
@@ -40,23 +32,22 @@ import HeadingInspector from '@/components/HeadingInspector';
 import MaskControls from '@/components/MaskControls';
 import SceneColorsPanel from '@/components/SceneColorsPanel';
 import { ExportIcon } from '@/components/EditorIcons';
-import { use3DStore } from '@/store/use3DStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useStudioStore } from '@/store/useStudioStore';
-import { useProjectStore } from '@/store/useProjectStore';
-import {
-  flushStudio,
-  getStudioSaveTarget,
-  readProjectStudio,
-  setStudioSaveTarget,
-  startStudioAutosave,
-} from '@/lib/studioPersist';
 import { getRendererInstance } from '@/lib/rendererInstance';
 import { useWebStore } from '@/store/useWebStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { DESKTOP_LAYOUT_VERSION, resolveDesktopPanelState, resolveInspectorTab, type InspectorTab } from '@/lib/editorWorkspace';
 import AppTour from '@/components/AppTour';
 import SaveStatusIndicator from '@/components/SaveStatusIndicator';
+
+type LeftPanelTab = 'library' | 'canvas' | 'text';
+
+const PANEL_SPRING: Transition = {
+  type: 'spring',
+  visualDuration: 0.36,
+  bounce: 0.14,
+};
 
 const ExportDialog = lazy(() => import('@/components/ExportDialog'));
 const ThreeStage3D = lazy(() => import('@/components/ThreeStage3D'));
@@ -68,7 +59,6 @@ const StudioOutliner = lazy(() => import('@/components/studio/StudioOutliner'));
 const StudioViewport = lazy(() => import('@/components/studio/StudioViewport'));
 const StudioNodeGraph = lazy(() => import('@/components/studio/StudioNodeGraph'));
 const StudioInspector = lazy(() => import('@/components/studio/StudioInspector'));
-const StudioShotBar = lazy(() => import('@/components/studio/StudioShotBar'));
 const StudioTemplateModal = lazy(() => import('@/components/studio/StudioTemplateModal'));
 const StudioExportModal = lazy(() => import('@/components/studio/StudioExportModal'));
 
@@ -89,8 +79,6 @@ export default function DesktopEditor() {
   const selectedCardId = useSceneStore((s) => s.selectedCardId);
 
   const studioViewMode = useStudioStore((s) => s.viewMode);
-  const loadTemplateIntoActiveShot = useStudioStore((s) => s.loadTemplateIntoActiveShot);
-  const activeProjectId = useProjectStore((s) => s.activeId);
 
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [studioTemplatesOpen, setStudioTemplatesOpen] = useState(false);
@@ -113,43 +101,6 @@ export default function DesktopEditor() {
       window.removeEventListener('keydown', onKey);
     };
   }, [moreOpen]);
-
-  // Hydrate Studio composition & start autosave when in Studio mode
-  useEffect(() => {
-    if (!isStudio) return;
-    const targetId = activeProjectId ?? getStudioSaveTarget() ?? 'default';
-    const existing = readProjectStudio(targetId);
-    if (existing) {
-      const currentComp = useStudioStore.getState().composition;
-      let isSameContent = false;
-      try {
-        isSameContent = JSON.stringify(currentComp) === JSON.stringify(existing);
-      } catch {
-        isSameContent = false;
-      }
-      if (!isSameContent) {
-        useStudioStore.getState().loadComposition(existing);
-      }
-      setStudioSaveTarget(targetId, existing);
-    } else {
-      const comp = useStudioStore.getState().composition;
-      const shot = comp.shots.find((s) => s.id === comp.activeShotId) ?? comp.shots[0];
-      if (shot && shot.layers.length === 0 && shot.frames.length === 0) {
-        loadTemplateIntoActiveShot('orbit-01');
-      }
-      setStudioSaveTarget(targetId, useStudioStore.getState().composition);
-    }
-    const stopAutosave = startStudioAutosave();
-    const onBeforeUnload = () => {
-      flushStudio();
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      flushStudio();
-      stopAutosave();
-    };
-  }, [isStudio, activeProjectId, loadTemplateIntoActiveShot]);
 
   const switchEditorMode = useCallback((mode: 'library' | 'studio') => {
     setNav(mode);
@@ -690,11 +641,7 @@ export default function DesktopEditor() {
               <Timeline
                 showExport={false}
                 extra={
-                  isStudio ? (
-                    <Suspense fallback={null}>
-                      <StudioShotBar />
-                    </Suspense>
-                  ) : isWeb ? (
+                  isWeb ? (
                     <WebSourceBar />
                   ) : isBoard ? (
                     <BoardExportBar />
@@ -881,11 +828,7 @@ export default function DesktopEditor() {
           <Timeline
             showExport={false}
             extra={
-              isStudio ? (
-                <Suspense fallback={null}>
-                  <StudioShotBar />
-                </Suspense>
-              ) : isWeb ? (
+              isWeb ? (
                 <WebSourceBar />
               ) : isBoard ? (
                 <BoardExportBar />

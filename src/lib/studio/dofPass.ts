@@ -36,7 +36,7 @@ const DOF_FRAG = /* glsl */ `
     float coc = abs(depth - uFocusDist) / max(120.0, uFocusDist);
     float radiusPx = clamp(coc * blurScale * 14.0, 0.0, 22.0);
 
-    if (radiusPx < 0.35) {
+    if (radiusPx < 0.15) {
       gl_FragColor = center;
       return;
     }
@@ -44,15 +44,19 @@ const DOF_FRAG = /* glsl */ `
     vec2 texel = 1.0 / max(uResolution, vec2(1.0));
     vec2 shapeScale = uBokehShape > 1.5 ? vec2(0.58, 1.55) : vec2(1.0, 1.0);
 
+    // Interleaved gradient noise per pixel to break spiral/ring banding
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float angleJitter = ign * 6.2831853;
+
     vec4 acc = center;
     float totalW = 1.0;
 
-    // 16-tap golden-angle optical bokeh spiral
+    // 32-tap golden-angle optical bokeh spiral with stochastic phase jitter
     const float GOLDEN_ANGLE = 2.39996323;
-    for (int i = 1; i <= 16; i++) {
+    for (int i = 1; i <= 32; i++) {
       float fi = float(i);
-      float r = sqrt(fi / 16.0) * radiusPx;
-      float theta = fi * GOLDEN_ANGLE;
+      float r = sqrt((fi - 0.5 + ign * 0.5) / 32.0) * radiusPx;
+      float theta = fi * GOLDEN_ANGLE + angleJitter;
       if (uBokehShape > 0.5 && uBokehShape < 1.5) {
         // Hexagonal aperture shaping
         float sector = mod(theta, 1.0471975) - 0.5235987;
@@ -67,7 +71,9 @@ const DOF_FRAG = /* glsl */ `
       totalW += highlightW;
     }
 
-    gl_FragColor = acc / totalW;
+    vec4 bokeh = acc / totalW;
+    float nearFocusMix = smoothstep(0.15, 1.5, radiusPx);
+    gl_FragColor = mix(center, bokeh, nearFocusMix);
   }
 `;
 

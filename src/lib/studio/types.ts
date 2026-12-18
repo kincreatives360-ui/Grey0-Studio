@@ -1,4 +1,5 @@
 import type { BlendMode, Keyframe } from '@/lib/tracks';
+import type { TrackTransitionSpec } from '@/lib/transitions';
 import type { CardMaterialConfig } from '@/lib/materials/types';
 import type { CustomMaterialPreset } from '@/lib/materials/customShader';
 import type { BehaviorInstance } from '@/lib/behaviors/types';
@@ -150,6 +151,9 @@ export interface StudioLayer {
   mask?: StudioMaskConfig;
   /** Stackable modular behaviors evaluated in order. */
   behaviors: BehaviorInstance[];
+  /** Optional entrance & exit animations (from Classic Transitions). */
+  entrance?: TrackTransitionSpec;
+  exit?: TrackTransitionSpec;
   /** Optional per-property numeric keyframes (x, y, z, rx, ry, rz, scale, opacity). */
   keyframes?: Record<string, Keyframe<number>[]>;
   /** Synced node subgraph backing this layer for Dual-View Graph Mode. */

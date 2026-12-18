@@ -8,7 +8,6 @@ import { useSceneStore } from '@/store/useSceneStore';
 import { isOn } from '@/three3d/asciiControls';
 import type { CameraRig } from '@/three3d/cameraRig';
 import { setRendererInstance } from '@/lib/rendererInstance';
-import { startThreeDAutosave } from '@/lib/three3dPersist';
 import type { IRenderer } from '@/lib/rendererTypes';
 import ViewGizmo from './ViewGizmo';
 import SafeZoneOverlay from './SafeZoneOverlay';
@@ -102,9 +101,7 @@ export default function ThreeStage3D() {
     };
     setRendererInstance(threeRenderer);
 
-    const stopThreeDAutosave = startThreeDAutosave();
     return () => {
-      stopThreeDAutosave();
       setRendererInstance(null);
       threeEngineRef.current = null;
       setRig(null);

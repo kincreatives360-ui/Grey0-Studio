@@ -4776,11 +4776,16 @@ select.field:focus-visible {
   color: var(--fg);
 }
 
+.compact-timeline-container {
+  container-type: inline-size;
+}
+
 .compact-tl-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: clamp(4px, 0.8vw, 8px);
   width: 100%;
+  min-width: 0;
   padding: 14px 12px 8px 12px;
   box-sizing: border-box;
   min-height: 50px;
@@ -4806,12 +4811,23 @@ select.field:focus-visible {
 }
 
 .compact-time-readout {
-  min-width: 86px;
+  min-width: 0;
+  flex-shrink: 1;
+  white-space: nowrap;
   background: var(--card-inset);
-  padding: 4px 8px;
+  padding: 4px clamp(5px, 0.8vw, 8px);
   border-radius: var(--r-seg, 6px);
   border: 1px solid var(--line);
   text-align: center;
+  font-size: clamp(10px, 1.05vw, 12px);
+}
+
+@container (max-width: 520px) {
+  .compact-time-frame { display: none; }
+}
+
+@container (max-width: 400px) {
+  .compact-time-total { display: none; }
 }
 
 .compact-dur-field {

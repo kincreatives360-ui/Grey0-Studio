@@ -7,7 +7,10 @@ import EditorLoadingSkeleton from '@/components/EditorLoadingSkeleton';
 import AudioSyncManager from '@/components/AudioSyncManager';
 import EditorErrorBoundary from '@/components/EditorErrorBoundary';
 import { sectionFromPathname } from '@/lib/navSections';
-import { startSceneAutosave } from '@/lib/scenePersist';
+import { flushSceneResult, startSceneAutosave } from '@/lib/scenePersist';
+import { flushThreeDResult, startThreeDAutosave } from '@/lib/three3dPersist';
+import { flushStudioResult, readProjectStudio, startStudioAutosave } from '@/lib/studioPersist';
+import { useStudioStore } from '@/store/useStudioStore';
 import { useHistoryStore } from '@/store/useHistoryStore';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -49,6 +52,8 @@ function useViewportMode(): ViewportMode | 'pending' {
  */
 export default function EditorShell({ children }: { children?: React.ReactNode }) {
   const mode = useViewportMode();
+  const nav = useUIStore((s) => s.nav);
+  const projectId = useProjectStore((s) => s.activeId);
   useMultiTabSync();
 
   // Sync URL pathname -> store on mount and browser back/forward (popstate).
@@ -67,11 +72,37 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
     useProjectStore.getState().bootstrap();
     const stopHistory = useHistoryStore.getState().start();
     const stopAutosave = startSceneAutosave();
+    const stopThreeD = startThreeDAutosave();
+    const stopStudio = startStudioAutosave();
+    const flush = () => {
+      flushSceneResult();
+      flushThreeDResult();
+      flushStudioResult();
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
       stopHistory();
       stopAutosave();
+      stopThreeD();
+      stopStudio();
     };
   }, []);
+
+  useEffect(() => {
+    if (nav !== 'studio' || !projectId || readProjectStudio(projectId)) return;
+    const studio = useStudioStore.getState();
+    const shot = studio.composition.shots.find((s) => s.id === studio.composition.activeShotId);
+    if (shot && shot.layers.length === 0 && shot.frames.length === 0) {
+      studio.loadTemplateIntoActiveShot('orbit-01');
+    }
+  }, [nav, projectId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

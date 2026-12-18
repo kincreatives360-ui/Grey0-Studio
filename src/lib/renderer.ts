@@ -7,20 +7,11 @@ if (PIXI.deprecation) {
 import type { LayerTransform } from '@/lib/types';
 import { getTemplate, layerCountFor } from '@/templates';
 import { getEffect, effectDefaults } from '@/effects';
-import { applyPixiUniforms, clearPixiFilterCache, dropPixiFilters, pixiFilterFor, pixiFiltersFor } from '@/effects/adapters/pixi';
+import { applyPixiUniforms, clearPixiFilterCache, dropPixiFilters, pixiFiltersFor } from '@/effects/adapters/pixi';
 import { useSceneStore, type SceneState } from '@/store/useSceneStore';
 import { resolveEasing } from '@/lib/easing';
 import { assetIndexForSlot, clamp, hash2, lerp } from '@/lib/motion';
-import {
-  DEFAULT_KINETIC_SETTINGS,
-  resolveTrackTime,
-  resolveTrackKeyframeState,
-  trackAssetIndices,
-  trackWindow,
-  type KineticMode,
-  type KineticPreset,
-  type MotionTrack,
-} from '@/lib/tracks';
+import { DEFAULT_KINETIC_SETTINGS, resolveTrackTime, resolveTrackKeyframeState, trackAssetIndices, trackWindow, type MotionTrack } from '@/lib/tracks';
 import { applyEntrance2D, applyExit2D, buildTransformLifecycle } from '@/lib/transitions';
 import { cardAspectFor, coverCrop, cropKey, type CropFocus } from '@/lib/crop';
 import { advanceVideoForExport, createCardVideo, isVideoSource, prepareVideoForSequentialExport, whenVideoReady } from '@/lib/videoTexture';
@@ -28,20 +19,9 @@ import { advancedRasterSize, gradientRasterMaxEdge, gradientSignature, normalize
 import type { CardSlotBounds } from '@/lib/rendererTypes';
 import { resolveCardOverrides } from '@/lib/cardOverrides';
 import { applySecondaryDynamics2D, morphPose2D, resolveMorphWindow } from '@/lib/morph';
-import { parseHexColor, type RawKineticUnit, layoutKineticUnits } from '@/lib/textLayout';
+import { parseHexColor, layoutKineticUnits } from '@/lib/textLayout';
 import { applyKineticModifiers, sampleTextCharacter } from '@/lib/textCharacterAnimations';
-import {
-  SPRITE_BASE,
-  PLACEHOLDER_FILL,
-  PLACEHOLDER_LABEL,
-  type Slot,
-  taperCorners,
-  type KineticUnitRT,
-  type TrackRT,
-  getMeasureCtx,
-  scaleTint,
-  makePlaceholderTexture,
-} from '@/lib/renderer2d/helpers';
+import { SPRITE_BASE, PLACEHOLDER_FILL, PLACEHOLDER_LABEL, type Slot, taperCorners, type TrackRT, scaleTint, makePlaceholderTexture } from '@/lib/renderer2d/helpers';
 
 
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useUIStore } from '@/store/useUIStore';
 
 type Step = { title: string; body: string; selector: string };

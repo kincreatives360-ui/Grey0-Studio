@@ -7,9 +7,10 @@ import { useSceneStore } from '@/store/useSceneStore';
 import { use3DStore } from '@/store/use3DStore';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useHistoryStore } from '@/store/useHistoryStore';
-import { activeProjectId, listProjects, readProjectScene } from '@/lib/projects';
+import { listProjects, readProjectScene } from '@/lib/projects';
 import { setAutosaveTarget } from '@/lib/scenePersist';
 import { readProjectThreeD, setThreeDSaveTarget } from '@/lib/three3dPersist';
+import { restoreProjectMedia } from './restoreProjectMedia';
 import {
   STUDIO_KEY_PREFIX,
   readProjectStudio,
@@ -35,14 +36,7 @@ export function useMultiTabSync(): void {
         const stillExists = prevActive ? projects.some((p) => p.id === prevActive) : true;
         if (prevActive && !stillExists) {
           // Active project was deleted in another tab — clear save targets so we don't resurrect it.
-          setAutosaveTarget(null);
-          setThreeDSaveTarget(null);
-          setStudioSaveTarget(null);
-          const nextId = activeProjectId();
-          useProjectStore.getState().refresh();
-          if (nextId) {
-            useProjectStore.getState().open(nextId);
-          }
+          useProjectStore.getState().reconcileExternalDeletion();
         } else {
           useProjectStore.getState().refresh();
         }
@@ -65,6 +59,7 @@ export function useMultiTabSync(): void {
             useSceneStore.setState({ frame: Math.min(prevFrame, Math.max(0, useSceneStore.getState().totalFrames - 1)) });
             useHistoryStore.getState().reset();
             void useSceneStore.getState().rehydrateUploads();
+            restoreProjectMedia();
           }
         } else {
           // Another project changed - just refresh the list
@@ -84,6 +79,7 @@ export function useMultiTabSync(): void {
           if (threeD) {
             setThreeDSaveTarget(projectId, threeD);
             use3DStore.getState().hydrate3D(threeD);
+            restoreProjectMedia();
           }
         }
         return;
@@ -109,10 +105,4 @@ export function useMultiTabSync(): void {
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
-}
-
-// Toast notification for multi-tab changes (optional, requires a toast system)
-export function showMultiTabToast(message: string): void {
-  // This would integrate with your toast system
-  console.log('[MultiTab Toast]', message);
 }

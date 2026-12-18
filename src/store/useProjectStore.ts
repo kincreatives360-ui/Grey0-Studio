@@ -1,27 +1,26 @@
 import { create } from 'zustand';
 import {
-  activeProjectId,
-  createProject,
-  deleteProject,
-  duplicateProject,
-  isAssetReferencedInOtherProjects,
-  listProjects,
-  openInitialProject,
-  readProjectScene,
-  renameProject,
-  setActiveProject,
-  type ProjectMode,
-  type ProjectMeta,
+activeProjectId,
+createProject,
+deleteProject,
+duplicateProject,
+listProjects,
+openInitialProject,
+readProjectScene,
+renameProject,
+setActiveProject,
+type ProjectMode,
+type ProjectMeta,
 } from '@/lib/projects';
 import { capturePoster, copyPoster, deletePoster } from '@/lib/projectPoster';
 import { resetSaveStatus } from '@/lib/saveStatus';
 import { flushScene, flushSceneResult, setAutosaveTarget } from '@/lib/scenePersist';
 import {
-  deleteProjectThreeD,
-  flushThreeD,
-  readProjectThreeD,
-  setThreeDSaveTarget,
-  writeProjectThreeD,
+deleteProjectThreeD,
+flushThreeDResult,
+readProjectThreeD,
+setThreeDSaveTarget,
+writeProjectThreeD,
 } from '@/lib/three3dPersist';
 import {
   copyProjectStudio,
@@ -35,6 +34,7 @@ import { useSceneStore } from './useSceneStore';
 import { use3DStore, reset3DMemory } from './use3DStore';
 import { useStudioStore } from './useStudioStore';
 import { useHistoryStore } from './useHistoryStore';
+import { restoreProjectMedia } from '@/lib/restoreProjectMedia';
 
 // Any switch of the open project drops undo history: undoing across a switch
 // would write one project's scene into another.
@@ -52,6 +52,7 @@ export interface ProjectState {
   // Mount-time: resolve/create the project to open and hydrate its scene.
   bootstrap: (mode?: ProjectMode) => void;
   refresh: () => void;
+  reconcileExternalDeletion: () => void;
 
   open: (id: string) => void;
   create: (name: string, mode?: ProjectMode) => void;
@@ -73,7 +74,7 @@ function flushProject(meta: ProjectMeta | undefined): boolean {
   if (flushSceneResult() === 'error') {
     return false;
   }
-  flushThreeD();
+  if (flushThreeDResult() === 'error') return false;
   if (isStudioDirty() && !flushStudio()) {
     return false;
   }
@@ -105,6 +106,7 @@ function loadProject(meta: ProjectMeta): void {
     useStudioStore.getState().resetStudio();
   }
   setStudioSaveTarget(meta.id, studioComp);
+  restoreProjectMedia();
 }
 
 export const useProjectStore = create<ProjectState>((set, get) => ({
@@ -113,7 +115,36 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   booted: false,
   lastError: null,
 
-  refresh: () => set(() => ({ projects: listProjects(), activeId: activeProjectId() })),
+  refresh: () => set(() => ({ projects: listProjects() })),
+
+  reconcileExternalDeletion: () => {
+    const projects = listProjects();
+    const previous = get().activeId;
+    if (!previous || projects.some((p) => p.id === previous)) {
+      set({ projects });
+      return;
+    }
+    setAutosaveTarget(null);
+    setThreeDSaveTarget(null);
+    setStudioSaveTarget(null);
+    const nextId = activeProjectId() ?? projects[0]?.id;
+    const next = projects.find((p) => p.id === nextId);
+    if (next) {
+      setActiveProject(next.id);
+      loadProject(next);
+      resetHistory();
+      resetSaveStatus(next.updatedAt);
+      set({ projects, activeId: next.id, lastError: null });
+    } else {
+      useSceneStore.getState().blankScene();
+      reset3DMemory();
+      useStudioStore.getState().resetStudio();
+      resetHistory();
+      set({ projects, activeId: null });
+      try { get().create(DEFAULT_NAME); }
+      catch { set({ lastError: 'Could not create a replacement project. Check browser storage.' }); }
+    }
+  },
 
   bootstrap: (mode = '2d') => {
     if (get().booted || typeof window === 'undefined') return;
@@ -130,13 +161,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (!next) return;
     capturePoster(get().activeId);
     if (!flushProject(current)) {
-      set({ lastError: 'Storage full — could not save current Studio edits. Free up space before switching projects.' });
+      set({ lastError: 'Could not save the current project. Check browser storage before switching.' });
+      return;
+    }
+    if (!setActiveProject(id)) {
+      set({ lastError: 'Could not open the project. Check browser storage.' });
       return;
     }
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
     setStudioSaveTarget(null);
-    setActiveProject(id);
     loadProject(next);
     resetHistory();
     const list = listProjects();
@@ -148,16 +182,22 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const current = get().projects.find((p) => p.id === get().activeId);
     capturePoster(get().activeId);
     if (!flushProject(current)) {
-      set({ lastError: 'Storage full — could not save current Studio edits. Free up space before creating a project.' });
+      set({ lastError: 'Could not save the current project. Check browser storage before creating another.' });
+      return;
+    }
+    let meta: ProjectMeta;
+    try { meta = createProject(name, mode); }
+    catch {
+      set({ lastError: 'Could not create the project. Check browser storage.' });
       return;
     }
     setAutosaveTarget(null);
     setThreeDSaveTarget(null);
     setStudioSaveTarget(null);
-    const meta = createProject(name, mode);
     useSceneStore.getState().blankScene();
     setAutosaveTarget(meta.id, null);
     reset3DMemory();
+    setThreeDSaveTarget(meta.id, null);
     useStudioStore.getState().resetStudio();
     setStudioSaveTarget(meta.id, null);
     flushScene();
@@ -169,10 +209,15 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   duplicate: (id) => {
     const current = get().projects.find((p) => p.id === get().activeId);
     if (!flushProject(current)) {
-      set({ lastError: 'Storage full — could not save current Studio edits. Free up space before duplicating.' });
+      set({ lastError: 'Could not save the current project. Check browser storage before duplicating.' });
       return;
     }
-    const meta = duplicateProject(id);
+    let meta: ProjectMeta | null;
+    try { meta = duplicateProject(id); }
+    catch {
+      set({ lastError: 'Could not duplicate the project. Check browser storage.' });
+      return;
+    }
     if (!meta) return;
     copyPoster(id, meta.id);
     const sourceThreeD = readProjectThreeD(id);
@@ -196,13 +241,15 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   remove: (id) => {
     const wasActive = id === get().activeId;
+    if (!deleteProject(id)) {
+      set({ lastError: 'Could not delete the project. Check browser storage.' });
+      return;
+    }
     if (wasActive) {
       setAutosaveTarget(null);
       setThreeDSaveTarget(null);
       setStudioSaveTarget(null);
     }
-    const deletedScene = readProjectScene(id);
-    deleteProject(id);
     deleteProjectThreeD(id);
     deleteProjectStudio(id);
     deletePoster(id);
@@ -219,7 +266,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         try {
           const meta = createProject(DEFAULT_NAME, '2d');
           setAutosaveTarget(meta.id, null);
-          setThreeDSaveTarget(null);
+          setThreeDSaveTarget(meta.id, null);
           setStudioSaveTarget(meta.id, null);
           flushScene();
           set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
@@ -235,24 +282,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       resetHistory();
       resetSaveStatus(Date.now());
     }
-    set(() => ({ projects: listProjects(), activeId: activeProjectId() }));
+    set(() => ({ projects: listProjects(), activeId: wasActive ? activeProjectId() : get().activeId }));
 
-    if (deletedScene?.assets?.length) {
-      void (async () => {
-        for (const a of deletedScene.assets!) {
-          if (a.origin === 'upload') {
-            const referencedElsewhere = isAssetReferencedInOtherProjects(a.id, id);
-            if (!referencedElsewhere) {
-              // NOTE: We intentionally do NOT auto-delete the asset from IndexedDB here.
-              // There is a race condition: another tab/window could create a new project
-              // referencing this asset between the check and the delete. Instead, we leave
-              // orphaned blobs (they're small) and rely on a manual "Clean up unused uploads"
-              // action or a future reference-counting system.
-              console.debug(`Asset ${a.id} orphaned after project delete; not auto-deleted to avoid race.`);
-            }
-          }
-        }
-      })();
-    }
   },
 }));

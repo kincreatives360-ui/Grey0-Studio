@@ -26,6 +26,8 @@ export interface AssetItem {
   visible: boolean;
   kind?: 'image' | 'video';
   origin?: 'demo' | 'remote' | 'upload';
+  /** Immutable IndexedDB key. Older uploads use the asset id directly. */
+  blobId?: string;
   crop?: CropFocus;
   cardRatio?: string;
   cornerRadius?: number;

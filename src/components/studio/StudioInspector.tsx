@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Plus, Trash2, Eye, EyeOff, BookmarkPlus, Sparkles, Crosshair, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Eye, EyeOff, BookmarkPlus, Sparkles, Crosshair } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getBehaviorDef } from '@/lib/behaviors';
@@ -17,8 +17,13 @@ import StudioCardOverrideInspector from './StudioCardOverrideInspector';
 import StudioLayoutSection from './StudioLayoutSection';
 import StudioMaskSection from './StudioMaskSection';
 import StudioCustomMaterialModal from './StudioCustomMaterialModal';
+import LayerTransitionsSection from './LayerTransitionsSection';
+import ShotInspectorSection from './ShotInspectorSection';
+
+type StudioLayerToolId = 'displacement' | 'material' | 'mask' | 'transitions' | 'behaviors';
 
 export default function StudioInspector() {
+  const [addedToolsByLayer, setAddedToolsByLayer] = useState<Record<string, StudioLayerToolId[]>>({});
   const composition = useStudioStore((s) => s.composition);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectedCardIndex = useStudioStore((s) => s.selectedCardIndex);
@@ -211,6 +216,37 @@ export default function StudioInspector() {
               onChange={(val) => updateLayer(layer.id, { keep2DOverlay: val === '2d' })}
             />
           </div>
+          <div className="ctl-row">
+            <label className="ctl-label">Blend Mode</label>
+            <AppDropdown
+              ariaLabel="Layer blend mode"
+              value={layer.blend ?? 'normal'}
+              options={[
+                { value: 'normal', label: 'Normal' },
+                { value: 'screen', label: 'Screen' },
+                { value: 'multiply', label: 'Multiply' },
+                { value: 'overlay', label: 'Overlay' },
+                { value: 'add', label: 'Add (Glow)' },
+              ]}
+              onChange={(val) => updateLayer(layer.id, { blend: val as any })}
+            />
+          </div>
+          <ControlRow
+            def={{ key: '_lin', label: 'In Frame', type: 'slider', min: 0, max: Math.max(1, Math.round((shot?.durationSec ?? 6) * (composition.fps || 30)) - 1), step: 1, default: 0, unit: '' }}
+            value={layer.inFrame ?? 0}
+            onChange={(v) => {
+              const inF = Math.max(0, Math.round(Number(v)));
+              updateLayer(layer.id, { inFrame: inF, outFrame: Math.max(inF + 1, layer.outFrame) });
+            }}
+          />
+          <ControlRow
+            def={{ key: '_lout', label: 'Out Frame', type: 'slider', min: 1, max: Math.max(1, Math.round((shot?.durationSec ?? 6) * (composition.fps || 30))), step: 1, default: Math.round((shot?.durationSec ?? 6) * (composition.fps || 30)), unit: '' }}
+            value={layer.outFrame ?? Math.round((shot?.durationSec ?? 6) * (composition.fps || 30))}
+            onChange={(v) => {
+              const outF = Math.max((layer.inFrame ?? 0) + 1, Math.round(Number(v)));
+              updateLayer(layer.id, { outFrame: outF });
+            }}
+          />
         </CollapsibleSection>
 
         <div className="hairline" />
@@ -367,421 +403,327 @@ export default function StudioInspector() {
         {/* Procedural Layout Builder OR Full Deconstructed Template Parameters */}
         <StudioLayoutSection layer={layer} />
 
-        {/* Entity-Level Displacement (moves/spreads/twists the entire template as one entity) */}
-        {layer.kind === 'card-array' && (
-          <>
-            <CollapsibleSection title="Entity Displacement" defaultOpen={false}>
-              <ControlRow
-                def={{ key: '_dx', label: 'Displace X', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
-                value={layer.displacement?.x ?? 0}
-                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.x' }}
-                onChange={(v) => updateLayerDisplacement(layer.id, { x: Number(v) })}
-              />
-              <ControlRow
-                def={{ key: '_dy', label: 'Displace Y', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
-                value={layer.displacement?.y ?? 0}
-                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.y' }}
-                onChange={(v) => updateLayerDisplacement(layer.id, { y: Number(v) })}
-              />
-              <ControlRow
-                def={{ key: '_dz', label: 'Displace Z', type: 'slider', min: -1200, max: 1200, step: 5, default: 0, unit: 'px' }}
-                value={layer.displacement?.z ?? 0}
-                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.z' }}
-                onChange={(v) => updateLayerDisplacement(layer.id, { z: Number(v) })}
-              />
-              <ControlRow
-                def={{ key: '_dspr', label: 'Spread', type: 'slider', min: 0.2, max: 3, step: 0.05, default: 1 }}
-                value={layer.displacement?.spread ?? 1}
-                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.spread' }}
-                onChange={(v) => updateLayerDisplacement(layer.id, { spread: Number(v) })}
-              />
-              <ControlRow
-                def={{ key: '_dtw', label: 'Twist', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
-                value={layer.displacement?.twist ?? 0}
-                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.twist' }}
-                onChange={(v) => updateLayerDisplacement(layer.id, { twist: Number(v) })}
-              />
-            </CollapsibleSection>
-            <div className="hairline" />
-          </>
-        )}
+        {(() => {
+          const added = addedToolsByLayer[layer.id] ?? [];
+          const hasDisp =
+            layer.kind === 'card-array' &&
+            Boolean(
+              layer.displacement &&
+                (layer.displacement.x !== 0 ||
+                  layer.displacement.y !== 0 ||
+                  layer.displacement.z !== 0 ||
+                  layer.displacement.spread !== 1 ||
+                  layer.displacement.twist !== 0)
+            );
+          const hasMat = Boolean((layer.material && layer.material.id !== 'none') || layer.customMaterial);
+          const hasMask = Boolean(layer.mask?.enabled || (layer.mask?.kind && layer.mask.kind !== 'none'));
+          const hasTrans = Boolean(
+            (layer.entrance?.preset && layer.entrance.preset !== 'none') ||
+              (layer.exit?.preset && layer.exit.preset !== 'none')
+          );
+          const hasBeh = layer.behaviors.length > 0;
 
-        {/* Surface Material */}
-        <CollapsibleSection title="Surface Material" defaultOpen={false}>
-          <div className="ctl-row">
-            <label className="ctl-label">Material</label>
-            <AppDropdown
-              ariaLabel="Layer surface material"
-              value={layer.material?.id ?? 'none'}
-              options={CARD_MATERIAL_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-              onChange={(val) =>
-                updateLayer(layer.id, {
-                  material: val === 'none' ? undefined : { id: val as CardMaterialId, intensity: 0.75, scale: 0.5 },
-                  customMaterial: undefined,
-                })
-              }
-            />
-          </div>
-          {layer.material && layer.material.id !== 'none' && !layer.customMaterial && (
-            <ControlRow
-              def={{ key: '_mi', label: 'Strength', type: 'slider', min: 0, max: 100, step: 1, default: 75, unit: '%' }}
-              value={Math.round((layer.material.intensity ?? 0.75) * 100)}
-              onChange={(v) =>
-                updateLayer(layer.id, { material: { ...layer.material!, intensity: Number(v) / 100 } })
-              }
-            />
-          )}
-          <div className="ctl-row" style={{ marginTop: 4 }}>
-            <label className="ctl-label">Shader</label>
-            <button
-              type="button"
-              className="btn"
-              style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => setCustomMatOpen(true)}
-            >
-              <Sparkles size={12} />
-              {layer.customMaterial ? `Custom: ${layer.customMaterial.name}` : 'Custom Shader…'}
-            </button>
-          </div>
-        </CollapsibleSection>
+          const showDisp = layer.kind === 'card-array' && (hasDisp || added.includes('displacement'));
+          const showMat = hasMat || added.includes('material');
+          const showMask = hasMask || added.includes('mask');
+          const showTrans = hasTrans || added.includes('transitions');
+          const showBeh = hasBeh || added.includes('behaviors');
 
-        {customMatOpen && (
-          <StudioCustomMaterialModal
-            initial={layer.customMaterial}
-            onApply={(preset) =>
-              updateLayer(layer.id, {
-                customMaterial: preset,
-                material: preset ? undefined : layer.material,
-              })
+          const addTool = (id: StudioLayerToolId) => {
+            setAddedToolsByLayer((prev) => ({
+              ...prev,
+              [layer.id]: prev[layer.id]?.includes(id) ? prev[layer.id] : [...(prev[layer.id] ?? []), id],
+            }));
+          };
+
+          const removeTool = (id: StudioLayerToolId) => {
+            setAddedToolsByLayer((prev) => ({
+              ...prev,
+              [layer.id]: (prev[layer.id] ?? []).filter((t) => t !== id),
+            }));
+            if (id === 'displacement') {
+              updateLayer(layer.id, { displacement: { x: 0, y: 0, z: 0, spread: 1, twist: 0 } });
+            } else if (id === 'material') {
+              updateLayer(layer.id, { material: undefined, customMaterial: undefined });
+            } else if (id === 'mask') {
+              updateLayer(layer.id, { mask: undefined });
+            } else if (id === 'transitions') {
+              updateLayer(layer.id, { entrance: undefined, exit: undefined });
+            } else if (id === 'behaviors') {
+              updateLayer(layer.id, { behaviors: [] });
             }
-            onClose={() => setCustomMatOpen(false)}
-          />
-        )}
+          };
 
-        <div className="hairline" />
+          const availableTools: { id: StudioLayerToolId; label: string }[] = [
+            ...(layer.kind === 'card-array' && !showDisp
+              ? [{ id: 'displacement' as const, label: 'Entity Displacement' }]
+              : []),
+            ...(!showMat ? [{ id: 'material' as const, label: 'Surface Material' }] : []),
+            ...(!showMask ? [{ id: 'mask' as const, label: 'Masking' }] : []),
+            ...(!showTrans ? [{ id: 'transitions' as const, label: 'Entrance & Exit' }] : []),
+            ...(!showBeh ? [{ id: 'behaviors' as const, label: 'Behaviors' }] : []),
+          ];
 
-        {/* Robust Masking Suite (Shape / Text-as-Mask / 3D Portal Slice) */}
-        <StudioMaskSection layer={layer} />
-
-        {/* Modular '+' Behavior Stack */}
-        <CollapsibleSection
-          title="Behaviors"
-          defaultOpen
-          headerAction={
-            <button
-              ref={addBehBtnRef}
-              type="button"
-              className="st-plus-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setBehPickerOpen((v) => !v);
-              }}
-              title="Add Behavior or Parameter Module"
-              aria-label="Add Behavior"
-            >
-              <Plus size={13} />
-              <span>Add</span>
-            </button>
-          }
-        >
-          {layer.behaviors.length === 0 ? (
-            <div className="ctl-hint">
-              Click <b>+ Add</b> to stack Rotate, Wave, Float, Orbit, Parallax, Depth Fade, or Deform behaviors.
-            </div>
-          ) : (
-            layer.behaviors.map((inst) => {
-              const def = getBehaviorDef(inst.behaviorId);
-              if (!def) return null;
-              return (
-                <div key={inst.instanceId} className={`st-beh-card ${!inst.enabled ? 'is-muted' : ''}`}>
-                  <div className="st-beh-card-head">
-                    <span>{def.label}</span>
-                    <div className="st-beh-card-acts">
-                      <button
-                        type="button"
-                        className="st-tree-act"
-                        aria-label={inst.enabled ? 'Disable behavior' : 'Enable behavior'}
-                        onClick={() => toggleBehavior(layer.id, inst.instanceId)}
-                      >
-                        {inst.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
-                      </button>
+          return (
+            <>
+              {/* Entity-Level Displacement (moves/spreads/twists the entire template as one entity) */}
+              {showDisp && (
+                <>
+                  <CollapsibleSection
+                    title="Entity Displacement"
+                    defaultOpen
+                    headerAction={
                       <button
                         type="button"
                         className="st-tree-act danger"
-                        aria-label={`Remove ${def.label}`}
-                        onClick={() => removeBehaviorFromLayer(layer.id, inst.instanceId)}
+                        title="Remove Entity Displacement tool"
+                        aria-label="Remove Entity Displacement tool"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeTool('displacement');
+                        }}
                       >
                         <Trash2 size={12} />
                       </button>
-                    </div>
-                  </div>
-                  {inst.enabled && def.params.map((p) => (
+                    }
+                  >
                     <ControlRow
-                      key={p.key}
-                      def={p}
-                      value={inst.values[p.key]}
-                      studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `beh.${inst.instanceId}.${p.key}` }}
-                      onChange={(val) => updateBehaviorParam(layer.id, inst.instanceId, p.key, val)}
+                      def={{ key: '_dx', label: 'Displace X', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
+                      value={layer.displacement?.x ?? 0}
+                      studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.x' }}
+                      onChange={(v) => updateLayerDisplacement(layer.id, { x: Number(v) })}
                     />
-                  ))}
-                </div>
-              );
-            })
-          )}
-        </CollapsibleSection>
+                    <ControlRow
+                      def={{ key: '_dy', label: 'Displace Y', type: 'slider', min: -900, max: 900, step: 2, default: 0, unit: 'px' }}
+                      value={layer.displacement?.y ?? 0}
+                      studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.y' }}
+                      onChange={(v) => updateLayerDisplacement(layer.id, { y: Number(v) })}
+                    />
+                    <ControlRow
+                      def={{ key: '_dz', label: 'Displace Z', type: 'slider', min: -1200, max: 1200, step: 5, default: 0, unit: 'px' }}
+                      value={layer.displacement?.z ?? 0}
+                      studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.z' }}
+                      onChange={(v) => updateLayerDisplacement(layer.id, { z: Number(v) })}
+                    />
+                    <ControlRow
+                      def={{ key: '_dspr', label: 'Spread', type: 'slider', min: 0.2, max: 3, step: 0.05, default: 1 }}
+                      value={layer.displacement?.spread ?? 1}
+                      studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.spread' }}
+                      onChange={(v) => updateLayerDisplacement(layer.id, { spread: Number(v) })}
+                    />
+                    <ControlRow
+                      def={{ key: '_dtw', label: 'Twist', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
+                      value={layer.displacement?.twist ?? 0}
+                      studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: 'disp.twist' }}
+                      onChange={(v) => updateLayerDisplacement(layer.id, { twist: Number(v) })}
+                    />
+                  </CollapsibleSection>
+                  <div className="hairline" />
+                </>
+              )}
 
-        {behPickerOpen && (
-          <BehaviorPickerPopover
-            anchorEl={addBehBtnRef.current}
-            onSelect={(behaviorId) => addBehaviorToLayer(layer.id, behaviorId)}
-            onClose={() => setBehPickerOpen(false)}
-          />
-        )}
+              {/* Surface Material */}
+              {showMat && (
+                <>
+                  <CollapsibleSection
+                    title="Surface Material"
+                    defaultOpen
+                    headerAction={
+                      <button
+                        type="button"
+                        className="st-tree-act danger"
+                        title="Remove Surface Material tool"
+                        aria-label="Remove Surface Material tool"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeTool('material');
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    }
+                  >
+                    <div className="ctl-row">
+                      <label className="ctl-label">Material</label>
+                      <AppDropdown
+                        ariaLabel="Layer surface material"
+                        value={layer.material?.id ?? 'none'}
+                        options={CARD_MATERIAL_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                        onChange={(val) =>
+                          updateLayer(layer.id, {
+                            material: val === 'none' ? undefined : { id: val as CardMaterialId, intensity: 0.75, scale: 0.5 },
+                            customMaterial: undefined,
+                          })
+                        }
+                      />
+                    </div>
+                    {layer.material && layer.material.id !== 'none' && !layer.customMaterial && (
+                      <ControlRow
+                        def={{ key: '_mi', label: 'Strength', type: 'slider', min: 0, max: 100, step: 1, default: 75, unit: '%' }}
+                        value={Math.round((layer.material.intensity ?? 0.75) * 100)}
+                        onChange={(v) =>
+                          updateLayer(layer.id, { material: { ...layer.material!, intensity: Number(v) / 100 } })
+                        }
+                      />
+                    )}
+                    <div className="ctl-row" style={{ marginTop: 4 }}>
+                      <label className="ctl-label">Shader</label>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ flex: 1, justifyContent: 'center' }}
+                        onClick={() => setCustomMatOpen(true)}
+                      >
+                        <Sparkles size={12} />
+                        {layer.customMaterial ? `Custom: ${layer.customMaterial.name}` : 'Custom Shader…'}
+                      </button>
+                    </div>
+                  </CollapsibleSection>
+                  <div className="hairline" />
+                </>
+              )}
+
+              {customMatOpen && (
+                <StudioCustomMaterialModal
+                  initial={layer.customMaterial}
+                  onApply={(preset) =>
+                    updateLayer(layer.id, {
+                      customMaterial: preset,
+                      material: preset ? undefined : layer.material,
+                    })
+                  }
+                  onClose={() => setCustomMatOpen(false)}
+                />
+              )}
+
+              {/* Robust Masking Suite (Shape / Text-as-Mask / 3D Portal Slice) */}
+              {showMask && <StudioMaskSection layer={layer} onRemove={() => removeTool('mask')} />}
+
+              {/* Entrance & Exit Animations (deletable) */}
+              {showTrans && <LayerTransitionsSection layer={layer} onRemove={() => removeTool('transitions')} />}
+
+              {/* Modular '+' Behavior Stack */}
+              {showBeh && (
+                <>
+                  <CollapsibleSection
+                    title="Behaviors"
+                    defaultOpen
+                    headerAction={
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <button
+                          ref={addBehBtnRef}
+                          type="button"
+                          className="st-plus-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBehPickerOpen((v) => !v);
+                          }}
+                          title="Add Behavior or Parameter Module"
+                          aria-label="Add Behavior"
+                        >
+                          <Plus size={13} />
+                          <span>Add</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="st-tree-act danger"
+                          title="Remove Behaviors tool"
+                          aria-label="Remove Behaviors tool"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeTool('behaviors');
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    }
+                  >
+                    {layer.behaviors.length === 0 ? (
+                      <div className="ctl-hint">
+                        Click <b>+ Add</b> to stack Rotate, Wave, Float, Orbit, Parallax, Depth Fade, or Deform behaviors.
+                      </div>
+                    ) : (
+                      layer.behaviors.map((inst) => {
+                        const def = getBehaviorDef(inst.behaviorId);
+                        if (!def) return null;
+                        return (
+                          <div key={inst.instanceId} className={`st-beh-card ${!inst.enabled ? 'is-muted' : ''}`}>
+                            <div className="st-beh-card-head">
+                              <span>{def.label}</span>
+                              <div className="st-beh-card-acts">
+                                <button
+                                  type="button"
+                                  className="st-tree-act"
+                                  aria-label={inst.enabled ? 'Disable behavior' : 'Enable behavior'}
+                                  onClick={() => toggleBehavior(layer.id, inst.instanceId)}
+                                >
+                                  {inst.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="st-tree-act danger"
+                                  aria-label={`Remove ${def.label}`}
+                                  onClick={() => removeBehaviorFromLayer(layer.id, inst.instanceId)}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            </div>
+                            {inst.enabled && def.params.map((p) => (
+                              <ControlRow
+                                key={p.key}
+                                def={p}
+                                value={inst.values[p.key]}
+                                studioKeyframeTarget={{ kind: 'layer', id: layer.id, prop: `beh.${inst.instanceId}.${p.key}` }}
+                                onChange={(val) => updateBehaviorParam(layer.id, inst.instanceId, p.key, val)}
+                              />
+                            ))}
+                          </div>
+                        );
+                      })
+                    )}
+                  </CollapsibleSection>
+                  <div className="hairline" />
+                </>
+              )}
+
+              {behPickerOpen && (
+                <BehaviorPickerPopover
+                  anchorEl={addBehBtnRef.current}
+                  onSelect={(behaviorId) => addBehaviorToLayer(layer.id, behaviorId)}
+                  onClose={() => setBehPickerOpen(false)}
+                />
+              )}
+
+              {/* Tools Section to include removable parameter modules */}
+              <CollapsibleSection title="Tools" defaultOpen>
+                {availableTools.length === 0 ? (
+                  <div className="ctl-hint">All tools are active on this layer.</div>
+                ) : (
+                  <div className="st-tools-grid">
+                    {availableTools.map((tool) => (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        className="st-tool-chip"
+                        onClick={() => addTool(tool.id)}
+                      >
+                        <Plus size={11} />
+                        <span>{tool.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </CollapsibleSection>
+            </>
+          );
+        })()}
       </aside>
     );
   }
 
   // 4. Shot Camera & Lighting Inspector (when no layer is selected)
   if (!shot) return null;
-  return (
-    <aside className="st-inspector" aria-label="Shot Inspector">
-      <CollapsibleSection
-        title={`${shot.name} · Camera & Stage`}
-        defaultOpen
-        headerAction={
-          <button
-            type="button"
-            className="st-tree-act"
-            title="Reset Camera Position & Angles"
-            aria-label="Reset camera"
-            onClick={(e) => {
-              e.stopPropagation();
-              updateShotCamera(shot.id, { fov: 45, distance: 1, x: 0, y: 0, z: 0, pan: 0, tilt: 0, roll: 0 });
-            }}
-          >
-            <RotateCcw size={12} />
-          </button>
-        }
-      >
-        <ControlRow
-          def={{ key: '_sdur', label: 'Duration', type: 'slider', min: 1, max: 30, step: 0.5, default: 6, unit: 's' }}
-          value={shot.durationSec}
-          onChange={(v) => setShotDuration(shot.id, Number(v))}
-        />
-        <div className="ctl-row">
-          <label className="ctl-label">Camera Rig</label>
-          <AppDropdown
-            ariaLabel="Camera rig mode"
-            value={shot.camera.mode}
-            options={[
-              { value: 'static', label: 'Static' },
-              { value: 'sway', label: 'Gentle Parallax Sway' },
-              { value: 'dolly', label: 'Slow Dolly' },
-              { value: 'orbit', label: '3D Orbit' },
-              { value: 'handheld', label: 'Handheld' },
-              { value: 'keyframed', label: 'Keyframed' },
-            ]}
-            onChange={(val) => updateShotCamera(shot.id, { mode: val as any })}
-          />
-        </div>
-        <ControlRow
-          def={{ key: '_cfov', label: 'FOV', type: 'slider', min: 15, max: 110, step: 1, default: 45, unit: '°' }}
-          value={shot.camera.fov}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'fov' }}
-          onChange={(v) => updateShotCamera(shot.id, { fov: Number(v) })}
-        />
-        <ControlRow
-          def={{ key: '_cdist', label: 'Zoom', type: 'slider', min: 0.35, max: 3, step: 0.05, default: 1 }}
-          value={shot.camera.distance}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'distance' }}
-          onChange={(v) => updateShotCamera(shot.id, { distance: Number(v) })}
-        />
-        <ControlRow
-          def={{ key: '_cx', label: 'Camera X', type: 'slider', min: -1500, max: 1500, step: 5, default: 0, unit: 'px' }}
-          value={shot.camera.x}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'x' }}
-          onChange={(v) => updateShotCamera(shot.id, { x: Number(v) })}
-        />
-        <ControlRow
-          def={{ key: '_cy', label: 'Camera Y', type: 'slider', min: -1500, max: 1500, step: 5, default: 0, unit: 'px' }}
-          value={shot.camera.y}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'y' }}
-          onChange={(v) => updateShotCamera(shot.id, { y: Number(v) })}
-        />
-        <ControlRow
-          def={{ key: '_cz', label: 'Camera Z', type: 'slider', min: -1500, max: 1500, step: 5, default: 0, unit: 'px' }}
-          value={shot.camera.z}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'z' }}
-          onChange={(v) => updateShotCamera(shot.id, { z: Number(v) })}
-        />
-        <ControlRow
-          def={{ key: '_cpan', label: 'Pan (Yaw)', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
-          value={shot.camera.pan}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'pan' }}
-          onChange={(v) => updateShotCamera(shot.id, { pan: Number(v) })}
-        />
-        <ControlRow
-          def={{ key: '_ctilt', label: 'Tilt (Pitch)', type: 'slider', min: -85, max: 85, step: 1, default: 0, unit: '°' }}
-          value={shot.camera.tilt}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'tilt' }}
-          onChange={(v) => updateShotCamera(shot.id, { tilt: Number(v) })}
-        />
-        <ControlRow
-          def={{ key: '_croll', label: 'Roll', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
-          value={shot.camera.roll}
-          studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'roll' }}
-          onChange={(v) => updateShotCamera(shot.id, { roll: Number(v) })}
-        />
-        <div className="ctl-row">
-          <label className="ctl-label">Lighting</label>
-          <AppDropdown
-            ariaLabel="Studio lighting preset"
-            value={shot.lighting.preset}
-            options={[
-              { value: 'softbox', label: 'Studio Softbox' },
-              { value: 'twilight', label: 'Neon Twilight' },
-              { value: 'warm', label: 'Golden Warm' },
-              { value: 'dramatic', label: 'Dramatic Top' },
-              { value: 'neon', label: 'Cyber Neon' },
-            ]}
-            onChange={(val) => updateShotLighting(shot.id, { preset: val as any })}
-          />
-        </div>
-        <div className="ctl-row">
-          <label className="ctl-label">Stage Floor</label>
-          <AppDropdown
-            ariaLabel="Reflective floor"
-            value={shot.lighting.reflectiveFloor ? 'on' : 'off'}
-            options={[
-              { value: 'off', label: 'Off' },
-              { value: 'on', label: 'Reflective Floor' },
-            ]}
-            onChange={(val) => updateShotLighting(shot.id, { reflectiveFloor: val === 'on' })}
-          />
-        </div>
-        {shot.lighting.reflectiveFloor && (
-          <>
-            <ControlRow
-              def={{ key: '_flrOp', label: 'Reflection', type: 'slider', min: 10, max: 95, step: 1, default: 55, unit: '%' }}
-              value={Math.round((shot.lighting.floorOpacity ?? 0.55) * 100)}
-              onChange={(v) => updateShotLighting(shot.id, { floorOpacity: Number(v) / 100 })}
-            />
-            <ControlRow
-              def={{ key: '_flrY', label: 'Floor Y', type: 'slider', min: -400, max: 250, step: 5, default: 0, unit: 'px' }}
-              value={shot.lighting.floorOffsetY ?? 0}
-              onChange={(v) => updateShotLighting(shot.id, { floorOffsetY: Number(v) })}
-            />
-            <div className="ctl-row">
-              <label className="ctl-label">Floor Tint</label>
-              <ColorPickerTrigger
-                value={shot.lighting.floorTint ?? '#101116'}
-                onChangeSolid={(hex) => updateShotLighting(shot.id, { floorTint: hex })}
-              />
-            </div>
-          </>
-        )}
-      </CollapsibleSection>
-
-      <div className="hairline" />
-
-      <CollapsibleSection title="Depth of Field (Bokeh)" defaultOpen={shot.camera.dofEnabled}>
-        <div className="ctl-row">
-          <label className="ctl-label">Bokeh DoF</label>
-          <AppDropdown
-            ariaLabel="Depth of field"
-            value={shot.camera.dofEnabled ? 'on' : 'off'}
-            options={[
-              { value: 'off', label: 'Off' },
-              { value: 'on', label: 'On (Optical Bokeh)' },
-            ]}
-            onChange={(val) => updateShotCamera(shot.id, { dofEnabled: val === 'on' })}
-          />
-        </div>
-        {shot.camera.dofEnabled && (() => {
-          const focusPct = Math.max(2, Math.min(98, ((shot.camera.focusDistance - 100) / (4000 - 100)) * 100));
-          const zoneHalf = Math.max(4, Math.min(28, (shot.camera.aperture / 16) * 26));
-          const baseDist = (composition.height / 2) / Math.tan(((shot.camera.fov || 45) * Math.PI / 180) / 2);
-          const camZ = shot.camera.z + baseDist * (shot.camera.distance || 1);
-          const visibleLayers = shot.layers.filter((l) => l.visible);
-          return (
-            <>
-              <div className="st-dof-rack">
-                <div className="st-dof-rack-head">
-                  <button
-                    type="button"
-                    className={`st-dof-pick-btn ${dofPickMode ? 'is-active' : ''}`}
-                    onClick={() => setDofPickMode(!dofPickMode)}
-                    aria-pressed={dofPickMode}
-                  >
-                    <Crosshair size={12} />
-                    <span>{dofPickMode ? 'Click object on canvas…' : 'Pick Focus on Canvas'}</span>
-                  </button>
-                  <span className="ctl-value">f/{shot.camera.aperture.toFixed(1)}</span>
-                </div>
-                <div className="st-dof-meter" aria-hidden="true">
-                  <div
-                    className="st-dof-meter-zone"
-                    style={{
-                      left: `${Math.max(0, focusPct - zoneHalf)}%`,
-                      width: `${Math.min(100, zoneHalf * 2)}%`,
-                    }}
-                  />
-                  <div className="st-dof-meter-pin" style={{ left: `${focusPct}%` }} />
-                </div>
-                <div className="st-dof-meter-labels">
-                  <span>Near</span>
-                  <span>Focal Plane · {Math.round(shot.camera.focusDistance)}px</span>
-                  <span>Far</span>
-                </div>
-                {visibleLayers.length > 0 && (
-                  <div className="st-dof-targets">
-                    {visibleLayers.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        className="st-dof-target-chip"
-                        title={`Snap focal plane onto ${l.name}`}
-                        onClick={() => {
-                          const targetDist = Math.max(100, Math.min(4000, Math.round(Math.abs(camZ - l.transform.z))));
-                          updateShotCamera(shot.id, { dofEnabled: true, focusDistance: targetDist, focusLayerId: l.id });
-                          setDofPickMode(false);
-                        }}
-                      >
-                        Focus: {l.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <ControlRow
-                def={{ key: '_fd', label: 'Focus Dist', type: 'slider', min: 100, max: 4000, step: 10, default: 800, unit: 'px' }}
-                value={shot.camera.focusDistance}
-                studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'focusDistance' }}
-                onChange={(v) => updateShotCamera(shot.id, { focusDistance: Number(v) })}
-              />
-              <ControlRow
-                def={{ key: '_ap', label: 'Aperture', type: 'slider', min: 1.4, max: 16, step: 0.2, default: 2.8 }}
-                value={shot.camera.aperture}
-                studioKeyframeTarget={{ kind: 'camera', id: shot.id, prop: 'aperture' }}
-                onChange={(v) => updateShotCamera(shot.id, { aperture: Number(v) })}
-              />
-              <div className="ctl-row">
-                <label className="ctl-label">Bokeh Shape</label>
-                <AppDropdown
-                  ariaLabel="Bokeh shape"
-                  value={shot.camera.bokehShape}
-                  options={[
-                    { value: 'circle', label: 'Circular' },
-                    { value: 'hex', label: 'Hexagonal' },
-                    { value: 'anamorphic', label: 'Anamorphic Oval' },
-                  ]}
-                  onChange={(val) => updateShotCamera(shot.id, { bokehShape: val as any })}
-                />
-              </div>
-            </>
-          );
-        })()}
-      </CollapsibleSection>
-    </aside>
-  );
+  return <ShotInspectorSection shot={shot} composition={composition} />;
 }

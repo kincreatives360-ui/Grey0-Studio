@@ -126,8 +126,7 @@ export function writeProjectScene(id: string, partial: ScenePartial): boolean {
     return false;
   }
   ix.projects[i] = { ...ix.projects[i], updatedAt: Date.now() };
-  writeIndex(ix);
-  return true;
+  return writeIndex(ix);
 }
 
 /**
@@ -155,14 +154,16 @@ export function createProject(
   const ix = readIndex();
   ix.projects.push(meta);
   ix.activeId = meta.id;
+  if (mode === '2d' && scene) {
+    try { localStorage.setItem(sceneKeyFor(meta.id), JSON.stringify(scene)); }
+    catch { throw new Error('Could not persist project scene'); }
+  }
   if (!writeIndex(ix)) {
+    try { localStorage.removeItem(sceneKeyFor(meta.id)); } catch { /* best effort */ }
     throw new Error('QuotaExceededError: failed to persist project index');
   }
   // No scene → the app keeps its current state / built-in defaults. Writing an
   // empty object here would hydrate a blank scene over the defaults.
-  if (mode === '2d' && scene) {
-    try { localStorage.setItem(sceneKeyFor(meta.id), JSON.stringify(scene)); } catch { /* quota */ }
-  }
   return meta;
 }
 
@@ -200,7 +201,7 @@ export function isAssetReferencedInOtherProjects(
 
 // Removing the active project hands the active slot to the next most recent one,
 // so the app is never left pointing at nothing.
-export function deleteProject(id: string): void {
+export function deleteProject(id: string): boolean {
   const ix = readIndex();
   const projects = ix.projects.filter((p) => p.id !== id);
   let activeId = ix.activeId;
@@ -208,14 +209,15 @@ export function deleteProject(id: string): void {
     const next = projects.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
     activeId = next ? next.id : null;
   }
-  writeIndex({ ...ix, activeId, projects });
+  if (!writeIndex({ ...ix, activeId, projects })) return false;
   try { localStorage.removeItem(sceneKeyFor(id)); } catch { /* noop */ }
+  return true;
 }
 
-export function setActiveProject(id: string): void {
+export function setActiveProject(id: string): boolean {
   const ix = readIndex();
-  if (!ix.projects.some((p) => p.id === id)) return;
-  writeIndex({ ...ix, activeId: id });
+  if (!ix.projects.some((p) => p.id === id)) return false;
+  return writeIndex({ ...ix, activeId: id });
 }
 
 /**

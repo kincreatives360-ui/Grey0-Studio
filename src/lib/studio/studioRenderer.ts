@@ -5,8 +5,10 @@ import { getTemplate } from '@/templates';
 import { getEffect } from '@/effects';
 import { applyThreeUniforms, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
 import { resolveEasing } from '@/lib/easing';
+import { applyEntrance3D, applyExit3D } from '@/lib/transitions';
 import { gradientSignature, normalizeGradientSpec, paintGradientCanvas } from '@/lib/gradient';
 import { clamp } from '@/lib/motion';
+import type { LayerTransform3D } from '@/lib/types';
 import type { ActiveEffect, BackgroundSettings } from '@/store/sceneTypes';
 import { SPRITE_BASE } from '@/lib/renderer3d/helpers';
 import { loadImage } from '@/lib/textureLoad';
@@ -30,14 +32,13 @@ import {
   evaluateShotCameraAtFrame,
   evaluateStudioProp,
 } from './studioKeyframes';
+import { makePlaceholderTex, renderShapeCanvas, renderTextCanvas } from './studioCanvasTextures';
 import type {
-  StudioComposition,
-  StudioLayer,
-  StudioMaskConfig,
-  StudioMorphBridge,
-  StudioShot,
-  StudioShapeConfig,
-  StudioTextConfig,
+StudioComposition,
+StudioLayer,
+StudioMaskConfig,
+StudioMorphBridge,
+StudioShot,
 } from './types';
 
 export type GizmoMode = 'off' | 'translate' | 'rotate' | 'scale';
@@ -64,128 +65,6 @@ interface MeshEntry {
   textSig?: string;
   shapeSig?: string;
   canvasTex?: THREE.CanvasTexture;
-}
-
-function makePlaceholderTex(label: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 400;
-  c.height = 500;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#23232a';
-  g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = 'rgba(255,255,255,0.08)';
-  g.lineWidth = 4;
-  g.strokeRect(8, 8, c.width - 16, c.height - 16);
-  g.fillStyle = 'rgba(255,255,255,0.28)';
-  g.font = '600 56px Inter, system-ui, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(label, c.width / 2, c.height / 2);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function renderTextCanvas(cfg: StudioTextConfig): { tex: THREE.CanvasTexture; aspect: number } {
-  const c = document.createElement('canvas');
-  const scale = 2;
-  const fontSize = Math.max(12, cfg.fontSize) * scale;
-  const weight = cfg.style === 'Bold' ? 700 : cfg.style === 'Medium' ? 500 : cfg.style === 'Light' ? 300 : 400;
-  const fontStr = `${weight} ${fontSize}px "${cfg.font}", Inter, system-ui, sans-serif`;
-  const lines = (cfg.content || 'Heading').split('\n');
-  const measure = c.getContext('2d')!;
-  measure.font = fontStr;
-  let maxW = 120;
-  for (const line of lines) maxW = Math.max(maxW, measure.measureText(line).width);
-  const lineH = fontSize * ((cfg.lineHeight || 115) / 100);
-  const padX = 48;
-  const padY = 36;
-  c.width = Math.min(2048, Math.ceil(maxW + padX * 2));
-  c.height = Math.min(2048, Math.ceil(lines.length * lineH + padY * 2));
-
-  const g = c.getContext('2d')!;
-  if (cfg.pillBackground) {
-    g.fillStyle = cfg.pillBackground;
-    const r = Math.min(c.height / 2, 36);
-    g.beginPath();
-    g.roundRect(4, 4, c.width - 8, c.height - 8, r);
-    g.fill();
-  }
-  g.font = fontStr;
-  g.textAlign = cfg.align;
-  g.textBaseline = 'middle';
-  if (cfg.shadowBlur && cfg.shadowBlur > 0) {
-    g.shadowBlur = cfg.shadowBlur * scale;
-    g.shadowColor = cfg.shadowColor || 'rgba(0,0,0,0.55)';
-  }
-  const x = cfg.align === 'left' ? padX : cfg.align === 'right' ? c.width - padX : c.width / 2;
-  lines.forEach((line, i) => {
-    const y = padY + lineH * (i + 0.5);
-    if (cfg.strokeWidth && cfg.strokeWidth > 0) {
-      g.strokeStyle = cfg.strokeColor || '#000000';
-      g.lineWidth = cfg.strokeWidth * scale;
-      g.strokeText(line, x, y);
-    }
-    g.fillStyle = cfg.color || '#ffffff';
-    g.fillText(line, x, y);
-  });
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return { tex, aspect: c.width / Math.max(1, c.height) };
-}
-
-function renderShapeCanvas(cfg: StudioShapeConfig): { tex: THREE.CanvasTexture; aspect: number } {
-  const c = document.createElement('canvas');
-  const w = Math.max(64, Math.min(1024, Math.round(cfg.width * 2)));
-  const h = Math.max(64, Math.min(1024, Math.round(cfg.height * 2)));
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d')!;
-  const pad = Math.max(4, (cfg.strokeWidth ?? 0) * 2 + 4);
-  const iw = w - pad * 2;
-  const ih = h - pad * 2;
-
-  g.beginPath();
-  if (cfg.shape === 'circle' || cfg.shape === 'orb') {
-    g.ellipse(w / 2, h / 2, iw / 2, ih / 2, 0, 0, Math.PI * 2);
-  } else if (cfg.shape === 'pill') {
-    g.roundRect(pad, pad, iw, ih, Math.min(iw, ih) / 2);
-  } else if (cfg.shape === 'arch') {
-    const r = iw / 2;
-    g.moveTo(pad, h - pad);
-    g.lineTo(pad, pad + r);
-    g.arc(w / 2, pad + r, r, Math.PI, 0, false);
-    g.lineTo(w - pad, h - pad);
-    g.closePath();
-  } else if (cfg.shape === 'line') {
-    g.roundRect(pad, h / 2 - Math.max(4, ih * 0.08), iw, Math.max(8, ih * 0.16), 8);
-  } else {
-    g.roundRect(pad, pad, iw, ih, Math.min(iw / 2, ih / 2, (cfg.cornerRadius ?? 20) * 2));
-  }
-
-  if (cfg.shape === 'orb') {
-    const grad = g.createRadialGradient(w * 0.35, h * 0.3, iw * 0.08, w / 2, h / 2, Math.max(iw, ih) * 0.52);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.45, cfg.fill || '#6366f1');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grad;
-  } else {
-    g.fillStyle = cfg.fill || '#ffffff';
-  }
-  g.fill();
-
-  if (cfg.strokeWidth && cfg.strokeWidth > 0) {
-    g.strokeStyle = cfg.strokeColor || 'rgba(255,255,255,0.45)';
-    g.lineWidth = cfg.strokeWidth * 2;
-    g.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return { tex, aspect: w / Math.max(1, h) };
 }
 
 /**
@@ -879,6 +758,7 @@ export class StudioRenderer3D {
           localAlpha: number,
           ov: StudioLayer['cardOverrides'] extends Record<number, infer T> | undefined ? T | undefined : never,
           cardIdx: number,
+          localQuat?: { x: number; y: number; z: number; w: number },
         ): Pick<Pose3D, 'x' | 'y' | 'z' | 'rx' | 'ry' | 'rz' | 'scale' | 'alpha'> => {
           const ovX = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.x`, localFrame, ov?.x ?? 0);
           const ovY = evaluateStudioProp(layer.keyframes, `card.${cardIdx}.y`, localFrame, ov?.y ?? 0);
@@ -901,7 +781,9 @@ export class StudioRenderer3D {
           pos.applyQuaternion(entityQuat);
 
           // Combine entity rotation + card animation rotation + per-card individual-axis rotation
-          const cardQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(localRx, localRy, localRz, 'XYZ'));
+          const cardQuat = localQuat
+            ? new THREE.Quaternion(localQuat.x, localQuat.y, localQuat.z, localQuat.w).normalize()
+            : new THREE.Quaternion().setFromEuler(new THREE.Euler(localRx, localRy, localRz, 'XYZ'));
           const ovQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(ovRx * DEG, ovRy * DEG, ovRz * DEG, 'XYZ'));
           const combinedQuat = entityQuat.clone().multiply(cardQuat).multiply(ovQuat);
           const combinedEuler = new THREE.Euler().setFromQuaternion(combinedQuat, 'XYZ');
@@ -920,6 +802,13 @@ export class StudioRenderer3D {
             alpha: fOpacity * lt.opacity * localAlpha * ovOp,
           };
         };
+
+        const startF = typeof layer.inFrame === 'number' && Number.isFinite(layer.inFrame) ? Math.max(0, layer.inFrame) : 0;
+        const endF = typeof layer.outFrame === 'number' && Number.isFinite(layer.outFrame) ? Math.min(totalFrames, layer.outFrame) : totalFrames;
+        const layerTimeSec = Math.max(0, localFrame - startF) / fps;
+        const layerDurSec = Math.max(0.1, (endF - startF) / fps);
+        const hasEntrance = Boolean(layer.entrance && layer.entrance.preset && layer.entrance.preset !== 'none');
+        const hasExit = Boolean(layer.exit && layer.exit.preset && layer.exit.preset !== 'none');
 
         for (let i = 0; i < count; i++) {
           const ov = layer.cardOverrides?.[i];
@@ -943,6 +832,7 @@ export class StudioRenderer3D {
               t3.alpha,
               ov,
               i,
+              t3.quaternion,
             );
             base = { ...p, scaleX: 1, scaleY: 1, dim: t3.dim ?? 0, bend: t3.bend ?? 0, curl: t3.curl ?? 0 };
           } else if (tpl) {
@@ -971,6 +861,35 @@ export class StudioRenderer3D {
             });
             const p = applyEntityAndCardAxes(lp.x, lp.y, lp.z, lp.rx, lp.ry, lp.rz, lp.scale, lp.alpha, ov, i);
             base = { ...p, scaleX: lp.scaleX, scaleY: lp.scaleY, dim: lp.dim, bend: lp.bend, curl: lp.curl };
+          }
+
+          if (hasEntrance || hasExit) {
+            let t3d: LayerTransform3D = {
+              x: base.x,
+              y: base.y,
+              z: base.z,
+              scale: base.scale,
+              alpha: base.alpha,
+              rotationX: base.rx,
+              rotationY: base.ry,
+              rotationZ: base.rz,
+              curl: base.curl,
+            };
+            if (hasEntrance && layer.entrance) {
+              t3d = applyEntrance3D(t3d, layer.entrance, i, count, layerTimeSec, layerDurSec);
+            }
+            if (hasExit && layer.exit) {
+              t3d = applyExit3D(t3d, layer.exit, i, count, layerTimeSec, layerDurSec);
+            }
+            base.x = t3d.x;
+            base.y = t3d.y;
+            base.z = t3d.z;
+            base.scale = t3d.scale;
+            base.alpha = t3d.alpha;
+            base.rx = t3d.rotationX ?? base.rx;
+            base.ry = t3d.rotationY ?? base.ry;
+            base.rz = t3d.rotationZ ?? base.rz;
+            if (t3d.curl !== undefined) base.curl = t3d.curl;
           }
 
           const evalCtx: BehaviorEvalContext = {
@@ -1012,6 +931,13 @@ export class StudioRenderer3D {
         const entry = this.ensureEntry(key, matId, layer.customMaterial);
         entry.mesh.userData = { layerId: layer.id, cardIndex: null };
 
+        const startF = typeof layer.inFrame === 'number' && Number.isFinite(layer.inFrame) ? Math.max(0, layer.inFrame) : 0;
+        const endF = typeof layer.outFrame === 'number' && Number.isFinite(layer.outFrame) ? Math.min(totalFrames, layer.outFrame) : totalFrames;
+        const layerTimeSec = Math.max(0, localFrame - startF) / fps;
+        const layerDurSec = Math.max(0.1, (endF - startF) / fps);
+        const hasEntrance = Boolean(layer.entrance && layer.entrance.preset && layer.entrance.preset !== 'none');
+        const hasExit = Boolean(layer.exit && layer.exit.preset && layer.exit.preset !== 'none');
+
         const base: Pose3D = {
           x: fx + lt.x,
           y: fy + lt.y,
@@ -1027,6 +953,32 @@ export class StudioRenderer3D {
           bend: 0,
           curl: 0,
         };
+        if (hasEntrance || hasExit) {
+          let t3d: LayerTransform3D = {
+            x: base.x,
+            y: base.y,
+            z: base.z,
+            scale: base.scale,
+            alpha: base.alpha,
+            rotationX: base.rx,
+            rotationY: base.ry,
+            rotationZ: base.rz,
+          };
+          if (hasEntrance && layer.entrance) {
+            t3d = applyEntrance3D(t3d, layer.entrance, 0, 1, layerTimeSec, layerDurSec);
+          }
+          if (hasExit && layer.exit) {
+            t3d = applyExit3D(t3d, layer.exit, 0, 1, layerTimeSec, layerDurSec);
+          }
+          base.x = t3d.x;
+          base.y = t3d.y;
+          base.z = t3d.z;
+          base.scale = t3d.scale;
+          base.alpha = t3d.alpha;
+          base.rx = t3d.rotationX ?? base.rx;
+          base.ry = t3d.rotationY ?? base.ry;
+          base.rz = t3d.rotationZ ?? base.rz;
+        }
         const evalCtx: BehaviorEvalContext = {
           timeSec,
           durationSec: shot.durationSec,

@@ -6,6 +6,7 @@ import { useUIStore } from '@/store/useUIStore';
 import { useStudioStore } from '@/store/useStudioStore';
 import AudioWaveform from '../AudioWaveform';
 import { ExportIcon, PauseIcon, PlayIcon } from '../EditorIcons';
+import StudioShotBar from '../studio/StudioShotBar';
 
 interface CompactTimelineProps {
   shellRef: RefObject<HTMLDivElement | null>;
@@ -141,6 +142,12 @@ export function CompactTimeline({
             <ChevronRight size={12} />
           </button>
         </div>
+
+        {isStudio && (
+          <div style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', zIndex: 30 }}>
+            <StudioShotBar />
+          </div>
+        )}
       </div>
 
       <div className="compact-tl-row">
@@ -198,8 +205,9 @@ export function CompactTimeline({
         </div>
 
         <span className="time-readout font-mono text-xs compact-time-readout">
-          <b>{curTime.toFixed(1)}s</b> / {duration.toFixed(1)}s
-          <span className="opacity-50 text-[10px] ml-1.5 font-sans">(F{frame})</span>
+          <b>{curTime.toFixed(1)}s</b>
+          <span className="compact-time-total"> / {duration.toFixed(1)}s</span>
+          <span className="compact-time-frame opacity-50 text-[10px] ml-1.5 font-sans">(F{frame})</span>
         </span>
 
         {extra}

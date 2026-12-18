@@ -1,7 +1,7 @@
 import { use3DStore, type ThreeDState } from '@/store/use3DStore';
-import { useSceneStore } from '@/store/useSceneStore';
-import { projectMode, touchProject } from './projects';
+import { touchProject } from './projects';
 import { markPending, markSaved, markSaveError, markSettled } from './saveStatus';
+import { isStoredMedia, serializeMedia } from './persistedMedia';
 
 // Per-project persistence for 3D state.
 //
@@ -29,13 +29,12 @@ const keyFor = (projectId: string) => `${KEY_PREFIX}${projectId}`;
 // An uploaded .glb and a sun mask have no byte store behind them, so
 // they fall back to the bundled default rather than to a broken reference.
 export function buildThreeDPartial(s: ThreeDState) {
-  const canvas = useSceneStore.getState();
   const models: ThreeDState['models'] = {};
   for (const [effectId, m] of Object.entries(s.models)) {
-    models[effectId] = m.url?.startsWith('blob:') ? { ...m, url: null, name: null } : m;
+    models[effectId] = m.url?.startsWith('blob:') && !isStoredMedia(m.url) ? { ...m, url: null, name: null } : m;
   }
 
-  return {
+  return serializeMedia({
     schemaVersion: CURRENT_3D_SCHEMA_VERSION,
     effectId: s.effectId,
     params: s.params,
@@ -46,21 +45,11 @@ export function buildThreeDPartial(s: ThreeDState) {
     bgTexScale: s.bgTexScale,
     sunIntensity: s.sunIntensity,
     sunShadow: s.sunShadow,
-    sunMask: s.sunMask?.startsWith('blob:') ? null : s.sunMask,
+    sunMask: s.sunMask?.startsWith('blob:') && !isStoredMedia(s.sunMask) ? null : s.sunMask,
     sunMaskScale: s.sunMaskScale,
     sunMaskOffsetX: s.sunMaskOffsetX,
     sunMaskOffsetY: s.sunMaskOffsetY,
-    canvas: {
-      fps: canvas.fps,
-      duration: canvas.duration,
-      aspect: canvas.aspect,
-      width: canvas.width,
-      height: canvas.height,
-      customW: canvas.customW,
-      customH: canvas.customH,
-      safeArea: canvas.safeArea,
-    },
-  };
+  });
 }
 
 export type ThreeDPartial = ReturnType<typeof buildThreeDPartial>;
@@ -119,25 +108,25 @@ export function setThreeDSaveTarget(projectId: string | null, seed?: ThreeDParti
   target = projectId;
   // Seed with what was just loaded so `isThreeDDirty` starts out false: opening
   // a project is not an edit.
-  if (seed) lastSaved = JSON.stringify(seed);
+  if (projectId) lastSaved = JSON.stringify(seed ?? buildThreeDPartial(use3DStore.getState()));
 }
 
 /** Write the current 3D state into the open project. Returns false if it could not. */
-export function saveThreeD(): boolean {
+export function saveThreeD(settleQueue = false): boolean {
   if (!target) return false;
   try {
     const partial = buildThreeDPartial(use3DStore.getState());
     const serialized = JSON.stringify(partial);
     if (!writeProjectThreeD(target, partial)) {
-      markSaveError('Storage full — could not save 3D state.');
+      markSaveError('Storage full — could not save 3D state.', settleQueue);
       return false;
     }
     lastSaved = serialized;
     touchProject(target);
-    markSaved();
+    markSaved(Date.now(), settleQueue);
     return true;
   } catch {
-    markSaveError('Failed to save 3D state.');
+    markSaveError('Failed to save 3D state.', settleQueue);
     return false; // serialize or quota error
   }
 }
@@ -147,9 +136,15 @@ export function saveThreeD(): boolean {
  * scenePersist's flushScene: call it before switching projects, or the last
  * arrangement lands in the wrong one (or nowhere).
  */
-export function flushThreeD(): boolean {
-  if (!target || !isThreeDDirty()) return false;
-  return saveThreeD();
+export function flushThreeDResult(): 'saved' | 'unchanged' | 'error' {
+  if (!target) return 'unchanged';
+  try {
+    if (JSON.stringify(buildThreeDPartial(use3DStore.getState())) === lastSaved) return 'unchanged';
+    return saveThreeD() ? 'saved' : 'error';
+  } catch {
+    markSaveError('Failed to serialize 3D state.');
+    return 'error';
+  }
 }
 
 /**
@@ -184,7 +179,7 @@ export function startThreeDAutosave(): () => void {
       markSettled();
       return;
     }
-    saveThreeD(); // reports markSaved or markSaveError itself
+    saveThreeD(true); // reports markSaved or markSaveError itself
   };
   const unsub = use3DStore.subscribe((state, prev) => {
     if (

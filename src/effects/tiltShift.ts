@@ -1,7 +1,7 @@
 import type { Effect, EffectShader } from '@/lib/types';
 import { AREA_OPTIONS, AREA_UNIFORM_TYPES, areaUniforms } from './area';
 
-const TAPS = 6;
+const TAPS = 16;
 
 const corpo = `float ts_faixa(vec2 p) {
   float centro = uFocus * uResolution.y;
@@ -15,12 +15,14 @@ const corpo = `float ts_faixa(vec2 p) {
 vec4 fxMain(vec2 p) {
   float mascara = (uArea > 2.5) ? ts_faixa(p) : fx_areaMask(p, uArea, uBand);
   float raio = uRadius * mascara;
-  if (raio < 0.5) return fxSample(p);
+  if (raio < 0.25) return fxSample(p);
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float stepPx = raio / float(${TAPS});
   vec4 soma = fxSample(p);
   float peso = 1.0;
-  float sigma = max(0.0001, raio * 0.5);
+  float sigma = max(0.0001, raio * 0.48);
   for (int i = 1; i <= ${TAPS}; i++) {
-    float d = (float(i) / float(${TAPS})) * raio;
+    float d = max(0.25, (float(i) - 0.5 + ign * 0.65) * stepPx);
     float w = exp(-(d * d) / (2.0 * sigma * sigma));
     soma += fxSample(p + uDir * d) * w;
     soma += fxSample(p - uDir * d) * w;

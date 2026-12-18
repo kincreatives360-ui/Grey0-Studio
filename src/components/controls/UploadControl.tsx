@@ -1,6 +1,7 @@
 'use client';
 
 import { swapBlobUrl } from '@/lib/blobUrl';
+import { uploadProjectMedia } from '@/lib/uploadMedia';
 
 export function UploadControl({ value, onChange }: { value: any; onChange: (v: any) => void }) {
   return (
@@ -11,7 +12,7 @@ export function UploadControl({ value, onChange }: { value: any; onChange: (v: a
           accept="image/*,image/svg+xml,.svg,.png"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, URL.createObjectURL(f)));
+            if (f) void uploadProjectMedia(f, (url) => onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, url)));
             e.target.value = '';
           }}
         />

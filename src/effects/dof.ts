@@ -27,22 +27,28 @@ vec4 fxMain(vec2 p) {
 
   if (coc < 0.0001) return centerCol;
 
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float angleJitter = ign * 6.2831853;
+
   vec4 acc = centerCol;
   float totalWeight = 1.0;
 
-  const float SAMPLES = 12.0;
+  const float SAMPLES = 24.0;
+  const float GOLDEN_ANGLE = 2.39996323;
   for (float i = 0.0; i < SAMPLES; i += 1.0) {
-    float angle = i * 2.0943951;
-    float r = (i + 1.0) / SAMPLES;
+    float angle = i * GOLDEN_ANGLE + angleJitter;
+    float r = sqrt((i + 0.5 + ign * 0.5) / SAMPLES);
     vec2 offset = vec2(cos(angle), sin(angle)) * coc * r * uResolution;
     vec4 s = fxSample(p + offset);
     float lum = dot(s.rgb, vec3(0.299, 0.587, 0.114));
-    float weight = 1.0 + pow(lum, 2.5) * 1.5;
+    float weight = 1.0 + smoothstep(0.55, 1.0, lum) * 1.5;
     acc += s * weight;
     totalWeight += weight;
   }
 
-  return vec4(acc.rgb / totalWeight, centerCol.a);
+  vec4 blurred = vec4(acc.rgb / totalWeight, centerCol.a);
+  float focusMix = smoothstep(0.0001, 0.002, coc);
+  return mix(centerCol, blurred, focusMix);
 }`,
   },
 };

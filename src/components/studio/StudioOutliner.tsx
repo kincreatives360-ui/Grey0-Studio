@@ -8,6 +8,8 @@ import {
   Shapes,
   Eye,
   EyeOff,
+  Lock,
+  Unlock,
   Trash2,
   ChevronRight,
   ChevronDown,
@@ -150,6 +152,18 @@ export default function StudioOutliner() {
                     </span>
                   )}
 
+                  <button
+                    type="button"
+                    className="st-tree-act"
+                    aria-label={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                    title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateLayer(layer.id, { locked: !layer.locked });
+                    }}
+                  >
+                    {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                  </button>
                   <button
                     type="button"
                     className="st-tree-act"

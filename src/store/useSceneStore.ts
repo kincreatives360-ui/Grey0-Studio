@@ -1,40 +1,35 @@
 import { create } from 'zustand';
 import { defaultsFor, easingFor, templates } from '@/templates';
 import { resolveReferencePresetLayout } from '@/templates/referenceDurations';
-import type { EasingSpec } from '@/lib/easing';
-import type { CropFocus } from '@/lib/crop';
-import { DEMO_ASSETS, demoSourceForSlot, isDemoAssetSource } from '@/lib/demoAssets';
+import { isDemoAssetSource } from '@/lib/demoAssets';
 import { idbPut, idbGet, idbDelete } from '@/lib/assetDb';
+import { newMediaId } from '@/lib/persistedMedia';
+import { markSaveError } from '@/lib/saveStatus';
 import { activeProjectId, isAssetReferencedInOtherProjects } from '@/lib/projects';
 import {
-  DEFAULT_KINETIC_SETTINGS,
-  DEFAULT_MORPH_SPEC,
-  DEFAULT_TRACK_TRANSFORM,
-  TRACK_END,
-  makeAdjustmentTrack,
-  type BlendMode,
-  type MotionTrack,
-  type Keyframe,
-  type KeyframeEasing,
-  addOrUpdateKeyframe,
-  removeKeyframeById,
-  moveKeyframeToFrame,
+DEFAULT_MORPH_SPEC,
+DEFAULT_TRACK_TRANSFORM,
+TRACK_END,
+makeAdjustmentTrack,
+type MotionTrack,
+addOrUpdateKeyframe,
+removeKeyframeById,
+moveKeyframeToFrame,
 } from '@/lib/tracks';
-import { createGradientSpec, legacyColorsForGradient, normalizeGradientSpec } from '@/lib/gradient';
+import { legacyColorsForGradient, normalizeGradientSpec } from '@/lib/gradient';
 import {
-  ASPECTS,
-  BASE,
-  dimsFor,
-  DEFAULT_CAPTIONS,
-  type AssetItem,
-  type AssetInput,
-  type ActiveEffect,
-  type BackgroundSettings,
-  type CaptionStyle,
-  type LogoSettings,
-  type CustomPreset,
-  type KeyframeClipboard,
-  type SceneState,
+ASPECTS,
+BASE,
+dimsFor,
+DEFAULT_CAPTIONS,
+type AssetItem,
+type ActiveEffect,
+type BackgroundSettings,
+type CaptionStyle,
+type LogoSettings,
+type CustomPreset,
+type KeyframeClipboard,
+type SceneState,
 } from './sceneTypes';
 import { isMediaReferencedInHistory } from './useHistoryStore';
 import {
@@ -102,6 +97,7 @@ function persistFavorites(ids: string[]) {
 }
 
 let rehydrateEpoch = 0;
+const slotUploadVersions = new Map<number, number>();
 
 export const useSceneStore = create<SceneState>((set, get) => {
   const init = initialSceneState();
@@ -674,28 +670,63 @@ export const useSceneStore = create<SceneState>((set, get) => {
   }),
   setCaptions: (patch) => set((s) => ({ captions: { ...s.captions, ...patch } })),
 
-  addAssets: (items) => set((s) => {
+  addAssets: async (items) => {
+    const epoch = rehydrateEpoch;
+    const ready = await Promise.all(items.map(async ({ blob, ...item }) => {
+      if (!blob) return item;
+      const blobId = newMediaId();
+      try {
+        await idbPut(blobId, blob);
+        return { ...item, blobId };
+      } catch {
+        if (item.url.startsWith('blob:')) URL.revokeObjectURL(item.url);
+        markSaveError('Could not store uploaded media. Check browser storage and retry.', false);
+        return null;
+      }
+    }));
+    if (rehydrateEpoch !== epoch) {
+      for (const item of ready) if (item?.url.startsWith('blob:')) URL.revokeObjectURL(item.url);
+      return;
+    }
+    set((s) => {
     const next = s.assets.slice();
-    for (const { blob, ...item } of items) {
+    for (const item of ready) {
+      if (!item) continue;
       const demoIndex = next.findIndex((asset) => asset.origin === 'demo');
-      const origin: 'remote' | 'upload' = blob || item.url.startsWith('blob:') ? 'upload' : 'remote';
+      const origin: 'remote' | 'upload' = item.blobId || item.url.startsWith('blob:') ? 'upload' : 'remote';
       if (demoIndex >= 0) {
         const previous = next[demoIndex];
-        if (blob) idbPut(previous.id, blob).catch(() => { });
-        next[demoIndex] = { ...previous, ...item, visible: true, origin, crop: undefined };
+        next[demoIndex] = { ...previous, ...item, blobId: item.blobId, visible: true, origin, crop: undefined };
       } else {
         const id = nid('asset');
-        if (blob) idbPut(id, blob).catch(() => { });
         next.push({ ...item, id, visible: true, origin });
       }
     }
     return { assets: next };
-  }),
+    });
+  },
   // Set the image at a specific slot; appends if the slot is the next empty one.
   // A new image gets a fresh (centre) crop — the old focal point rarely fits it.
-  replaceAssetAt: (index, item) => {
+  replaceAssetAt: async (index, item) => {
     if (!Number.isInteger(index) || index < 0 || index > 500) return;
     const { blob, ...it } = item;
+    const epoch = rehydrateEpoch;
+    const version = (slotUploadVersions.get(index) ?? 0) + 1;
+    slotUploadVersions.set(index, version);
+    let blobId: string | undefined;
+    if (blob) {
+      blobId = newMediaId();
+      try { await idbPut(blobId, blob); }
+      catch {
+        if (it.url.startsWith('blob:')) URL.revokeObjectURL(it.url);
+        markSaveError('Could not store uploaded media. Check browser storage and retry.', false);
+        return;
+      }
+    }
+    if (rehydrateEpoch !== epoch || slotUploadVersions.get(index) !== version) {
+      if (it.url.startsWith('blob:')) URL.revokeObjectURL(it.url);
+      return;
+    }
     const origin: 'remote' | 'upload' = blob || it.url.startsWith('blob:') ? 'upload' : 'remote';
     set((s) => {
       const next = s.assets.slice();
@@ -708,20 +739,10 @@ export const useSceneStore = create<SceneState>((set, get) => {
       if (prev?.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(prev.url);
       const prevShared = prev?.origin === 'upload' && (inHistory || isAssetReferencedInOtherProjects(prev.id, activeProjectId()));
       const targetId = prevShared ? nid('asset') : (prev?.id ?? nid('asset'));
-      if (prev?.origin === 'upload' && !prevShared) {
-        if (blob && prev.id === targetId) {
-          idbDelete(prev.id).catch(() => { }).then(() => idbPut(targetId, blob).catch(() => { }));
-        } else {
-          idbDelete(prev.id).catch(() => { });
-          if (blob) idbPut(targetId, blob).catch(() => { });
-        }
-      } else if (blob) {
-        idbPut(targetId, blob).catch(() => { });
-      }
       const realName = (it.name && it.name.trim() !== '')
         ? it.name
         : (it.url ? it.url.split('/').pop()?.split('?')[0] : '') || `Slot ${index + 1}`;
-      next[index] = { ...prev, id: targetId, name: realName, url: it.url, kind: it.kind, origin, visible: true, crop: undefined };
+      next[index] = { ...prev, id: targetId, blobId, name: realName, url: it.url, kind: it.kind, origin, visible: true, crop: undefined };
       return { assets: next };
     });
   },
@@ -731,7 +752,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
     const a = current[index];
     const inHistory = a ? isMediaReferencedInHistory(a.id, a.url) : false;
     if (a?.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(a.url);
-    if (a?.origin === 'upload' && !inHistory && !isAssetReferencedInOtherProjects(id, activeProjectId())) {
+    if (a?.origin === 'upload' && !a.blobId && !inHistory && !isAssetReferencedInOtherProjects(id, activeProjectId())) {
       idbDelete(id).catch(() => { });
     }
     if (index < 0) return;
@@ -755,7 +776,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
     for (const a of get().assets) {
       const inHistory = isMediaReferencedInHistory(a.id, a.url);
       if (a.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(a.url);
-      if (a.origin === 'upload' && !inHistory && !isAssetReferencedInOtherProjects(a.id, activeProjectId())) {
+      if (a.origin === 'upload' && !a.blobId && !inHistory && !isAssetReferencedInOtherProjects(a.id, activeProjectId())) {
         idbDelete(a.id).catch(() => { });
       }
     }
@@ -924,7 +945,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
     if (uploads.length === 0) return;
     const resolved = await Promise.all(
       uploads.map(async (a) => {
-        const blob = await idbGet(a.id).catch(() => undefined);
+        const blob = await idbGet(a.blobId ?? a.id).catch(() => undefined);
         return { id: a.id, url: blob ? URL.createObjectURL(blob) : '' };
       }),
     );

@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { storeMedia, serializeMedia, resolveMedia } from '../src/lib/persistedMedia';
+import { buildScenePartial } from '../src/lib/scenePersist';
+import { buildThreeDPartial, flushThreeDResult } from '../src/lib/three3dPersist';
+import { deleteProject, readProjectScene } from '../src/lib/projects';
+import { useProjectStore } from '../src/store/useProjectStore';
+import { useSceneStore } from '../src/store/useSceneStore';
+import { use3DStore } from '../src/store/use3DStore';
+
+const local = new Map<string, string>();
+let failKey = '';
+Object.assign(globalThis, {
+  window: globalThis,
+  localStorage: {
+    getItem: (key: string) => local.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (failKey && key.startsWith(failKey)) throw new Error('Storage unavailable');
+      local.set(key, value);
+    },
+    removeItem: (key: string) => local.delete(key),
+  },
+});
+
+const blobs = new Map<string, Blob>();
+let failDb = false;
+Object.assign(globalThis, {
+  indexedDB: {
+    open: () => {
+      const request: any = {};
+      queueMicrotask(() => {
+        if (failDb) { request.error = new Error('Storage unavailable'); request.onerror?.(); return; }
+        request.result = {
+          close() {},
+          transaction() {
+            const tx: any = {};
+            const store = {
+              put(value: Blob, key: string) { if (key) blobs.set(key, value); },
+              get(key: string) {
+                const req: any = {};
+                queueMicrotask(() => { req.result = blobs.get(key); req.onsuccess?.(); });
+                return req;
+              },
+            };
+            tx.objectStore = () => store;
+            setTimeout(() => tx.oncomplete?.(), 0);
+            return tx;
+          },
+        };
+        request.onsuccess?.();
+      });
+      return request;
+    },
+  },
+});
+
+async function run() {
+  const url = await storeMedia(new Blob(['image'], { type: 'image/png' }));
+  assert.ok(url);
+  const saved = serializeMedia({ url });
+  assert.match(saved.url, /^local-media:/);
+  const restore = await resolveMedia(saved);
+  const restored = restore(saved);
+  assert.ok(restored.url.startsWith('blob:'));
+  assert.deepEqual(serializeMedia(restored), saved);
+
+  const projects = useProjectStore.getState();
+  projects.bootstrap();
+  const first = useProjectStore.getState().activeId!;
+  useSceneStore.getState().setLogo({ url });
+  assert.equal(buildScenePartial(useSceneStore.getState()).logo.url, saved.url);
+  use3DStore.getState().setModelUrl(url, 'model.glb');
+  const model = buildThreeDPartial(use3DStore.getState()).models[use3DStore.getState().effectId];
+  assert.equal(model.url, saved.url);
+
+  useProjectStore.getState().create('Second');
+  const second = useProjectStore.getState().activeId!;
+  assert.notEqual(first, second);
+  use3DStore.getState().setSunIntensity(77);
+  failKey = 'motion-3d-v1:';
+  assert.equal(flushThreeDResult(), 'error');
+  useProjectStore.getState().open(first);
+  assert.equal(useProjectStore.getState().activeId, second);
+  failKey = '';
+  useProjectStore.getState().open(first);
+  assert.equal(useProjectStore.getState().activeId, first);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(buildScenePartial(useSceneStore.getState()).logo.url, saved.url);
+  assert.ok(useSceneStore.getState().logo.url?.startsWith('blob:'));
+  assert.equal(buildThreeDPartial(use3DStore.getState()).models[use3DStore.getState().effectId].url, saved.url);
+  assert.ok(readProjectScene(second));
+
+  assert.equal(deleteProject(first), true);
+  useProjectStore.getState().reconcileExternalDeletion();
+  assert.equal(useProjectStore.getState().activeId, second);
+  useSceneStore.getState().setLogo({ position: 'br' });
+  useProjectStore.getState().open(second);
+
+  await useSceneStore.getState().replaceAssetAt(0, {
+    name: 'saved.png', url: URL.createObjectURL(new Blob(['saved'])), kind: 'image', blob: new Blob(['saved']),
+  });
+  const asset = useSceneStore.getState().assets[0];
+  assert.ok(asset.blobId && blobs.has(asset.blobId));
+  const savedAsset = buildScenePartial(useSceneStore.getState()).assets[0];
+  useSceneStore.getState().hydrate({ ...buildScenePartial(useSceneStore.getState()), assets: [savedAsset] });
+  await useSceneStore.getState().rehydrateUploads();
+  assert.ok(useSceneStore.getState().assets[0].url.startsWith('blob:'));
+
+  failDb = true;
+  const before = useSceneStore.getState().assets;
+  await useSceneStore.getState().replaceAssetAt(0, {
+    name: 'failed.png', url: URL.createObjectURL(new Blob(['x'])), kind: 'image', blob: new Blob(['x']),
+  });
+  assert.equal(useSceneStore.getState().assets, before);
+  assert.equal(await storeMedia(new Blob(['x'])), null);
+  URL.revokeObjectURL(restored.url);
+  console.log('Persistence regression checks passed.');
+}
+
+void run().catch((error) => { console.error(error); process.exitCode = 1; });

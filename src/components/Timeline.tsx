@@ -6,13 +6,13 @@ import { useUIStore, type TimeFormat, type TimelineDensity } from '@/store/useUI
 import { useStudioStore } from '@/store/useStudioStore';
 import TrackLane from './TrackLane';
 import { CompactTimeline } from './timeline/CompactTimeline';
+import { StudioTimelineLanes } from './timeline/StudioTimelineLanes';
+import StudioShotBar from './studio/StudioShotBar';
 import { ExportIcon, PauseIcon, PlayIcon } from './EditorIcons';
 import { selectTracksLosingWebglFidelity } from './PreviewStage';
 import {
   ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  ChevronDown,
+  ChevronRight, ChevronDown,
   SkipBack,
   CircleDot,
   Radio,
@@ -24,7 +24,7 @@ import {
   Type,
   LayoutGrid,
   Columns2,
-  GitBranch,
+  GitBranch
 } from 'lucide-react';
 
 const DENSITY_HEIGHT: Record<TimelineDensity, string> = {
@@ -89,6 +89,9 @@ export default function Timeline({
   const isStudio = useUIStore((s) => s.nav === 'studio');
   const studioViewMode = useStudioStore((s) => s.viewMode);
   const setStudioViewMode = useStudioStore((s) => s.setViewMode);
+  const studioComposition = useStudioStore((s) => s.composition);
+  const activeStudioShot =
+    studioComposition.shots.find((s) => s.id === studioComposition.activeShotId) ?? studioComposition.shots[0];
   const fps = useSceneStore((s) => s.fps);
   const duration = useSceneStore((s) => s.duration);
   const playing = useSceneStore((s) => s.playing);
@@ -367,10 +370,43 @@ export default function Timeline({
   const { labels, dashes } = buildRuler(duration);
 
   // Count total keyframes across all tracks
-  const totalKeyframesCount = tracks.reduce((sum, tr) => {
-    if (!tr.keyframes) return sum;
-    return sum + Object.values(tr.keyframes).reduce((ksum, ch) => ksum + ch.length, 0);
-  }, 0);
+  const studioKeyframeFrames = isStudio && activeStudioShot
+    ? Array.from(
+        new Set([
+          ...Object.values(activeStudioShot.cameraKeyframes ?? {}).flatMap((ch) => ch.map((k) => k.frame)),
+          ...activeStudioShot.layers.flatMap((l) =>
+            Object.values(l.keyframes ?? {}).flatMap((ch) => ch.map((k) => k.frame))
+          ),
+        ])
+      ).sort((a, b) => a - b)
+    : [];
+
+  const totalKeyframesCount = isStudio && activeStudioShot
+    ? Object.values(activeStudioShot.cameraKeyframes ?? {}).reduce((s, ch) => s + ch.length, 0) +
+      activeStudioShot.layers.reduce(
+        (ls, l) => ls + Object.values(l.keyframes ?? {}).reduce((ks, ch) => ks + ch.length, 0),
+        0
+      )
+    : tracks.reduce((sum, tr) => {
+        if (!tr.keyframes) return sum;
+        return sum + Object.values(tr.keyframes).reduce((ksum, ch) => ksum + ch.length, 0);
+      }, 0);
+
+  const handleJumpKeyframe = (dir: 'prev' | 'next') => {
+    if (!isStudio) {
+      jumpToKeyframe(dir);
+      return;
+    }
+    if (studioKeyframeFrames.length === 0) return;
+    setPlaying(false);
+    if (dir === 'prev') {
+      const prev = [...studioKeyframeFrames].reverse().find((f) => f < frame - 0.5);
+      if (prev !== undefined) setFrame(prev);
+    } else {
+      const next = studioKeyframeFrames.find((f) => f > frame + 0.5);
+      if (next !== undefined) setFrame(next);
+    }
+  };
 
   // Jump to start handler
   const handleRewind = () => {
@@ -398,7 +434,7 @@ export default function Timeline({
         beats={beats}
         showExport={showExport}
         extra={extra}
-        onJumpKeyframe={jumpToKeyframe}
+        onJumpKeyframe={handleJumpKeyframe}
         onExpand={() => setTimelineMode('fullwidth')}
         onRewind={handleRewind}
         onTogglePlay={() => setPlaying(!playing)}
@@ -607,7 +643,7 @@ export default function Timeline({
             <button
               type="button"
               className="tl-kf-jump-btn"
-              onClick={() => jumpToKeyframe('prev')}
+              onClick={() => handleJumpKeyframe('prev')}
               title="Previous keyframe"
               aria-label="Previous keyframe"
             >
@@ -616,7 +652,7 @@ export default function Timeline({
             <button
               type="button"
               className="tl-kf-jump-btn"
-              onClick={() => jumpToKeyframe('next')}
+              onClick={() => handleJumpKeyframe('next')}
               title="Next keyframe"
               aria-label="Next keyframe"
             >
@@ -666,6 +702,7 @@ export default function Timeline({
             </button>
           )}
 
+          {isStudio && <StudioShotBar />}
           {extra}
 
           {showExport && (
@@ -744,7 +781,17 @@ export default function Timeline({
 
         {/* Tracks List / Empty Keyframes State */}
         <div className="fullwidth-tl-tracks-stack">
-          {tracks.length === 0 ? (
+          {isStudio ? (
+            <StudioTimelineLanes
+              shot={activeStudioShot}
+              totalFrames={totalFrames}
+              currentFrame={frame}
+              onSeek={(nextF) => {
+                setPlaying(false);
+                setFrame(nextF);
+              }}
+            />
+          ) : tracks.length === 0 ? (
             <div className="tl-empty-keyframes">
               <span>No keyframes yet — click the ◇ next to a slider or colour to animate it.</span>
               <button
@@ -785,7 +832,7 @@ export default function Timeline({
           )}
 
           {/* Shared Continuous Playhead Needle */}
-          {tracks.length > 0 && (
+          {(isStudio ? Boolean(activeStudioShot && (activeStudioShot.layers.length > 0 || studioKeyframeFrames.length > 0)) : tracks.length > 0) && (
             <div
               className="tl-lanes-playhead"
               style={{

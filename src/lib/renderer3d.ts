@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { getTemplate, layerCountFor } from '@/templates';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getEffect } from '@/effects';
-import { applyThreeUniforms, disposeThreeMaterials, dropThreeMaterials, threeMaterialFor, threeMaterialsFor } from '@/effects/adapters/three';
+import { applyThreeUniforms, disposeThreeMaterials, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
 import { resolveEasing } from '@/lib/easing';
 import { assetIndexForSlot, clamp, hash2, lerp } from '@/lib/motion';
 import { loadImage } from '@/lib/textureLoad';
@@ -16,7 +16,7 @@ import { DEFAULT_KINETIC_SETTINGS, resolveTrackTime, resolveTrackKeyframeState, 
 import { applyEntrance3D, applyExit3D, buildTransformLifecycle } from '@/lib/transitions';
 import type { SceneState } from '@/store/useSceneStore';
 import { advancedRasterSize, gradientRasterMaxEdge, gradientSignature, normalizeGradientSpec, paintGradientCanvas } from '@/lib/gradient';
-import { parseHexColor, type RawKineticUnit, layoutKineticUnits } from '@/lib/textLayout';
+import { parseHexColor, layoutKineticUnits } from '@/lib/textLayout';
 import { applyKineticModifiers, sampleTextCharacter } from '@/lib/textCharacterAnimations';
 import { getRibbonGeometry } from '@/lib/ribbonGeometry';
 import { UNWOVEN_VERTEX_SHADER, UNWOVEN_FRAGMENT_SHADER } from '@/lib/unwovenShader';
@@ -41,14 +41,7 @@ import {
   updateCardShaderUniforms,
 } from '@/lib/materials';
 import { applySecondaryDynamics3D, morphPose3D, resolveMorphWindow } from '@/lib/morph';
-import {
-  SPRITE_BASE,
-  PLACEHOLDER_FILL,
-  PLACEHOLDER_LABEL,
-  type Slot3D,
-  type TrackRT3D,
-  getLivePreviewScale,
-} from '@/lib/renderer3d/helpers';
+import { SPRITE_BASE, type Slot3D, type TrackRT3D, getLivePreviewScale } from '@/lib/renderer3d/helpers';
 import {
   makeBentPlaneGeometry,
   makeCornerAlphaMap,

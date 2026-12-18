@@ -1387,13 +1387,333 @@
   left: 8px;
 }
 
+/* Multishot button on the right of the Keyframes header row */
+.st-multishot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease, gap 160ms ease, padding 160ms ease;
+}
+
+.st-multishot-btn:hover,
+.st-multishot-btn:focus-visible {
+  color: var(--fg);
+  border-color: var(--fg-faint);
+  background: var(--card-inset);
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.st-multishot-label {
+  max-width: 0;
+  opacity: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: max-width 180ms ease, opacity 140ms ease;
+}
+
+.st-multishot-btn:hover .st-multishot-label,
+.st-multishot-btn:focus-visible .st-multishot-label {
+  max-width: 64px;
+  opacity: 1;
+}
+
 /* Compact Studio Shot Strip inside Shared Timeline */
+.st-multishot-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-shots-trigger-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.st-shots-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  max-width: 96px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.st-shots-trigger:hover,
+.st-shots-trigger.is-open {
+  border-color: var(--fg-faint);
+  background: var(--card-inset);
+}
+
+.st-shots-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-shots-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: 230px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  padding: 6px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.st-shots-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.st-shots-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.st-shots-popover-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.st-shot-list-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--card-inset);
+  color: var(--fg);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.st-shot-list-row:hover {
+  border-color: var(--line);
+}
+
+.st-shot-list-row.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--card-inset));
+}
+
+.st-shot-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.st-shot-list-dur {
+  font-size: 10px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-morph-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.st-morph-row-btn:hover,
+.st-morph-row-btn.active {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+
 .st-timeline-shotbar {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   max-width: 360px;
+}
+
+.st-tools-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.st-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card-inset);
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.st-tool-chip:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--card-inset));
+}
+
+/* Studio Lanes inside Expanded Timeline */
+.st-tl-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-tl-lane {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  align-items: center;
+  height: var(--tl-lane-h, 36px);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--card-inset) 65%, transparent);
+  cursor: pointer;
+}
+
+.st-tl-lane:hover {
+  background: var(--card-inset);
+}
+
+.st-tl-lane.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--card-inset));
+  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.st-tl-lane.is-hidden {
+  opacity: 0.52;
+}
+
+.st-tl-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  height: 100%;
+}
+
+.st-tl-lane-ico {
+  display: inline-flex;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.st-tl-lane-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.st-tl-lane-kind {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--fg-muted);
+}
+
+.st-tl-lane-axis {
+  position: relative;
+  height: 100%;
+  margin: 0 8px;
+  display: flex;
+  align-items: center;
+}
+
+.st-tl-cam-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: 99px;
+  background: color-mix(in srgb, #f59e0b 35%, transparent);
+}
+
+.st-tl-layer-bar {
+  position: absolute;
+  height: 14px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 26%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.st-tl-layer-bar.is-selected {
+  background: color-mix(in srgb, var(--accent) 40%, var(--card));
+  border-color: var(--accent);
+}
+
+.st-tl-kf {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, 0) rotate(45deg);
+  border-radius: 1.5px;
+  border: 1px solid #0b1120;
+  background: #f59e0b;
+  cursor: pointer;
+  z-index: 3;
+}
+
+.st-tl-kf.is-current,
+.st-tl-kf:hover {
+  background: #fff;
+  border-color: var(--accent);
+  transform: translate(-50%, 0) rotate(45deg) scale(1.2);
 }
 
 /* ============================================================

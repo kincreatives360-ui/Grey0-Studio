@@ -5,7 +5,7 @@ import { use3DStore } from '@/store/use3DStore';
 import { ControlRow } from './Controls';
 import FillRow from './FillRow';
 import type { ControlDef } from '@/lib/types';
-import { swapBlobUrl } from '@/lib/blobUrl';
+import { uploadProjectMedia } from '@/lib/uploadMedia';
 import CollapsibleSection from './CollapsibleSection';
 
 const amtDef: ControlDef = { key: 'a', label: 'Texture Amount', type: 'slider', min: 0, max: 100, step: 1, default: 0 };
@@ -38,7 +38,7 @@ export default function BackgroundFill({ hideTexture }: { hideTexture?: boolean 
   const setSunMaskOffset = use3DStore((s) => s.setSunMaskOffset);
   const maskRef = useRef<HTMLInputElement>(null);
 
-  const onMask = (f: File | undefined) => { if (f) setSunMask(swapBlobUrl(sunMask, URL.createObjectURL(f))); };
+  const onMask = (f: File | undefined) => { if (f) void uploadProjectMedia(f, setSunMask); };
 
   return (
     <CollapsibleSection title="Background">
@@ -64,7 +64,7 @@ export default function BackgroundFill({ hideTexture }: { hideTexture?: boolean 
           <button className="btn full" onClick={() => maskRef.current?.click()}>
             {sunMask ? 'Replace mask…' : 'Upload mask…'}
           </button>
-          {sunMask && <button className="btn" title="No mask (full sun)" onClick={() => setSunMask(swapBlobUrl(sunMask, null))}>✕</button>}
+          {sunMask && <button className="btn" title="No mask (full sun)" onClick={() => setSunMask(null)}>✕</button>}
         </div>
         {sunMask && <>
           <ControlRow def={mScaleDef} value={sunMaskScale} onChange={(v) => setSunMaskScale(v)} />
