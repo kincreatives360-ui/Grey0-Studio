@@ -13,7 +13,8 @@ export type CardMaterialId =
   | 'metallic-foil'
   | 'inflated-pillow'
   | 'liquid-mercury'
-  | 'soft-jelly';
+  | 'soft-jelly'
+  | 'liquid-glass';
 
 export type BackfaceMode = 'image' | 'color' | 'material';
 
@@ -25,6 +26,16 @@ export interface CardMaterialConfig {
   tint?: string;
   /** 0..1 scale/frequency parameter where applicable. */
   scale?: number;
+  // Liquid glass parameters
+  glassWidth?: number;
+  glassRefraction?: number;
+  glassDispersion?: number;
+  glassBulge?: number;
+  glassSoft?: number;
+  glassFeather?: number;
+  glassHighlight?: number;
+  glassEdges?: { top: number; bottom: number; left: number; right: number };
+  glassCurve?: number;
 }
 
 export interface CardMaterialUniformContext {
@@ -63,6 +74,7 @@ export const CARD_MATERIAL_OPTIONS: Array<{
   { value: 'acrylic-sleeve', label: 'Acrylic Clearcoat', group: 'Optical' },
   { value: 'lenticular-print', label: 'Lenticular Print', group: 'Optical' },
   { value: 'crt-phosphor', label: 'CRT Phosphor Glass', group: 'Optical' },
+  { value: 'liquid-glass', label: 'Liquid Glass', group: 'Optical' },
   { value: 'matte-ceramic', label: 'Matte Ceramic', group: 'Tactile' },
   { value: 'risograph-print', label: 'Risograph Halftone', group: 'Tactile' },
   { value: 'metallic-foil', label: 'Crinkled Foil', group: 'Tactile' },

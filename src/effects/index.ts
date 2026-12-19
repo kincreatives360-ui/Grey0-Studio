@@ -4,6 +4,7 @@ import { blur } from './blur';
 import { grain } from './grain';
 import { halftone } from './halftone';
 import { liquidGlass } from './liquidGlass';
+import { liquidLensSweep } from './liquidLensSweep';
 import { pixelate } from './pixelate';
 import { posterize } from './posterize';
 import { rgbSplit } from './rgbSplit';
@@ -27,6 +28,7 @@ export const effects: Record<string, Effect> = {
   [bloom.meta.id]: bloom,
   [tiltShift.meta.id]: tiltShift,
   [liquidGlass.meta.id]: liquidGlass,
+  [liquidLensSweep.meta.id]: liquidLensSweep,
   [liquidLensLogo.meta.id]: liquidLensLogo,
   [liquidLensAscii.meta.id]: liquidLensAscii,
   [depthOfField.meta.id]: depthOfField,

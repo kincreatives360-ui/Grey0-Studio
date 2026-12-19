@@ -19,10 +19,37 @@ const PLACEHOLDER_LABEL = '#555555';
 // A normalized curved image surface inspired by PMNDRS' public bent-plane
 // example. UVs are untouched, so the same crop is used on a flat or bent card.
 // `sag` is the centre displacement as a fraction of the card width.
-export function makeBentPlaneGeometry(sag: number): THREE.PlaneGeometry {
+export function makeBentPlaneGeometry(sag: number, sagY = 0): THREE.PlaneGeometry {
   const bend = clamp(sag, -0.45, 0.45);
-  const geometry = new THREE.PlaneGeometry(1, 1, 20, 8);
-  if (Math.abs(bend) < 0.0001) return geometry;
+  const bendY = clamp(sagY, -0.45, 0.45);
+  const geometry = new THREE.PlaneGeometry(1, 1, 36, Math.abs(bendY) > 0.0001 ? 24 : 12);
+  if (Math.abs(bend) < 0.0001 && Math.abs(bendY) < 0.0001) return geometry;
+
+  if (Math.abs(bendY) >= 0.0001) {
+    const position = geometry.attributes.position;
+    const uBendX = bend * 8;
+    const uBendY = bendY * 8;
+    for (let i = 0; i < position.count; i++) {
+      let px = position.getX(i);
+      let py = position.getY(i);
+      let pz = 0;
+      if (Math.abs(uBendY) > 1e-4) {
+        const ty = py * uBendY;
+        py = Math.sin(ty) / uBendY;
+        pz = (Math.cos(ty) - 1) / uBendY;
+      }
+      if (Math.abs(uBendX) > 1e-4) {
+        const tx = px * uBendX;
+        const R = 1 / uBendX + pz;
+        px = Math.sin(tx) * R;
+        pz = Math.cos(tx) * R - 1 / uBendX;
+      }
+      position.setXYZ(i, px, py, -pz);
+    }
+    position.needsUpdate = true;
+    geometry.computeVertexNormals();
+    return geometry;
+  }
   const halfWidth = 0.5;
   const a = new THREE.Vector2(-halfWidth, 0);
   const b = new THREE.Vector2(0, bend);

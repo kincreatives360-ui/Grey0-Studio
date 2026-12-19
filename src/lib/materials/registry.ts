@@ -12,6 +12,8 @@ import { metallicFoilMaterial } from './metallicFoil';
 import { inflatedPillowMaterial } from './inflatedPillow';
 import { liquidMercuryMaterial } from './liquidMercury';
 import { softJellyMaterial } from './softJelly';
+import { liquidGlassMaterial } from './liquidGlass';
+import { updateLiquidGlassUniforms, createLiquidGlassUniforms } from './liquidGlass';
 
 const MATERIAL_MAP: Record<Exclude<CardMaterialId, 'none'>, CardMaterialDef> = {
   'frosted-glass': frostedGlassMaterial,
@@ -26,6 +28,7 @@ const MATERIAL_MAP: Record<Exclude<CardMaterialId, 'none'>, CardMaterialDef> = {
   'inflated-pillow': inflatedPillowMaterial,
   'liquid-mercury': liquidMercuryMaterial,
   'soft-jelly': softJellyMaterial,
+  'liquid-glass': liquidGlassMaterial,
 };
 
 let sharedSubdividedPlane: THREE.PlaneGeometry | null = null;
@@ -109,3 +112,5 @@ export function updateCardShaderUniforms(
   u.uIsBackface.value = ctx.isBackface ? 1 : 0;
   mat.depthWrite = ctx.opacity > 0.995;
 }
+
+export { updateLiquidGlassUniforms, createLiquidGlassUniforms };

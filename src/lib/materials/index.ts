@@ -17,6 +17,8 @@ export {
   getSubdividedCardGeometry,
   createCardShaderMaterial,
   updateCardShaderUniforms,
+  updateLiquidGlassUniforms,
+  createLiquidGlassUniforms,
   resolveBackfaceMaterial,
 } from './registry';
 export {

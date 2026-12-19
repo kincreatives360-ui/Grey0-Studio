@@ -1,6 +1,22 @@
 import type { Template } from '@/lib/types';
 import { DEFAULT_EASING, type EasingSpec } from '@/lib/easing';
 import { carousel, carouselVariants, carouselRefVariants } from './carousel';
+import { AlignCanvasTemplate, createAlignCanvasTemplate } from './AlignCanvasTemplate';
+import { createAlignCanvasContext, convertLayoutResult, convertCamera, mapParams } from './alignCanvasAdapter';
+import { transitionTemplates } from './transitions';
+import { carouselTemplates } from './carousels';
+import { ringOrbitTemplates } from './ringsOrbits';
+import { stackGridTemplates } from './stacksGrids';
+import { showcase3dTemplates } from './showcase3d';
+import { liquidGlassTemplates } from './liquidGlass';
+import { infiniteGalleryTemplates } from './infiniteGallery';
+import { kineticTemplates } from './kinetic';
+import { sculptureTemplates } from './sculpture';
+import { choreographyTemplates } from './choreography';
+import { cinematicTemplates } from './cinematic';
+import { foldUnfoldTemplates } from './foldUnfold';
+import { twistSpinTemplates } from './twistSpin';
+import { decksPostersTemplates } from './decksPosters';
 import { carousel3dCodropsVariants } from './carousel3dCodrops';
 import { wheelVariants } from './wheel';
 import { wheelEllipseVariants } from './wheelEllipse';
@@ -158,6 +174,21 @@ const rawTemplateList: Template[] = [
   ...scrollAndStacksTemplates,
   ...carouselsAndSlidersTemplates,
   ...ringsWheelsAndEntrancesTemplates,
+  // AlignCanvas ported templates
+  ...transitionTemplates,
+  ...carouselTemplates,
+  ...ringOrbitTemplates,
+  ...stackGridTemplates,
+  ...showcase3dTemplates,
+  ...liquidGlassTemplates,
+  ...infiniteGalleryTemplates,
+  ...kineticTemplates,
+  ...sculptureTemplates,
+  ...choreographyTemplates,
+  ...cinematicTemplates,
+  ...foldUnfoldTemplates,
+  ...twistSpinTemplates,
+  ...decksPostersTemplates,
 ];
 
 import { enrichTemplateWithCameraControls } from './cameraControls';
@@ -205,8 +236,34 @@ function makeResilientTemplate(template: Template): Template {
   };
 }
 
+function widenControlRanges(template: Template): Template {
+  const isRunwayRef = template.meta.id.startsWith('runway-') || template.meta.name.startsWith('Runway ');
+  const controls = template.controls.map((c) => {
+    if (c.type !== 'slider' || c.min === undefined || c.max === undefined) return c;
+    // Preserve exact reference assertions on Runway cardSize
+    if (isRunwayRef && c.key === 'cardSize') return c;
+    // Preserve bounded 0..1 / 0..100 opacity, fade, and blur-alpha controls
+    if (c.key === 'fade' || c.key === 'opacity' || c.key === 'hold' || c.key === 'focusBlur' || c.key === 'aperture') {
+      return c;
+    }
+    const span = c.max - c.min;
+    if (span <= 0) return c;
+    const isAngle = c.unit === '°' || /angle|tilt|pan|roll|orbit|rotation/i.test(c.key);
+    if (isAngle && c.min <= -180 && c.max >= 180) return c;
+    const newMin = c.min < 0 ? Number((c.min * 2.5).toFixed(3)) : c.min;
+    const newMax = c.max > 0 ? Number((c.max * 2.5).toFixed(3)) : c.max;
+    return {
+      ...c,
+      min: newMin,
+      max: newMax,
+    };
+  });
+  return { ...template, controls };
+}
+
 export const templateList: Template[] = rawTemplateList
   .map(enrichTemplateWithCameraControls)
+  .map(widenControlRanges)
   .map(makeResilientTemplate);
 
 export const templates: Record<string, Template> = Object.fromEntries(

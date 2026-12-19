@@ -85,6 +85,13 @@ export interface LayerTransform3D {
   shadowStrength?: number;   // 0..1, per-card cast/receive contribution
   materialExposure?: number; // linear multiplier, 1 = neutral
   bend?: number;             // centre sag in normalized card-width units; 0 = flat
+  bendY?: number;            // vertical centre sag in normalized card-height units; 0 = flat
+  blur?: number;             // 0..1 per-card depth/motion blur
+  glare?: number;            // 0..2 diagonal glare sweep intensity
+  glareP?: number;           // glare sweep position
+  zBias?: number;            // painter sort bias
+  scaleX?: number;           // optional non-uniform width multiplier
+  scaleY?: number;           // optional non-uniform height multiplier
   // Darken the card toward black, 0 = untouched .. 1 = black — the 3D twin of
   // LayerTransform.dim, and for the same reason: a card that is merely FAR
   // must not go see-through, or whatever sits behind it shows through and the

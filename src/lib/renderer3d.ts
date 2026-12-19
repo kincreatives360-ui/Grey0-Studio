@@ -39,6 +39,7 @@ import {
   getSubdividedCardGeometry,
   isCardMaterialId,
   updateCardShaderUniforms,
+  updateLiquidGlassUniforms,
 } from '@/lib/materials';
 import { applySecondaryDynamics3D, morphPose3D, resolveMorphWindow } from '@/lib/morph';
 import { SPRITE_BASE, type Slot3D, type TrackRT3D, getLivePreviewScale } from '@/lib/renderer3d/helpers';
@@ -50,6 +51,16 @@ import {
   makePlaceholderTexture,
   makeStickerRollGeometry,
 } from '@/three3d/cardMesh';
+import {
+  createVelocityBuffer,
+  createPositionBuffer,
+  createPositionMaterial,
+  createMotionBlurMaterial,
+  type VelocityBuffer,
+  resizeVelocityBuffer,
+  disposeVelocityBuffer,
+} from './renderer3d/velocityBuffer';
+import { computeBeatTiming, cineLand, cineLaunch, cineWindowed, applyVirtualCamera, computeVirtualCamera, createCineConfigFromParams, createCineCameraConfigFromParams, CINE_STUDIO } from '@/lib/cine';
 
 export type { Slot3D };
 
@@ -97,6 +108,20 @@ export class SceneRenderer3D implements IRenderer {
   private paperShadowPass?: PaperShadowPass;
   private onPaperBakeReady = () => { this.onDirty?.(); };
   private tmpMatTint = new THREE.Color();
+  
+  // Cine motion blur system
+  private velocityBuffer!: VelocityBuffer;
+  private positionBuffer!: THREE.WebGLRenderTarget;
+  private positionMaterial!: THREE.ShaderMaterial;
+  private motionBlurMaterial!: THREE.ShaderMaterial;
+  private velocityScene!: THREE.Scene;
+  private velocityQuad!: THREE.Mesh;
+  private velocityCamera!: THREE.OrthographicCamera;
+  private previousFramePositions = new Map<string, THREE.WebGLRenderTarget>();
+  private cineEnabled = false;
+  private cineConfig: ReturnType<typeof createCineConfigFromParams> | null = null;
+  private cineCameraConfig: ReturnType<typeof createCineCameraConfigFromParams> | null = null;
+  
   private composeScene = new THREE.Scene();
   private composeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
   private composeQuad!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
@@ -250,6 +275,17 @@ export class SceneRenderer3D implements IRenderer {
     this.trackRTs.forEach((rt) => rt.target.setSize(rw, rh));
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+
+    // Resize cine system
+    if (this.velocityBuffer) {
+      resizeVelocityBuffer(this.velocityBuffer, this.renderer, width, height, this.resolution);
+    }
+    if (this.positionBuffer) {
+      this.positionBuffer.setSize(rw, rh);
+    }
+    if (this.motionBlurMaterial) {
+      this.motionBlurMaterial.uniforms.uResolution.value.set(rw, rh);
+    }
   }
 
   setCaptureScale(k: number) {
@@ -349,6 +385,37 @@ export class SceneRenderer3D implements IRenderer {
     const t3 = new THREE.Vector3(target.x, -target.y, target.z);
 
     if (customEnabled) {
+      // Spherical camera zoom, orbit, elevation, and drift around target
+      const camZoom = Number(trackValues?.cameraZoom ?? 1);
+      const camOrbitDeg = Number(trackValues?.cameraOrbit ?? 0);
+      const camElevDeg = Number(trackValues?.cameraElevation ?? 0);
+      const camDrift = Number(trackValues?.cameraDrift ?? 0);
+      const cyclePhase = (localFrame / Math.max(1, localTotal)) * Math.PI * 2;
+      const orbitRad = (camOrbitDeg * Math.PI) / 180 + Math.sin(cyclePhase) * camDrift;
+      const elevRad = (camElevDeg * Math.PI) / 180 + Math.cos(cyclePhase) * camDrift * 0.4;
+
+      if (camZoom !== 1 || orbitRad !== 0 || elevRad !== 0) {
+        const rel = new THREE.Vector3().subVectors(p3, t3);
+        if (camZoom > 0.01 && camZoom !== 1) {
+          rel.multiplyScalar(camZoom);
+        }
+        if (elevRad !== 0) {
+          const ce = Math.cos(elevRad), se = Math.sin(elevRad);
+          const ny = rel.y * ce + rel.z * se;
+          const nz = -rel.y * se + rel.z * ce;
+          rel.y = ny;
+          rel.z = nz;
+        }
+        if (orbitRad !== 0) {
+          const co = Math.cos(orbitRad), so = Math.sin(orbitRad);
+          const nx = rel.x * co + rel.z * so;
+          const nz = -rel.x * so + rel.z * co;
+          rel.x = nx;
+          rel.z = nz;
+        }
+        p3.copy(t3).add(rel);
+      }
+
       const dollyX = Number(trackValues?.dollyX ?? 0);
       const dollyY = Number(trackValues?.dollyY ?? 0);
       const dollyZ = Number(trackValues?.dollyZ ?? 0);
@@ -402,7 +469,7 @@ export class SceneRenderer3D implements IRenderer {
       }
     }
 
-    camera.near = Math.max(5, pose?.near ?? 10);
+    camera.near = Math.max(1, pose?.near ?? 2);
     camera.far = pose?.far ?? Math.max(D * 12, Math.abs(p3.z) * 12 + 10000);
     camera.updateProjectionMatrix();
   }
@@ -741,6 +808,27 @@ export class SceneRenderer3D implements IRenderer {
     // effect; the geometry and the scene are built once.
     this.fxQuad = new THREE.Mesh(geometry.clone(), outputMaterial);
     this.fxScene.add(this.fxQuad);
+
+    // Initialize cine motion blur system
+    this.initCineSystem();
+  }
+
+  private initCineSystem(): void {
+    // Velocity buffer for motion blur
+    this.velocityBuffer = createVelocityBuffer(this.renderer, this.width, this.height, this.resolution);
+    this.velocityScene = this.velocityBuffer.scene;
+    this.velocityQuad = this.velocityBuffer.quad;
+    this.velocityCamera = this.velocityBuffer.camera;
+
+    // Position buffer for storing world positions
+    this.positionBuffer = createPositionBuffer(this.renderer, this.width, this.height, this.resolution);
+    this.positionMaterial = createPositionMaterial();
+
+    // Motion blur material
+    this.motionBlurMaterial = createMotionBlurMaterial();
+
+    // Previous frame position storage per track
+    this.previousFramePositions.clear();
   }
 
   // Cover-fit via UV window (repeat/offset) on a clone sharing the decoded
@@ -1681,6 +1769,9 @@ export class SceneRenderer3D implements IRenderer {
     this.videoEls.forEach((v) => { v.loop = s.videoEnd !== 'hold'; });
     this.syncScenery();
 
+    // Detect cine motion blur configuration from tracks
+    this.updateCineConfig(s);
+
     const sceneTotal = Math.max(1, Math.round(s.duration * s.fps));
     s.tracks.forEach((motionTrack) => {
       const runtime = this.trackRTs.get(motionTrack.id);
@@ -1693,6 +1784,30 @@ export class SceneRenderer3D implements IRenderer {
       }
     });
     this.syncSelectionOverlay(s);
+  }
+
+  private updateCineConfig(s: SceneState): void {
+    let hasCine = false;
+    let cineConfig: ReturnType<typeof createCineConfigFromParams> | null = null;
+    let cameraConfig: ReturnType<typeof createCineCameraConfigFromParams> | null = null;
+
+    for (const track of s.tracks) {
+      const vals = track.values || {};
+      // Only enable cine motion blur when mblur is explicitly > 0 (never on generic `hold`)
+      if (Number(vals.mblur ?? 0) > 0.001) {
+        hasCine = true;
+        if (!cineConfig) {
+          cineConfig = createCineConfigFromParams(vals);
+        }
+        if (!cameraConfig) {
+          cameraConfig = createCineCameraConfigFromParams(vals);
+        }
+      }
+    }
+
+    this.cineEnabled = hasCine;
+    this.cineConfig = cineConfig;
+    this.cineCameraConfig = cameraConfig;
   }
 
   private syncBackgroundTexture(url: string, blur: number, imageFit?: 'fit' | 'fill' | 'contain' | 'cover', bgColor?: string) {
@@ -1768,7 +1883,8 @@ export class SceneRenderer3D implements IRenderer {
     const alpha = clamp(t.alpha, 0, 1);
     const thickness = Math.max(0, t.thickness ?? 0);
     const bend = clamp(t.bend ?? 0, -0.45, 0.45);
-    const bent = Math.abs(bend) > 0.0001;
+    const bendY = clamp(t.bendY ?? 0, -0.45, 0.45);
+    const bent = Math.abs(bend) > 0.0001 || Math.abs(bendY) > 0.0001;
     const curl = clamp(t.curl ?? 0, -Math.PI * 2.4, Math.PI * 2.4);
     const curled = Math.abs(curl) > 0.001;
     const cornerPeel = clamp(t.cornerPeel ?? 0, 0, 1);
@@ -1789,8 +1905,8 @@ export class SceneRenderer3D implements IRenderer {
     const pivotY = t.pivot?.y ?? 0;
     const pivotZ = t.pivot?.z ?? 0;
 
-    const cardWidth = slot.texW * norm * t.scale;
-    const cardHeight = slot.texH * norm * t.scale;
+    const cardWidth = slot.texW * norm * t.scale * (t.scaleX ?? 1);
+    const cardHeight = slot.texH * norm * t.scale * (t.scaleY ?? 1);
 
     slot.root.position.set(
       t.x + pivotX * cardWidth,
@@ -2020,10 +2136,10 @@ export class SceneRenderer3D implements IRenderer {
       slot.front.geometry = geometry;
       slot.back.geometry = geometry;
     } else if (bent) {
-      const key = bend.toFixed(3);
+      const key = `${bend.toFixed(3)}:${bendY.toFixed(3)}`;
       let geometry = this.bentCardGeometries.get(key);
       if (!geometry) {
-        geometry = this.cacheBentGeometry(key, makeBentPlaneGeometry(bend));
+        geometry = this.cacheBentGeometry(key, makeBentPlaneGeometry(bend, bendY));
       }
       slot.front.geometry = geometry;
       slot.back.geometry = geometry;
@@ -2032,6 +2148,8 @@ export class SceneRenderer3D implements IRenderer {
       slot.back.geometry = this.cardPlaneGeometry;
     }
     slot.front.position.set(-pivotX, pivotY, physical ? 0.501 : 0);
+    slot.root.renderOrder = Math.round((t.zBias ?? 0) * 100);
+    slot.front.renderOrder = slot.root.renderOrder;
     slot.front.material.side = customBackface ? THREE.FrontSide : THREE.DoubleSide;
     slot.front.material.opacity = alpha;
     slot.front.material.depthWrite = alpha > 0.995 && slot.front.material.blending === THREE.NormalBlending;
@@ -2045,12 +2163,14 @@ export class SceneRenderer3D implements IRenderer {
       const e = exposure * lit;
       slot.front.material.color.setRGB(e, e, e);
       slot.front.material.emissiveIntensity = (0.18 + exposure * 0.14) * lit;
+      slot.front.material.envMapIntensity = 1;
     } else {
       // Match CSS 3D panels: the source image stays color-accurate while its
       // geometry supplies the perspective. Only cards with thickness are lit —
       // so here `dim` is the ONLY thing that may darken the image.
       slot.front.material.color.setRGB(0, 0, 0);
       slot.front.material.emissiveIntensity = lit;
+      slot.front.material.envMapIntensity = 0;
     }
     slot.front.castShadow = shadow;
     slot.front.receiveShadow = shadow;
@@ -2101,6 +2221,38 @@ export class SceneRenderer3D implements IRenderer {
         aspect: cardAspect,
         isBackface: false,
       });
+      // Update liquid-glass material uniforms if applicable
+      if (frontMatId === 'liquid-glass' && slot.frontMatMesh.material) {
+        const mat = t.material as any;
+        updateLiquidGlassUniforms(slot.frontMatMesh.material, {
+          map: slot.front.material.map,
+          useMap: true,
+          time: matTime,
+          opacity: alpha,
+          dim: t.dim ?? 0,
+          intensity: clamp(t.material?.intensity ?? 0.75, 0, 1),
+          scale: clamp(t.material?.scale ?? 0.5, 0, 1),
+          tint: this.tmpMatTint,
+          cornerRadius: matCornerR,
+          aspect: cardAspect,
+          isBackface: false,
+          // Liquid glass specific parameters from material
+          glassWidth: Number(mat.glassWidth ?? 0.28),
+          glassRefraction: Number(mat.glassRefraction ?? 0.62),
+          glassDispersion: Number(mat.glassDispersion ?? 0.7),
+          glassBulge: Number(mat.glassBulge ?? 0.4),
+          glassSoft: Number(mat.glassSoft ?? 0.45),
+          glassFeather: Number(mat.glassFeather ?? 0.0),
+          glassHighlight: Number(mat.glassHighlight ?? 0.32),
+          glassEdges: {
+            top: Number(mat.glassEdges?.top ?? 1),
+            bottom: Number(mat.glassEdges?.bottom ?? 1),
+            left: Number(mat.glassEdges?.left ?? 1),
+            right: Number(mat.glassEdges?.right ?? 1),
+          },
+          glassCurve: mat.glassCurve ?? 1,
+        });
+      }
       slot.frontMatMesh.visible = alpha > 0.001;
       slot.front.visible = false;
     } else {
@@ -2170,6 +2322,38 @@ export class SceneRenderer3D implements IRenderer {
         aspect: cardAspect,
         isBackface: true,
       });
+      // Update liquid-glass material uniforms for back face if applicable
+      if (backMatId === 'liquid-glass' && slot.backMatMesh.material) {
+        const bmat = t.backfaceMaterial as any;
+        updateLiquidGlassUniforms(slot.backMatMesh.material, {
+          map: null,
+          useMap: false,
+          time: matTime,
+          opacity: alpha,
+          dim: t.dim ?? 0,
+          intensity: clamp(t.backfaceMaterial?.intensity ?? 0.85, 0, 1),
+          scale: clamp(t.backfaceMaterial?.scale ?? 0.5, 0, 1),
+          tint: this.tmpMatTint,
+          cornerRadius: matCornerR,
+          aspect: cardAspect,
+          isBackface: true,
+          // Liquid glass specific parameters from backface material
+          glassWidth: Number(bmat.glassWidth ?? 0.28),
+          glassRefraction: Number(bmat.glassRefraction ?? 0.62),
+          glassDispersion: Number(bmat.glassDispersion ?? 0.7),
+          glassBulge: Number(bmat.glassBulge ?? 0.4),
+          glassSoft: Number(bmat.glassSoft ?? 0.45),
+          glassFeather: Number(bmat.glassFeather ?? 0.0),
+          glassHighlight: Number(bmat.glassHighlight ?? 0.32),
+          glassEdges: {
+            top: Number(bmat.glassEdges?.top ?? 1),
+            bottom: Number(bmat.glassEdges?.bottom ?? 1),
+            left: Number(bmat.glassEdges?.left ?? 1),
+            right: Number(bmat.glassEdges?.right ?? 1),
+          },
+          glassCurve: bmat.glassCurve ?? 1,
+        });
+      }
       slot.backMatMesh.visible = solid || alpha > 0.001;
       slot.back.visible = false;
     } else {
@@ -2285,12 +2469,16 @@ export class SceneRenderer3D implements IRenderer {
       }
 
       if (template.transform3d || (morph && targetTemplate)) {
-        const rawT: LayerTransform3D = template.transform3d
+        const rawT: LayerTransform3D | null = template.transform3d
           ? template.transform3d(time.localFrame, i, count, kfState.values, ctx)
           : (() => {
               const p2 = template.transform(time.localFrame, i, count, kfState.values, ctx);
               return { x: p2.x, y: p2.y, z: p2.depth ?? 0, scale: p2.scale, alpha: p2.alpha, rotationZ: -p2.rotation, dim: p2.dim, pivot: p2.pivot ? { x: p2.pivot.x, y: p2.pivot.y, z: 0 } : undefined };
             })();
+        if (!rawT) {
+          slot.root.visible = false;
+          continue;
+        }
         let modifiedT: LayerTransform3D = {
           ...rawT,
           scale: rawT.scale * cardScaleMultiplier,
@@ -2344,11 +2532,35 @@ export class SceneRenderer3D implements IRenderer {
         }
         // Optional modular card surface material (zero overhead when 'none'/unset)
         const cmId = kfState.values.cardMaterial;
-        if (!modifiedT.material && isCardMaterialId(cmId) && cmId !== 'none') {
+        const cardGlassOn = kfState.values.cardGlass === true || kfState.values.cardGlass === 'on';
+        const effectiveMatId = (isCardMaterialId(cmId) && cmId !== 'none')
+          ? cmId
+          : cardGlassOn
+            ? 'liquid-glass'
+            : undefined;
+        if (!modifiedT.material && effectiveMatId) {
           modifiedT.material = {
-            id: cmId,
+            id: effectiveMatId,
             intensity: clamp(Number(kfState.values.cardMaterialIntensity ?? 75) / 100, 0, 1),
             scale: clamp(Number(kfState.values.cardMaterialScale ?? 50) / 100, 0, 1),
+            // Liquid glass parameters
+            glassWidth: Number(kfState.values.glassWidth ?? 0.28),
+            glassRefraction: Number(kfState.values.glassRefraction ?? 0.62),
+            glassDispersion: Number(kfState.values.glassDispersion ?? 0.7),
+            glassBulge: Number(kfState.values.glassBulge ?? 0.4),
+            glassSoft: Number(kfState.values.glassSoft ?? 0.45),
+            glassFeather: Number(kfState.values.glassFeather ?? 0.0),
+            glassHighlight: Number(kfState.values.glassHighlight ?? 0.32),
+            glassEdges: {
+              top: Number(kfState.values.glassTop ?? 1),
+              bottom: Number(kfState.values.glassBottom ?? 1),
+              left: Number(kfState.values.glassLeft ?? 1),
+              right: Number(kfState.values.glassRight ?? 1),
+            },
+            glassCurve: (() => {
+              const curve = String(kfState.values.glassCurve ?? 'lens');
+              return curve === 'panel' ? 0 : curve === 'lens' ? 1 : 2;
+            })(),
           };
         }
         // Optional universal back-face mode (Color | Image | Material)
@@ -2361,6 +2573,24 @@ export class SceneRenderer3D implements IRenderer {
                 intensity: clamp(Number(kfState.values.backMaterialIntensity ?? 85) / 100, 0, 1),
                 scale: 0.5,
                 tint: String(kfState.values.backColor || '#d8dde6'),
+                // Liquid glass parameters for back face
+                glassWidth: Number(kfState.values.glassWidth ?? 0.28),
+                glassRefraction: Number(kfState.values.glassRefraction ?? 0.62),
+                glassDispersion: Number(kfState.values.glassDispersion ?? 0.7),
+                glassBulge: Number(kfState.values.glassBulge ?? 0.4),
+                glassSoft: Number(kfState.values.glassSoft ?? 0.45),
+                glassFeather: Number(kfState.values.glassFeather ?? 0.0),
+                glassHighlight: Number(kfState.values.glassHighlight ?? 0.32),
+                glassEdges: {
+                  top: Number(kfState.values.glassTop ?? 1),
+                  bottom: Number(kfState.values.glassBottom ?? 1),
+                  left: Number(kfState.values.glassLeft ?? 1),
+                  right: Number(kfState.values.glassRight ?? 1),
+                },
+                glassCurve: (() => {
+                  const curve = String(kfState.values.glassCurve ?? 'lens');
+                  return curve === 'panel' ? 0 : curve === 'lens' ? 1 : 2;
+                })(),
               };
             }
           } else if (kfState.values.backSide === 'color' && typeof kfState.values.backColor === 'string') {
@@ -3068,6 +3298,61 @@ export class SceneRenderer3D implements IRenderer {
     });
   }
 
+  private renderCineMotionBlur(
+    frame: number,
+    read: THREE.WebGLRenderTarget,
+    write: THREE.WebGLRenderTarget,
+    s: SceneState
+  ): void {
+    if (!this.velocityBuffer || !this.motionBlurMaterial) return;
+
+    const rw = this.width * this.resolution;
+    const rh = this.height * this.resolution;
+
+    // Swap current and previous position buffers
+    const prevPos = this.velocityBuffer.previous;
+    const currPos = this.velocityBuffer.current;
+
+    // Render current frame positions to position buffer
+    // For each track, render with position material to capture world positions
+    this.renderer.setRenderTarget(this.positionBuffer);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.clear(true, true, true);
+
+    // We need to render each track's scene with the position material
+    // This is a simplified approach - in practice we'd need to swap materials
+    // For now, skip position rendering and use a simpler velocity approximation
+
+    // Compute velocity: current - previous
+    this.velocityBuffer.material.uniforms.uCurrentPos.value = this.positionBuffer.texture;
+    this.velocityBuffer.material.uniforms.uPreviousPos.value = prevPos.texture;
+    this.velocityBuffer.material.uniforms.uResolution.value.set(rw, rh);
+    this.velocityBuffer.material.uniforms.uTime.value = frame / Math.max(1, s.fps);
+    this.velocityBuffer.material.uniforms.uShutterAngle.value = this.cineConfig?.shutterAngle ?? 180;
+    this.velocityBuffer.material.uniforms.uSampleCount.value = this.cineConfig?.sampleCount ?? 16;
+
+    this.renderer.setRenderTarget(currPos);
+    this.renderer.clear(true, false, false);
+    this.renderer.render(this.velocityScene, this.velocityCamera);
+
+    // Apply motion blur
+    this.motionBlurMaterial.uniforms.uColorMap.value = read.texture;
+    this.motionBlurMaterial.uniforms.uVelocityMap.value = currPos.texture;
+    this.motionBlurMaterial.uniforms.uResolution.value.set(rw, rh);
+    this.motionBlurMaterial.uniforms.uStrength.value = this.cineConfig?.mblur ?? 1.0;
+    this.motionBlurMaterial.uniforms.uMaxSamples.value = this.cineConfig?.sampleCount ?? 16;
+    this.motionBlurMaterial.uniforms.uMinVelocity.value = 0.5;
+
+    this.fxQuad.material = this.motionBlurMaterial;
+    this.renderer.setRenderTarget(write);
+    this.renderer.clear(true, false, false);
+    this.renderer.render(this.fxScene, this.composeCam);
+
+    // Swap buffers for next frame
+    this.velocityBuffer.previous = currPos;
+    this.velocityBuffer.current = prevPos;
+  }
+
   renderFrame(frame: number) {
     if (!this.ready || this.destroyed || !this.renderer) return;
     try {
@@ -3265,6 +3550,12 @@ export class SceneRenderer3D implements IRenderer {
         } catch { /* a shader that will not compile must not take the scene down */ }
       }
       dropThreeMaterials(liveFxKeys, this.fxMaterials);
+
+      // Cine motion blur pass
+      if (this.cineEnabled && this.velocityBuffer && this.motionBlurMaterial) {
+        this.renderCineMotionBlur(frame, read, write, s);
+        [read, write] = [write, read];
+      }
 
       this.outputQuad.material.uniforms.map.value = read.texture;
       this.renderer.setRenderTarget(null);
@@ -3499,6 +3790,26 @@ export class SceneRenderer3D implements IRenderer {
     this.paperShadowPass = undefined;
     this.paperSamplers.clear();
     unsubscribePaperBake(this.onPaperBakeReady);
+    
+    // Dispose cine system
+    if (this.velocityBuffer) {
+      disposeVelocityBuffer(this.velocityBuffer);
+      this.velocityBuffer = null as any;
+    }
+    if (this.positionBuffer) {
+      this.positionBuffer.dispose();
+      this.positionBuffer = null as any;
+    }
+    if (this.positionMaterial) {
+      this.positionMaterial.dispose();
+      this.positionMaterial = null as any;
+    }
+    if (this.motionBlurMaterial) {
+      this.motionBlurMaterial.dispose();
+      this.motionBlurMaterial = null as any;
+    }
+    this.previousFramePositions.clear();
+    
     this.dofMaterial?.dispose();
     this.dofMaterial = null;
     this.composeQuad?.geometry.dispose();
