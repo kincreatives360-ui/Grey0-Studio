@@ -18,7 +18,6 @@ import { gradientMap } from './gradientMap';
 import { liquidLensLogo } from './liquidLensLogo';
 import { liquidLensAscii } from './liquidLensAscii';
 import { reactBitsEffects } from './reactbits';
-import { alignEffects } from './alignEffects';
 
 export const effects: Record<string, Effect> = {
   [grain.meta.id]: grain,
@@ -40,7 +39,6 @@ export const effects: Record<string, Effect> = {
   [rgbSplit.meta.id]: rgbSplit,
   [wave.meta.id]: wave,
   ...reactBitsEffects,
-  ...Object.fromEntries(alignEffects.map((effect) => [effect.meta.id, effect])),
 };
 
 export const effectList: Effect[] = Object.values(effects);

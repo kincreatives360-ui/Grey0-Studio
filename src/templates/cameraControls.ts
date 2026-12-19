@@ -263,10 +263,24 @@ export const SHADOW_CONTROL_DEF: ControlDef = {
   description: 'Enable soft 3D cast and receive shadows',
 };
 
+export const SEAMLESS_CONTROL_DEF: ControlDef = {
+  key: 'seamless',
+  label: 'Seamless Loop',
+  type: 'toggle',
+  options: ['off', 'on'],
+  default: 'on',
+  section: 'Motion',
+  description: 'Lock start and finish frames so the animation loops seamlessly with no visible jump',
+};
+
 export function enrichTemplateWithCameraControls(template: Template): Template {
   const is3D = template.meta.engine === 'webgl';
   const existingKeys = new Set(template.controls.map((c) => c.key));
   const extraControls: ControlDef[] = [];
+
+  if (!existingKeys.has(SEAMLESS_CONTROL_DEF.key)) {
+    extraControls.push(SEAMLESS_CONTROL_DEF);
+  }
 
   if (!existingKeys.has(DISPLACEMENT_CONTROL_DEF.key)) {
     extraControls.push(DISPLACEMENT_CONTROL_DEF);

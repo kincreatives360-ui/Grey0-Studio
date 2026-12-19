@@ -22,6 +22,9 @@ import {
   type CustomMaterialPreset,
 } from '@/lib/materials';
 import { applyBehaviorStack, type BehaviorEvalContext, type Pose3D } from '@/lib/behaviors';
+import { evaluateNodeGraph, type NodeGraph } from '@/lib/graph';
+import { getAudioFftSnapshot } from '@/lib/audioFft';
+import { useSceneStore } from '@/store/useSceneStore';
 import { evaluateLayout } from '@/lib/layouts';
 import { StudioDofPass } from './dofPass';
 import { buildPortalClippingPlane, buildStudioAlphaMaskTexture } from './maskRenderer';
@@ -271,6 +274,51 @@ export class StudioRenderer3D {
     this.width = width;
     this.height = height;
     this.renderer.setSize(width, height, false);
+  }
+
+  private signalGraphCache = new WeakMap<NodeGraph, NodeGraph>();
+
+  /**
+   * Evaluates custom signal nodes/edges in `layer.graph` (Oscillator, Audio FFT,
+   * Time, Math, Remap) and applies their driven deltas onto `base` without
+   * double-counting `layer.transform` or `layer.behaviors`.
+   */
+  private applyGraphSignals(
+    layer: StudioLayer,
+    base: Pose3D,
+    evalCtx: BehaviorEvalContext,
+  ): Pose3D {
+    const graph = layer.graph;
+    if (!graph || !graph.edges.some((e) => e.fromPortId !== 'pose' || e.toPortId !== 'pose')) {
+      return base;
+    }
+
+    let signalGraph = this.signalGraphCache.get(graph);
+    if (!signalGraph) {
+      signalGraph = {
+        id: graph.id,
+        nodes: graph.nodes.map((n) => {
+          if (n.type === 'transform3d') {
+            return { ...n, params: {} };
+          }
+          if (n.type === 'behavior') {
+            return { ...n, enabled: false };
+          }
+          return n;
+        }),
+        edges: graph.edges,
+      };
+      this.signalGraphCache.set(graph, signalGraph);
+    }
+
+    const hasAudio = Boolean(useSceneStore.getState().audioUrl);
+    const audioFft = getAudioFftSnapshot(evalCtx.timeSec, hasAudio);
+    const res = evaluateNodeGraph(signalGraph, {
+      ...evalCtx,
+      basePose: base,
+      audioFft,
+    });
+    return res.finalPose;
   }
 
   private getTextureForUrl(url: string): { tex: THREE.Texture; aspect: number } | null {
@@ -905,7 +953,8 @@ export class StudioRenderer3D {
             cameraPanRad: shot.camera.pan * DEG,
             cameraTiltRad: shot.camera.tilt * DEG,
           };
-          let pose = applyBehaviorStack(base, layerBehaviors, evalCtx);
+          let pose = this.applyGraphSignals(layer, base, evalCtx);
+          pose = applyBehaviorStack(pose, layerBehaviors, evalCtx);
           if (ov?.behaviors?.length) {
             pose = applyBehaviorStack(pose, ov.behaviors, evalCtx);
           }
@@ -992,7 +1041,8 @@ export class StudioRenderer3D {
           cameraPanRad: shot.camera.pan * DEG,
           cameraTiltRad: shot.camera.tilt * DEG,
         };
-        const pose = applyBehaviorStack(base, layerBehaviors, evalCtx);
+        const signalBase = this.applyGraphSignals(layer, base, evalCtx);
+        const pose = applyBehaviorStack(signalBase, layerBehaviors, evalCtx);
 
         let tex: THREE.Texture;
         let w = 360;

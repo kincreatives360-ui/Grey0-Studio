@@ -5,7 +5,7 @@ export interface StudioMacro {
   id: string;
   name: string;
   createdAt: number;
-  layerSnapshot: Omit<StudioLayer, 'id' | 'parentFrameId' | 'graph'>;
+  layerSnapshot: Omit<StudioLayer, 'id' | 'parentFrameId'>;
 }
 
 const MACRO_STORAGE_KEY = 'grey0-studio-macros-v1';
@@ -23,7 +23,7 @@ export function listStudioMacros(): StudioMacro[] {
 }
 
 export function saveLayerAsMacro(name: string, layer: StudioLayer): StudioMacro {
-  const { id: _id, parentFrameId: _pf, graph: _g, ...snapshot } = layer;
+  const { id: _id, parentFrameId: _pf, ...snapshot } = layer;
   const macro: StudioMacro = {
     id: nextStudioId('macro'),
     name: name.trim() || `${layer.name} Macro`,
@@ -61,6 +61,6 @@ export function deleteStudioMacro(macroId: string): StudioMacro[] {
 }
 
 export function instantiateMacroAsLayer(macro: StudioMacro): StudioLayer {
-  const snap = JSON.parse(JSON.stringify(macro.layerSnapshot)) as Omit<StudioLayer, 'id' | 'parentFrameId' | 'graph'>;
+  const snap = JSON.parse(JSON.stringify(macro.layerSnapshot)) as Omit<StudioLayer, 'id' | 'parentFrameId'>;
   return createStudioLayer(snap.kind, macro.name, snap);
 }

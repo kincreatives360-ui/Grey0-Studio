@@ -210,7 +210,7 @@ export interface Template {
     defaultEasing?: EasingSpec;               // curve the template ships with
     isNew?: boolean;                          // shows a NEW badge on the template card
     repeatAssets?: boolean;                   // slot i shows asset i % assets.length (high-count fields)
-    engine?: 'pixi' | 'webgl';                // renderer backend; default 'pixi'
+    engine?: 'pixi' | 'webgl' | 'align';        // renderer backend; default 'pixi'
     catalog3d?: boolean;                      // visual family is genuinely spatial; display as "<group> 3D"
     catalogHidden?: boolean;                  // keep loading old scenes while hiding an unfinished preset from pickers
     cardAspect?: number | 'canvas';           // cover-crop shape: w/h ratio (default 4/5) or the canvas aspect (full-bleed)

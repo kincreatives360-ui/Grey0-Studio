@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { useUIStore } from '@/store/useUIStore';
+import { registerAudioAnalyser } from '@/lib/audioFft';
 
 /**
  * Synchronizes an HTML Audio element with the scene store timeline playback and scrubbing.
@@ -14,6 +15,23 @@ export default function AudioSyncManager() {
     audio.preload = 'auto';
     audio.loop = true;
     audioRef.current = audio;
+
+    let audioCtx: AudioContext | null = null;
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) {
+        audioCtx = new Ctx();
+        const src = audioCtx.createMediaElementSource(audio);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.78;
+        src.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        registerAudioAnalyser(analyser);
+      }
+    } catch {
+      registerAudioAnalyser(null);
+    }
 
     let lastPlaying = false;
     let lastUrl: string | null = null;
@@ -138,6 +156,10 @@ export default function AudioSyncManager() {
       audio.pause();
       audio.removeAttribute('src');
       audioRef.current = null;
+      registerAudioAnalyser(null);
+      if (audioCtx) {
+        audioCtx.close().catch(() => {});
+      }
     };
   }, []);
 

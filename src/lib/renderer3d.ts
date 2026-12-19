@@ -51,16 +51,6 @@ import {
   makePlaceholderTexture,
   makeStickerRollGeometry,
 } from '@/three3d/cardMesh';
-import {
-  createVelocityBuffer,
-  createPositionBuffer,
-  createPositionMaterial,
-  createMotionBlurMaterial,
-  type VelocityBuffer,
-  resizeVelocityBuffer,
-  disposeVelocityBuffer,
-} from './renderer3d/velocityBuffer';
-import { computeBeatTiming, cineLand, cineLaunch, cineWindowed, applyVirtualCamera, computeVirtualCamera, createCineConfigFromParams, createCineCameraConfigFromParams, CINE_STUDIO } from '@/lib/cine';
 
 export type { Slot3D };
 
@@ -108,19 +98,6 @@ export class SceneRenderer3D implements IRenderer {
   private paperShadowPass?: PaperShadowPass;
   private onPaperBakeReady = () => { this.onDirty?.(); };
   private tmpMatTint = new THREE.Color();
-  
-  // Cine motion blur system
-  private velocityBuffer!: VelocityBuffer;
-  private positionBuffer!: THREE.WebGLRenderTarget;
-  private positionMaterial!: THREE.ShaderMaterial;
-  private motionBlurMaterial!: THREE.ShaderMaterial;
-  private velocityScene!: THREE.Scene;
-  private velocityQuad!: THREE.Mesh;
-  private velocityCamera!: THREE.OrthographicCamera;
-  private previousFramePositions = new Map<string, THREE.WebGLRenderTarget>();
-  private cineEnabled = false;
-  private cineConfig: ReturnType<typeof createCineConfigFromParams> | null = null;
-  private cineCameraConfig: ReturnType<typeof createCineCameraConfigFromParams> | null = null;
   
   private composeScene = new THREE.Scene();
   private composeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
@@ -275,17 +252,6 @@ export class SceneRenderer3D implements IRenderer {
     this.trackRTs.forEach((rt) => rt.target.setSize(rw, rh));
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-
-    // Resize cine system
-    if (this.velocityBuffer) {
-      resizeVelocityBuffer(this.velocityBuffer, this.renderer, width, height, this.resolution);
-    }
-    if (this.positionBuffer) {
-      this.positionBuffer.setSize(rw, rh);
-    }
-    if (this.motionBlurMaterial) {
-      this.motionBlurMaterial.uniforms.uResolution.value.set(rw, rh);
-    }
   }
 
   setCaptureScale(k: number) {
@@ -808,27 +774,6 @@ export class SceneRenderer3D implements IRenderer {
     // effect; the geometry and the scene are built once.
     this.fxQuad = new THREE.Mesh(geometry.clone(), outputMaterial);
     this.fxScene.add(this.fxQuad);
-
-    // Initialize cine motion blur system
-    this.initCineSystem();
-  }
-
-  private initCineSystem(): void {
-    // Velocity buffer for motion blur
-    this.velocityBuffer = createVelocityBuffer(this.renderer, this.width, this.height, this.resolution);
-    this.velocityScene = this.velocityBuffer.scene;
-    this.velocityQuad = this.velocityBuffer.quad;
-    this.velocityCamera = this.velocityBuffer.camera;
-
-    // Position buffer for storing world positions
-    this.positionBuffer = createPositionBuffer(this.renderer, this.width, this.height, this.resolution);
-    this.positionMaterial = createPositionMaterial();
-
-    // Motion blur material
-    this.motionBlurMaterial = createMotionBlurMaterial();
-
-    // Previous frame position storage per track
-    this.previousFramePositions.clear();
   }
 
   // Cover-fit via UV window (repeat/offset) on a clone sharing the decoded
@@ -1769,9 +1714,6 @@ export class SceneRenderer3D implements IRenderer {
     this.videoEls.forEach((v) => { v.loop = s.videoEnd !== 'hold'; });
     this.syncScenery();
 
-    // Detect cine motion blur configuration from tracks
-    this.updateCineConfig(s);
-
     const sceneTotal = Math.max(1, Math.round(s.duration * s.fps));
     s.tracks.forEach((motionTrack) => {
       const runtime = this.trackRTs.get(motionTrack.id);
@@ -1784,30 +1726,6 @@ export class SceneRenderer3D implements IRenderer {
       }
     });
     this.syncSelectionOverlay(s);
-  }
-
-  private updateCineConfig(s: SceneState): void {
-    let hasCine = false;
-    let cineConfig: ReturnType<typeof createCineConfigFromParams> | null = null;
-    let cameraConfig: ReturnType<typeof createCineCameraConfigFromParams> | null = null;
-
-    for (const track of s.tracks) {
-      const vals = track.values || {};
-      // Only enable cine motion blur when mblur is explicitly > 0 (never on generic `hold`)
-      if (Number(vals.mblur ?? 0) > 0.001) {
-        hasCine = true;
-        if (!cineConfig) {
-          cineConfig = createCineConfigFromParams(vals);
-        }
-        if (!cameraConfig) {
-          cameraConfig = createCineCameraConfigFromParams(vals);
-        }
-      }
-    }
-
-    this.cineEnabled = hasCine;
-    this.cineConfig = cineConfig;
-    this.cineCameraConfig = cameraConfig;
   }
 
   private syncBackgroundTexture(url: string, blur: number, imageFit?: 'fit' | 'fill' | 'contain' | 'cover', bgColor?: string) {
@@ -2532,15 +2450,9 @@ export class SceneRenderer3D implements IRenderer {
         }
         // Optional modular card surface material (zero overhead when 'none'/unset)
         const cmId = kfState.values.cardMaterial;
-        const cardGlassOn = kfState.values.cardGlass === true || kfState.values.cardGlass === 'on';
-        const effectiveMatId = (isCardMaterialId(cmId) && cmId !== 'none')
-          ? cmId
-          : cardGlassOn
-            ? 'liquid-glass'
-            : undefined;
-        if (!modifiedT.material && effectiveMatId) {
+        if (!modifiedT.material && isCardMaterialId(cmId) && cmId !== 'none') {
           modifiedT.material = {
-            id: effectiveMatId,
+            id: cmId,
             intensity: clamp(Number(kfState.values.cardMaterialIntensity ?? 75) / 100, 0, 1),
             scale: clamp(Number(kfState.values.cardMaterialScale ?? 50) / 100, 0, 1),
             // Liquid glass parameters
@@ -3298,61 +3210,6 @@ export class SceneRenderer3D implements IRenderer {
     });
   }
 
-  private renderCineMotionBlur(
-    frame: number,
-    read: THREE.WebGLRenderTarget,
-    write: THREE.WebGLRenderTarget,
-    s: SceneState
-  ): void {
-    if (!this.velocityBuffer || !this.motionBlurMaterial) return;
-
-    const rw = this.width * this.resolution;
-    const rh = this.height * this.resolution;
-
-    // Swap current and previous position buffers
-    const prevPos = this.velocityBuffer.previous;
-    const currPos = this.velocityBuffer.current;
-
-    // Render current frame positions to position buffer
-    // For each track, render with position material to capture world positions
-    this.renderer.setRenderTarget(this.positionBuffer);
-    this.renderer.setClearColor(0x000000, 0);
-    this.renderer.clear(true, true, true);
-
-    // We need to render each track's scene with the position material
-    // This is a simplified approach - in practice we'd need to swap materials
-    // For now, skip position rendering and use a simpler velocity approximation
-
-    // Compute velocity: current - previous
-    this.velocityBuffer.material.uniforms.uCurrentPos.value = this.positionBuffer.texture;
-    this.velocityBuffer.material.uniforms.uPreviousPos.value = prevPos.texture;
-    this.velocityBuffer.material.uniforms.uResolution.value.set(rw, rh);
-    this.velocityBuffer.material.uniforms.uTime.value = frame / Math.max(1, s.fps);
-    this.velocityBuffer.material.uniforms.uShutterAngle.value = this.cineConfig?.shutterAngle ?? 180;
-    this.velocityBuffer.material.uniforms.uSampleCount.value = this.cineConfig?.sampleCount ?? 16;
-
-    this.renderer.setRenderTarget(currPos);
-    this.renderer.clear(true, false, false);
-    this.renderer.render(this.velocityScene, this.velocityCamera);
-
-    // Apply motion blur
-    this.motionBlurMaterial.uniforms.uColorMap.value = read.texture;
-    this.motionBlurMaterial.uniforms.uVelocityMap.value = currPos.texture;
-    this.motionBlurMaterial.uniforms.uResolution.value.set(rw, rh);
-    this.motionBlurMaterial.uniforms.uStrength.value = this.cineConfig?.mblur ?? 1.0;
-    this.motionBlurMaterial.uniforms.uMaxSamples.value = this.cineConfig?.sampleCount ?? 16;
-    this.motionBlurMaterial.uniforms.uMinVelocity.value = 0.5;
-
-    this.fxQuad.material = this.motionBlurMaterial;
-    this.renderer.setRenderTarget(write);
-    this.renderer.clear(true, false, false);
-    this.renderer.render(this.fxScene, this.composeCam);
-
-    // Swap buffers for next frame
-    this.velocityBuffer.previous = currPos;
-    this.velocityBuffer.current = prevPos;
-  }
-
   renderFrame(frame: number) {
     if (!this.ready || this.destroyed || !this.renderer) return;
     try {
@@ -3550,12 +3407,6 @@ export class SceneRenderer3D implements IRenderer {
         } catch { /* a shader that will not compile must not take the scene down */ }
       }
       dropThreeMaterials(liveFxKeys, this.fxMaterials);
-
-      // Cine motion blur pass
-      if (this.cineEnabled && this.velocityBuffer && this.motionBlurMaterial) {
-        this.renderCineMotionBlur(frame, read, write, s);
-        [read, write] = [write, read];
-      }
 
       this.outputQuad.material.uniforms.map.value = read.texture;
       this.renderer.setRenderTarget(null);
@@ -3790,25 +3641,6 @@ export class SceneRenderer3D implements IRenderer {
     this.paperShadowPass = undefined;
     this.paperSamplers.clear();
     unsubscribePaperBake(this.onPaperBakeReady);
-    
-    // Dispose cine system
-    if (this.velocityBuffer) {
-      disposeVelocityBuffer(this.velocityBuffer);
-      this.velocityBuffer = null as any;
-    }
-    if (this.positionBuffer) {
-      this.positionBuffer.dispose();
-      this.positionBuffer = null as any;
-    }
-    if (this.positionMaterial) {
-      this.positionMaterial.dispose();
-      this.positionMaterial = null as any;
-    }
-    if (this.motionBlurMaterial) {
-      this.motionBlurMaterial.dispose();
-      this.motionBlurMaterial = null as any;
-    }
-    this.previousFramePositions.clear();
     
     this.dofMaterial?.dispose();
     this.dofMaterial = null;

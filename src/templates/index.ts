@@ -1,22 +1,6 @@
 import type { Template } from '@/lib/types';
 import { DEFAULT_EASING, type EasingSpec } from '@/lib/easing';
 import { carousel, carouselVariants, carouselRefVariants } from './carousel';
-import { AlignCanvasTemplate, createAlignCanvasTemplate } from './AlignCanvasTemplate';
-import { createAlignCanvasContext, convertLayoutResult, convertCamera, mapParams } from './alignCanvasAdapter';
-import { transitionTemplates } from './transitions';
-import { carouselTemplates } from './carousels';
-import { ringOrbitTemplates } from './ringsOrbits';
-import { stackGridTemplates } from './stacksGrids';
-import { showcase3dTemplates } from './showcase3d';
-import { liquidGlassTemplates } from './liquidGlass';
-import { infiniteGalleryTemplates } from './infiniteGallery';
-import { kineticTemplates } from './kinetic';
-import { sculptureTemplates } from './sculpture';
-import { choreographyTemplates } from './choreography';
-import { cinematicTemplates } from './cinematic';
-import { foldUnfoldTemplates } from './foldUnfold';
-import { twistSpinTemplates } from './twistSpin';
-import { decksPostersTemplates } from './decksPosters';
 import { carousel3dCodropsVariants } from './carousel3dCodrops';
 import { wheelVariants } from './wheel';
 import { wheelEllipseVariants } from './wheelEllipse';
@@ -83,6 +67,7 @@ import { scrollAndStacksTemplates } from './horizonx/scrollAndStacks';
 import { carouselsAndSlidersTemplates } from './horizonx/carouselsAndSliders';
 import { ringsWheelsAndEntrancesTemplates } from './horizonx/ringsWheelsAndEntrances';
 import { clothTemplates } from './cloth';
+import { buildAlignTemplates } from '@/align/alignTemplateAdapter';
 
 
 // The reference's complete "3D & Perspective" shelf (12 templates).
@@ -174,22 +159,10 @@ const rawTemplateList: Template[] = [
   ...scrollAndStacksTemplates,
   ...carouselsAndSlidersTemplates,
   ...ringsWheelsAndEntrancesTemplates,
-  // AlignCanvas ported templates
-  ...transitionTemplates,
-  ...carouselTemplates,
-  ...ringOrbitTemplates,
-  ...stackGridTemplates,
-  ...showcase3dTemplates,
-  ...liquidGlassTemplates,
-  ...infiniteGalleryTemplates,
-  ...kineticTemplates,
-  ...sculptureTemplates,
-  ...choreographyTemplates,
-  ...cinematicTemplates,
-  ...foldUnfoldTemplates,
-  ...twistSpinTemplates,
-  ...decksPostersTemplates,
 ];
+
+const alignTemplates = buildAlignTemplates(new Set(rawTemplateList.map((t) => t.meta.id)));
+const allRawTemplates: Template[] = [...rawTemplateList, ...alignTemplates];
 
 import { enrichTemplateWithCameraControls } from './cameraControls';
 
@@ -201,17 +174,27 @@ function makeResilientTemplate(template: Template): Template {
       : c.default;
   }
 
+  const isAlign = template.meta.engine === 'align';
   const getSafe = (vals?: Record<string, any>) => {
-    if (!vals || typeof vals !== 'object') return defaultVals;
-    let hasMissing = false;
-    for (const k in defaultVals) {
-      if (vals[k] === undefined) {
-        hasMissing = true;
-        break;
+    const resolved = !vals || typeof vals !== 'object'
+      ? defaultVals
+      : (() => {
+          let hasMissing = false;
+          for (const k in defaultVals) {
+            if (vals[k] === undefined) {
+              hasMissing = true;
+              break;
+            }
+          }
+          return hasMissing ? { ...defaultVals, ...vals } : vals;
+        })();
+    if (!isAlign && resolved.seamless !== 'off' && resolved.seamless !== false && typeof resolved.speed === 'number' && resolved.speed !== 0) {
+      const snapped = Math.sign(resolved.speed) * Math.max(1, Math.round(Math.abs(resolved.speed)));
+      if (snapped !== resolved.speed) {
+        return { ...resolved, speed: snapped };
       }
     }
-    if (!hasMissing) return vals;
-    return { ...defaultVals, ...vals };
+    return resolved;
   };
 
   const origTransform = template.transform;
@@ -237,6 +220,7 @@ function makeResilientTemplate(template: Template): Template {
 }
 
 function widenControlRanges(template: Template): Template {
+  if (template.meta.engine === 'align') return template;
   const isRunwayRef = template.meta.id.startsWith('runway-') || template.meta.name.startsWith('Runway ');
   const controls = template.controls.map((c) => {
     if (c.type !== 'slider' || c.min === undefined || c.max === undefined) return c;
@@ -261,7 +245,7 @@ function widenControlRanges(template: Template): Template {
   return { ...template, controls };
 }
 
-export const templateList: Template[] = rawTemplateList
+export const templateList: Template[] = allRawTemplates
   .map(enrichTemplateWithCameraControls)
   .map(widenControlRanges)
   .map(makeResilientTemplate);

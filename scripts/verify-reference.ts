@@ -41,7 +41,6 @@ import { DEFAULT_EASING } from '../src/lib/easing';
 import { effectList, effectDefaults } from '../src/effects/index';
 import { pixiFragment, threeFragment } from '../src/effects/adapters/glsl';
 import { useSceneStore } from '../src/store/useSceneStore';
-import { M, RY, RX, T, decomposeMatrix } from '../src/templates/alignCanvasMath';
 
 let totalTests = 0;
 let passedTests = 0;
@@ -724,49 +723,6 @@ if (coilTemplate && coilTemplate.transform3d) {
 
   const pFlat = coilTemplate.transform3d(0, 0, count, { ...defaults, surface: 'flat', meshBend: 0 }, testCtx);
   assert(pFlat.bend === 0, 'coil-01 flat surface has 0 bend when meshBend is 0');
-}
-
-// ============================================================================
-// 12. ALIGNCANVAS ENGINE, MATRIX, CAMERA & PARAMETER RANGE PARITY
-// ============================================================================
-console.log('▶ [12/12] Verifying AlignCanvas Engine, Matrix, Camera & Parameter Ranges...');
-
-// Column-major matrix order: M(RY(pi/2), T(0, 0, -10)) => position (+10, 0, 0) or (-10, 0, 0)
-const mRing = M(RY(Math.PI / 2), T(0, 0, -10));
-const dRing = decomposeMatrix(mRing);
-approx(dRing.position.x, -10, 1e-4, 'M(RY(pi/2), T(0,0,-10)) translates along rotated Z to x=-10');
-approx(dRing.position.z, 0, 1e-4, 'M(RY(pi/2), T(0,0,-10)) z=0');
-
-// RX right-handed check: RX(pi/2) * T(0, 1, 0) => (0, 0, 1)
-const mRx = M(RX(Math.PI / 2), T(0, 1, 0));
-const dRx = decomposeMatrix(mRx);
-approx(dRx.position.y, 0, 1e-4, 'RX(pi/2) * T(0,1,0) y=0');
-approx(dRx.position.z, 1, 1e-4, 'RX(pi/2) * T(0,1,0) z=1');
-
-const glassCarousel = templates['glass-carousel'];
-assert(Boolean(glassCarousel && glassCarousel.transform3d && glassCarousel.camera), 'glass-carousel exists with transform3d and camera');
-if (glassCarousel && glassCarousel.transform3d && glassCarousel.camera) {
-  const gcDefaults = Object.fromEntries(glassCarousel.controls.map((c) => [c.key, c.default]));
-  const gcCtx = makeCtx(1280, 720, 30, 10);
-  const p0 = glassCarousel.transform3d(0, 0, 12, gcDefaults, gcCtx);
-  const p3 = glassCarousel.transform3d(0, 3, 12, gcDefaults, gcCtx);
-  assert(p0.scale > 0.5 && p0.scale < 5, `glass-carousel scale is in sane pixel multiplier range (got ${p0.scale.toFixed(3)})`);
-  assert(Math.hypot(p0.x - p3.x, p0.z - p3.z) > 100, 'glass-carousel cards are spatially separated around the ring');
-
-  const camNeutral = glassCarousel.camera(gcDefaults, gcCtx);
-  const camOrbited = glassCarousel.camera({ ...gcDefaults, orbit: 1.0 }, gcCtx);
-  const camZoomed = glassCarousel.camera({ ...gcDefaults, zoom: 2.0 }, gcCtx);
-  assert(Boolean(camNeutral?.position && camNeutral?.target && camNeutral?.fov), 'glass-carousel camera returns valid pose');
-  assert(camOrbited!.position!.x !== camNeutral!.position!.x, 'glass-carousel camera moves horizontally when orbit changes');
-  assert(
-    Math.hypot(camZoomed!.position!.x - camZoomed!.target!.x, camZoomed!.position!.z - camZoomed!.target!.z) >
-      Math.hypot(camNeutral!.position!.x - camNeutral!.target!.x, camNeutral!.position!.z - camNeutral!.target!.z),
-    'glass-carousel camera distance scales with zoom'
-  );
-
-  // Verify off:true controls are not hidden at default 0
-  const sideShadeCtrl = glassCarousel.controls.find((c) => c.key === 'sideShade');
-  assert(Boolean(sideShadeCtrl && !sideShadeCtrl.visibleWhen), 'glass-carousel off:true control sideShade is not hidden by visibleWhen');
 }
 
 // ============================================================================

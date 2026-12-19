@@ -26,7 +26,7 @@ import type { Bezier } from '@/lib/easing';
 import type { KeyframeEasing } from '@/lib/tracks';
 import type { StudioKeyframeProp } from '@/lib/studio';
 
-export type StudioViewMode = 'studio' | 'graph' | 'split';
+export type StudioViewMode = 'studio' | 'graph';
 export type StudioCameraView = 'active' | 'director';
 
 interface StudioStoreState {

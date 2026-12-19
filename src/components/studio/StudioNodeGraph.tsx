@@ -2,12 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   ChevronDown,
+  Crosshair,
   Eye,
   EyeOff,
+  Film,
   LayoutGrid,
   Maximize2,
+  Pause,
+  Play,
+  Plus,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   X,
   ZoomIn,
@@ -19,9 +26,14 @@ import { buildGraphFromLayer } from '@/lib/graph';
 import { getBehaviorDef } from '@/lib/behaviors';
 import { effectDefaults, getEffect } from '@/effects';
 import { CARD_MATERIAL_OPTIONS, type CardMaterialId } from '@/lib/materials';
-import { LAYOUT_CATALOG, type StudioLayoutId } from '@/lib/layouts';
+import { getLayoutDef, LAYOUT_CATALOG, type StudioLayoutId } from '@/lib/layouts';
+import { getTemplate } from '@/templates';
+import { controlVisible } from '@/components/Controls';
+import CanvasPanel from '@/components/CanvasPanel';
+import BackgroundFill from '@/components/BackgroundFill';
 import type { StudioCameraMode, StudioLightingPreset } from '@/lib/studio';
 import StudioNodePickerPopover, { type NodePaletteAction } from './StudioNodePickerPopover';
+import StudioViewport from './StudioViewport';
 
 const NODE_W = 264;
 const PORT_Y = 25;
@@ -116,6 +128,12 @@ function FlowPillSlider({
 export default function StudioNodeGraph() {
   const composition = useStudioStore((s) => s.composition);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const setViewMode = useStudioStore((s) => s.setViewMode);
+  const addShot = useStudioStore((s) => s.addShot);
+  const selectShot = useStudioStore((s) => s.selectShot);
+  const setShotDuration = useStudioStore((s) => s.setShotDuration);
+  const dofPickMode = useStudioStore((s) => s.dofPickMode);
+  const setDofPickMode = useStudioStore((s) => s.setDofPickMode);
   const updateLayer = useStudioStore((s) => s.updateLayer);
   const updateLayerTransform = useStudioStore((s) => s.updateLayerTransform);
   const setLayerLayout = useStudioStore((s) => s.setLayerLayout);
@@ -140,6 +158,8 @@ export default function StudioNodeGraph() {
   const removeEffect = useSceneStore((s) => s.removeEffect);
   const toggleEffect = useSceneStore((s) => s.toggleEffect);
   const setEffectValue = useSceneStore((s) => s.setEffectValue);
+  const playing = useSceneStore((s) => s.playing);
+  const setPlaying = useSceneStore((s) => s.setPlaying);
 
   const [pan, setPan] = useState({ x: 32, y: 58 });
   const [zoom, setZoom] = useState(0.88);
@@ -154,6 +174,9 @@ export default function StudioNodeGraph() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [pinnedOpenIds, setPinnedOpenIds] = useState<Set<string>>(() => new Set());
+  const [outputCollapsed, setOutputCollapsed] = useState(false);
+  const [outputWidth, setOutputWidth] = useState(480);
+  const [canvasDrawerOpen, setCanvasDrawerOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const graphVirtualNodes = useStudioStore((s) => s.graphVirtualNodes);
   const setGraphVirtualFlag = useStudioStore((s) => s.setGraphVirtualFlag);
@@ -654,11 +677,21 @@ export default function StudioNodeGraph() {
       );
       const xformId = `${layer.id}_xform`;
       if (drop?.fromNodeId && drop.fromPortId) {
-        connectGraphNodes(layer.id, drop.fromNodeId, drop.fromPortId, nodeId, 'value');
+        const targetPort =
+          action.nodeType === 'oscillator'
+            ? 'time'
+            : action.nodeType === 'math'
+              ? 'a'
+              : 'value';
+        connectGraphNodes(layer.id, drop.fromNodeId, drop.fromPortId, nodeId, targetPort);
       } else if (action.nodeType === 'oscillator') {
         connectGraphNodes(layer.id, nodeId, 'value', xformId, 'y');
       } else if (action.nodeType === 'audioFft') {
         connectGraphNodes(layer.id, nodeId, 'bass', xformId, 'scale');
+      } else if (action.nodeType === 'remap' || action.nodeType === 'math') {
+        connectGraphNodes(layer.id, nodeId, 'value', xformId, 'y');
+      } else if (action.nodeType === 'time') {
+        connectGraphNodes(layer.id, nodeId, 'seconds', xformId, 'ry');
       }
       setSelectedNodeId(nodeId);
     }
@@ -769,12 +802,63 @@ export default function StudioNodeGraph() {
   const gridSpacing = Math.max(8, 22 * zoom);
 
   const renderInlineControls = (node: DisplayNode) => {
+    if (node.type === 'poseOutput') {
+      return (
+        <div className="st-flow-body st-flow-output-body" onPointerDown={(e) => e.stopPropagation()}>
+          <div
+            className="st-flow-output-preview"
+            style={{ aspectRatio: `${composition.width} / ${composition.height}` }}
+          >
+            <StudioViewport />
+          </div>
+          <div className="st-flow-output-bar">
+            <button
+              type="button"
+              className={`st-flow-play-btn ${playing ? 'is-playing' : ''}`}
+              onClick={() => setPlaying(!playing)}
+              title={playing ? 'Pause output' : 'Play output'}
+              aria-label={playing ? 'Pause output' : 'Play output'}
+            >
+              {playing ? <Pause size={12} /> : <Play size={12} />}
+              <span>{playing ? 'Pause' : 'Play'}</span>
+            </button>
+            <span className="st-flow-output-meta">
+              {shot.name} · {composition.width}×{composition.height} · {layer.name}
+            </span>
+          </div>
+          <span
+            className="st-flow-output-resize"
+            title="Drag to resize output preview"
+            aria-label="Resize output preview"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              const startX = e.clientX;
+              const startW = outputWidth;
+              const onMove = (mv: PointerEvent) => {
+                const next = Math.max(300, Math.min(920, startW + (mv.clientX - startX) / zoom));
+                setOutputWidth(Math.round(next));
+              };
+              const onUp = () => {
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+              };
+              window.addEventListener('pointermove', onMove);
+              window.addEventListener('pointerup', onUp);
+            }}
+          />
+        </div>
+      );
+    }
+
     if (node.type === 'transform3d') {
       return (
         <div className="st-flow-body">
           <FlowPillSlider label="Position X" min={-600} max={600} step={4} value={layer.transform.x} display={`${Math.round(layer.transform.x)}px`} onChange={(v) => updateLayerTransform(layer.id, { x: v })} />
           <FlowPillSlider label="Position Y" min={-600} max={600} step={4} value={layer.transform.y} display={`${Math.round(layer.transform.y)}px`} onChange={(v) => updateLayerTransform(layer.id, { y: v })} />
           <FlowPillSlider label="Depth Z" min={-900} max={900} step={10} value={layer.transform.z} display={`${Math.round(layer.transform.z)}px`} onChange={(v) => updateLayerTransform(layer.id, { z: v })} />
+          <FlowPillSlider label="Rotate X" min={-180} max={180} step={1} value={layer.transform.rx} display={`${Math.round(layer.transform.rx)}°`} onChange={(v) => updateLayerTransform(layer.id, { rx: v })} />
+          <FlowPillSlider label="Rotate Y" min={-180} max={180} step={1} value={layer.transform.ry} display={`${Math.round(layer.transform.ry)}°`} onChange={(v) => updateLayerTransform(layer.id, { ry: v })} />
+          <FlowPillSlider label="Rotate Z" min={-180} max={180} step={1} value={layer.transform.rz} display={`${Math.round(layer.transform.rz)}°`} onChange={(v) => updateLayerTransform(layer.id, { rz: v })} />
           <FlowPillSlider label="Scale" min={0.1} max={3} step={0.05} value={layer.transform.scale} display={`${layer.transform.scale.toFixed(2)}×`} onChange={(v) => updateLayerTransform(layer.id, { scale: v })} />
           <FlowPillSlider label="Opacity" min={0} max={1} step={0.02} value={layer.transform.opacity} display={`${Math.round(layer.transform.opacity * 100)}%`} onChange={(v) => updateLayerTransform(layer.id, { opacity: v })} />
         </div>
@@ -850,12 +934,104 @@ export default function StudioNodeGraph() {
             display={`${Math.round((layer.material.intensity ?? 0.75) * 100)}%`}
             onChange={(v) => updateLayer(layer.id, { material: { ...layer.material!, intensity: v / 100 } })}
           />
+          <FlowPillSlider
+            label="Scale"
+            min={0.4}
+            max={2.5}
+            step={0.05}
+            value={layer.material.scale ?? 1}
+            display={`${(layer.material.scale ?? 1).toFixed(2)}×`}
+            onChange={(v) => updateLayer(layer.id, { material: { ...layer.material!, scale: v } })}
+          />
+          <label className="st-flow-select-row">
+            <span>Tint</span>
+            <input
+              type="color"
+              value={layer.material.tint ?? '#ffffff'}
+              onChange={(e) => updateLayer(layer.id, { material: { ...layer.material!, tint: e.target.value } })}
+            />
+          </label>
         </div>
       );
     }
 
     if (node.kind === 'layout') {
+      if (layer.templateId) {
+        const template = getTemplate(layer.templateId);
+        const tplVals = layer.templateValues ?? {};
+        const visible = template.controls.filter((def) => controlVisible(def, tplVals, template.controls));
+        const handleTplChange = (key: string, val: any) => {
+          const nextVals = { ...tplVals, [key]: val };
+          updateLayer(layer.id, {
+            templateValues: nextVals,
+            ...(key === 'count' ? { cardCount: Math.max(1, Number(val) || 1) } : {}),
+          });
+        };
+        return (
+          <div className="st-flow-body">
+            {visible.map((c) => {
+              const val = tplVals[c.key] ?? c.default;
+              if (c.type === 'slider') {
+                return (
+                  <FlowPillSlider
+                    key={c.key}
+                    label={c.label}
+                    min={c.min ?? 0}
+                    max={c.max ?? 100}
+                    step={c.step ?? 1}
+                    value={Number(val)}
+                    onChange={(v) => handleTplChange(c.key, v)}
+                  />
+                );
+              }
+              if (c.type === 'toggle') {
+                return (
+                  <label key={c.key} className="st-flow-toggle-row">
+                    <span>{c.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(val)}
+                      onChange={(e) => handleTplChange(c.key, e.target.checked)}
+                    />
+                  </label>
+                );
+              }
+              if ((c.type === 'select' || c.type === 'pills') && c.options) {
+                return (
+                  <label key={c.key} className="st-flow-select-row">
+                    <span>{c.label}</span>
+                    <select
+                      value={String(val)}
+                      onChange={(e) => handleTplChange(c.key, e.target.value)}
+                    >
+                      {c.options.map((o) => (
+                        <option key={o} value={o}>{o}</option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              }
+              if (c.type === 'color') {
+                return (
+                  <label key={c.key} className="st-flow-select-row">
+                    <span>{c.label}</span>
+                    <input
+                      type="color"
+                      value={String(val)}
+                      onChange={(e) => handleTplChange(c.key, e.target.value)}
+                    />
+                  </label>
+                );
+              }
+              return null;
+            })}
+          </div>
+        );
+      }
+
       const currentId = (layer.layoutId ?? 'grid') as StudioLayoutId;
+      const layoutDef = getLayoutDef(currentId);
+      const layoutVals = layer.layoutValues ?? {};
       return (
         <div className="st-flow-body">
           <label className="st-flow-select-row">
@@ -869,50 +1045,168 @@ export default function StudioNodeGraph() {
           <FlowPillSlider
             label="Cards"
             min={1}
-            max={24}
+            max={32}
             step={1}
             value={layer.cardCount ?? 8}
             display={`${layer.cardCount ?? 8}`}
             onChange={(v) => updateLayer(layer.id, { cardCount: v })}
           />
-          {layer.layoutValues && 'radius' in layer.layoutValues && (
-            <FlowPillSlider
-              label="Radius"
-              min={100}
-              max={900}
-              step={10}
-              value={Number(layer.layoutValues.radius ?? 360)}
-              display={`${Math.round(Number(layer.layoutValues.radius ?? 360))}px`}
-              onChange={(v) => updateLayerLayoutParam(layer.id, 'radius', v)}
-            />
-          )}
+          {layoutDef?.controls.map((c) => {
+            const val = layoutVals[c.key] ?? c.default;
+            if (c.type === 'slider') {
+              return (
+                <FlowPillSlider
+                  key={c.key}
+                  label={c.label}
+                  min={c.min ?? 0}
+                  max={c.max ?? 100}
+                  step={c.step ?? 1}
+                  value={Number(val)}
+                  onChange={(v) => updateLayerLayoutParam(layer.id, c.key, v)}
+                />
+              );
+            }
+            if (c.type === 'toggle') {
+              return (
+                <label key={c.key} className="st-flow-toggle-row">
+                  <span>{c.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(val)}
+                    onChange={(e) => updateLayerLayoutParam(layer.id, c.key, e.target.checked)}
+                  />
+                </label>
+              );
+            }
+            if ((c.type === 'select' || c.type === 'pills') && c.options) {
+              return (
+                <label key={c.key} className="st-flow-select-row">
+                  <span>{c.label}</span>
+                  <select
+                    value={String(val)}
+                    onChange={(e) => updateLayerLayoutParam(layer.id, c.key, e.target.value)}
+                  >
+                    {c.options.map((o) => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
+                  </select>
+                </label>
+              );
+            }
+            return null;
+          })}
         </div>
       );
     }
 
     if (node.kind === 'mask' && layer.mask) {
+      const m = layer.mask;
       return (
         <div className="st-flow-body">
           <label className="st-flow-select-row">
             <span>Mask Type</span>
             <select
-              value={layer.mask.kind}
-              onChange={(e) => updateLayer(layer.id, { mask: { ...layer.mask!, kind: e.target.value as any } })}
+              value={m.kind}
+              onChange={(e) => updateLayer(layer.id, { mask: { ...m, kind: e.target.value as any } })}
             >
               <option value="shape">Shape</option>
               <option value="portal3d">3D Portal</option>
               <option value="text">Text Mask</option>
             </select>
           </label>
+          {m.kind === 'shape' && (
+            <label className="st-flow-select-row">
+              <span>Shape</span>
+              <select
+                value={m.shape ?? 'circle'}
+                onChange={(e) => updateLayer(layer.id, { mask: { ...m, shape: e.target.value as any } })}
+              >
+                <option value="circle">Circle</option>
+                <option value="pill">Pill</option>
+                <option value="rect">Rounded Rect</option>
+                <option value="arch">Arch</option>
+                <option value="star">Star</option>
+                <option value="wipe">Wipe</option>
+              </select>
+            </label>
+          )}
+          <FlowPillSlider
+            label="X Offset"
+            min={-100}
+            max={100}
+            step={1}
+            value={Math.round((m.x ?? 0) * 100)}
+            display={`${Math.round((m.x ?? 0) * 100)}%`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, x: v / 100 } })}
+          />
+          <FlowPillSlider
+            label="Y Offset"
+            min={-100}
+            max={100}
+            step={1}
+            value={Math.round((m.y ?? 0) * 100)}
+            display={`${Math.round((m.y ?? 0) * 100)}%`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, y: v / 100 } })}
+          />
+          <FlowPillSlider
+            label="Scale"
+            min={0.1}
+            max={2}
+            step={0.02}
+            value={m.scale ?? 1}
+            display={`${(m.scale ?? 1).toFixed(2)}×`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, scale: v } })}
+          />
+          <FlowPillSlider
+            label="Rotation"
+            min={-180}
+            max={180}
+            step={1}
+            value={m.rotation ?? 0}
+            display={`${m.rotation ?? 0}°`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, rotation: v } })}
+          />
           <FlowPillSlider
             label="Feather"
             min={0}
             max={50}
             step={1}
-            value={Math.round((layer.mask.feather ?? 0.08) * 100)}
-            display={`${Math.round((layer.mask.feather ?? 0.08) * 100)}%`}
-            onChange={(v) => updateLayer(layer.id, { mask: { ...layer.mask!, feather: v / 100 } })}
+            value={Math.round((m.feather ?? 0.08) * 100)}
+            display={`${Math.round((m.feather ?? 0.08) * 100)}%`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, feather: v / 100 } })}
           />
+          {m.kind === 'portal3d' && (
+            <>
+              <label className="st-flow-select-row">
+                <span>Portal Axis</span>
+                <select
+                  value={m.portalAxis ?? 'z'}
+                  onChange={(e) => updateLayer(layer.id, { mask: { ...m, portalAxis: e.target.value as any } })}
+                >
+                  <option value="z">Z Depth</option>
+                  <option value="x">X Slice</option>
+                  <option value="y">Y Slice</option>
+                </select>
+              </label>
+              <FlowPillSlider
+                label="Depth Offset"
+                min={-600}
+                max={600}
+                step={5}
+                value={m.portalOffset ?? 0}
+                display={`${m.portalOffset ?? 0}px`}
+                onChange={(v) => updateLayer(layer.id, { mask: { ...m, portalOffset: v } })}
+              />
+            </>
+          )}
+          <label className="st-flow-toggle-row">
+            <span>Invert Mask</span>
+            <input
+              type="checkbox"
+              checked={Boolean(m.invert)}
+              onChange={(e) => updateLayer(layer.id, { mask: { ...m, invert: e.target.checked } })}
+            />
+          </label>
         </div>
       );
     }
@@ -933,30 +1227,93 @@ export default function StudioNodeGraph() {
             ))}
           </div>
           <FlowPillSlider
-            label="Intensity"
+            label="Light Power"
             min={0}
-            max={3}
+            max={2}
             step={0.05}
             value={shot.lighting.intensity}
-            display={`${shot.lighting.intensity.toFixed(2)}×`}
+            display={`${Math.round(shot.lighting.intensity * 100)}%`}
             onChange={(v) => updateShotLighting(shot.id, { intensity: v })}
           />
           <FlowPillSlider
-            label="Angle"
-            min={-180}
-            max={180}
+            label="Light Angle"
+            min={0}
+            max={360}
             step={5}
             value={shot.lighting.angle}
             display={`${shot.lighting.angle}°`}
             onChange={(v) => updateShotLighting(shot.id, { angle: v })}
           />
+          <label className="st-flow-toggle-row">
+            <span>Reflective Floor</span>
+            <input
+              type="checkbox"
+              checked={Boolean(shot.lighting.reflectiveFloor)}
+              onChange={(e) => updateShotLighting(shot.id, { reflectiveFloor: e.target.checked })}
+            />
+          </label>
+          {shot.lighting.reflectiveFloor && (
+            <>
+              <FlowPillSlider
+                label="Reflection"
+                min={10}
+                max={95}
+                step={1}
+                value={Math.round((shot.lighting.floorOpacity ?? 0.55) * 100)}
+                display={`${Math.round((shot.lighting.floorOpacity ?? 0.55) * 100)}%`}
+                onChange={(v) => updateShotLighting(shot.id, { floorOpacity: v / 100 })}
+              />
+              <FlowPillSlider
+                label="Floor Y"
+                min={-400}
+                max={250}
+                step={5}
+                value={shot.lighting.floorOffsetY ?? 0}
+                display={`${shot.lighting.floorOffsetY ?? 0}px`}
+                onChange={(v) => updateShotLighting(shot.id, { floorOffsetY: v })}
+              />
+              <label className="st-flow-select-row">
+                <span>Floor Tint</span>
+                <input
+                  type="color"
+                  value={shot.lighting.floorTint ?? '#101116'}
+                  onChange={(e) => updateShotLighting(shot.id, { floorTint: e.target.value })}
+                />
+              </label>
+            </>
+          )}
         </div>
       );
     }
 
     if (node.kind === 'camera') {
+      const baseDist = (composition.height / 2) / Math.tan(((shot.camera.fov || 45) * Math.PI / 180) / 2);
+      const camZ = shot.camera.z + baseDist * (shot.camera.distance || 1);
+      const visibleLayers = shot.layers.filter((l) => l.visible);
       return (
         <div className="st-flow-body">
+          <div className="st-flow-cam-head-actions">
+            <FlowPillSlider
+              label="Duration"
+              min={1}
+              max={30}
+              step={0.5}
+              value={shot.durationSec}
+              display={`${shot.durationSec}s`}
+              onChange={(v) => setShotDuration(shot.id, v)}
+            />
+            <button
+              type="button"
+              className="st-flow-cam-reset"
+              title="Reset Camera Position & Angles"
+              onClick={() =>
+                updateShotCamera(shot.id, { fov: 45, distance: 1, x: 0, y: 0, z: 0, pan: 0, tilt: 0, roll: 0 })
+              }
+            >
+              <RotateCcw size={11} />
+              <span>Reset</span>
+            </button>
+          </div>
           <div className="st-flow-chip-grid" role="radiogroup" aria-label="Camera motion">
             {CAMERA_MODE_OPTIONS.map((o) => (
               <button
@@ -971,21 +1328,75 @@ export default function StudioNodeGraph() {
           </div>
           <FlowPillSlider
             label="FOV"
-            min={18}
-            max={95}
+            min={15}
+            max={110}
             step={1}
             value={shot.camera.fov}
             display={`${shot.camera.fov}°`}
             onChange={(v) => updateShotCamera(shot.id, { fov: v })}
           />
           <FlowPillSlider
-            label="Distance"
-            min={0.3}
+            label="Zoom"
+            min={0.35}
             max={3}
             step={0.05}
             value={shot.camera.distance}
             display={`${shot.camera.distance.toFixed(2)}×`}
             onChange={(v) => updateShotCamera(shot.id, { distance: v })}
+          />
+          <FlowPillSlider
+            label="Camera X"
+            min={-1500}
+            max={1500}
+            step={5}
+            value={shot.camera.x ?? 0}
+            display={`${shot.camera.x ?? 0}px`}
+            onChange={(v) => updateShotCamera(shot.id, { x: v })}
+          />
+          <FlowPillSlider
+            label="Camera Y"
+            min={-1500}
+            max={1500}
+            step={5}
+            value={shot.camera.y ?? 0}
+            display={`${shot.camera.y ?? 0}px`}
+            onChange={(v) => updateShotCamera(shot.id, { y: v })}
+          />
+          <FlowPillSlider
+            label="Camera Z"
+            min={-1500}
+            max={1500}
+            step={5}
+            value={shot.camera.z ?? 0}
+            display={`${shot.camera.z ?? 0}px`}
+            onChange={(v) => updateShotCamera(shot.id, { z: v })}
+          />
+          <FlowPillSlider
+            label="Pan (Yaw)"
+            min={-180}
+            max={180}
+            step={1}
+            value={shot.camera.pan ?? 0}
+            display={`${shot.camera.pan ?? 0}°`}
+            onChange={(v) => updateShotCamera(shot.id, { pan: v })}
+          />
+          <FlowPillSlider
+            label="Tilt (Pitch)"
+            min={-85}
+            max={85}
+            step={1}
+            value={shot.camera.tilt ?? 0}
+            display={`${shot.camera.tilt ?? 0}°`}
+            onChange={(v) => updateShotCamera(shot.id, { tilt: v })}
+          />
+          <FlowPillSlider
+            label="Roll"
+            min={-180}
+            max={180}
+            step={1}
+            value={shot.camera.roll ?? 0}
+            display={`${shot.camera.roll ?? 0}°`}
+            onChange={(v) => updateShotCamera(shot.id, { roll: v })}
           />
           <label className="st-flow-toggle-row">
             <span>Bokeh Depth of Field</span>
@@ -995,6 +1406,67 @@ export default function StudioNodeGraph() {
               onChange={(e) => updateShotCamera(shot.id, { dofEnabled: e.target.checked })}
             />
           </label>
+          {shot.camera.dofEnabled && (
+            <>
+              <button
+                type="button"
+                className={`st-dof-pick-btn ${dofPickMode ? 'is-active' : ''}`}
+                onClick={() => setDofPickMode(!dofPickMode)}
+                aria-pressed={dofPickMode}
+              >
+                <Crosshair size={12} />
+                <span>{dofPickMode ? 'Click object on canvas…' : 'Pick Focus on Canvas'}</span>
+              </button>
+              {visibleLayers.length > 0 && (
+                <div className="st-dof-targets">
+                  {visibleLayers.map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      className="st-dof-target-chip"
+                      title={`Snap focal plane onto ${l.name}`}
+                      onClick={() => {
+                        const targetDist = Math.max(100, Math.min(4000, Math.round(Math.abs(camZ - l.transform.z))));
+                        updateShotCamera(shot.id, { dofEnabled: true, focusDistance: targetDist, focusLayerId: l.id });
+                        setDofPickMode(false);
+                      }}
+                    >
+                      Focus: {l.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <FlowPillSlider
+                label="Focus Dist"
+                min={100}
+                max={4000}
+                step={10}
+                value={shot.camera.focusDistance ?? 800}
+                display={`${Math.round(shot.camera.focusDistance ?? 800)}px`}
+                onChange={(v) => updateShotCamera(shot.id, { focusDistance: v })}
+              />
+              <FlowPillSlider
+                label="Aperture"
+                min={1.4}
+                max={16}
+                step={0.2}
+                value={shot.camera.aperture ?? 2.8}
+                display={`f/${(shot.camera.aperture ?? 2.8).toFixed(1)}`}
+                onChange={(v) => updateShotCamera(shot.id, { aperture: v })}
+              />
+              <label className="st-flow-select-row">
+                <span>Bokeh Shape</span>
+                <select
+                  value={shot.camera.bokehShape ?? 'circle'}
+                  onChange={(e) => updateShotCamera(shot.id, { bokehShape: e.target.value as any })}
+                >
+                  <option value="circle">Circular</option>
+                  <option value="hex">Hexagonal</option>
+                  <option value="anamorphic">Anamorphic Oval</option>
+                </select>
+              </label>
+            </>
+          )}
         </div>
       );
     }
@@ -1003,22 +1475,64 @@ export default function StudioNodeGraph() {
       const def = getEffect(node.effectId);
       const fx = effects.find((e) => e.instanceId === node.instanceId);
       if (!def || !fx) return null;
-      const sliders = def.controls.filter((c) => c.type === 'slider').slice(0, 5);
+      const visibleControls = def.controls.filter((c) => controlVisible(c, fx.values, def.controls));
       return (
         <div className="st-flow-body">
-          {sliders.map((c) => {
-            const val = Number(fx.values[c.key] ?? c.default ?? 0);
-            return (
-              <FlowPillSlider
-                key={c.key}
-                label={c.label}
-                min={c.min ?? 0}
-                max={c.max ?? 100}
-                step={c.step ?? 1}
-                value={val}
-                onChange={(v) => setEffectValue(fx.instanceId, c.key, v)}
-              />
-            );
+          {visibleControls.map((c) => {
+            const val = fx.values[c.key] ?? c.default;
+            if (c.type === 'slider') {
+              return (
+                <FlowPillSlider
+                  key={c.key}
+                  label={c.label}
+                  min={c.min ?? 0}
+                  max={c.max ?? 100}
+                  step={c.step ?? 1}
+                  value={Number(val ?? 0)}
+                  onChange={(v) => setEffectValue(fx.instanceId, c.key, v)}
+                />
+              );
+            }
+            if (c.type === 'toggle') {
+              return (
+                <label key={c.key} className="st-flow-toggle-row">
+                  <span>{c.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(val)}
+                    onChange={(e) => setEffectValue(fx.instanceId, c.key, e.target.checked)}
+                  />
+                </label>
+              );
+            }
+            if ((c.type === 'select' || c.type === 'pills') && c.options) {
+              return (
+                <label key={c.key} className="st-flow-select-row">
+                  <span>{c.label}</span>
+                  <select
+                    value={String(val)}
+                    onChange={(e) => setEffectValue(fx.instanceId, c.key, e.target.value)}
+                  >
+                    {c.options.map((o) => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
+                  </select>
+                </label>
+              );
+            }
+            if (c.type === 'color') {
+              return (
+                <label key={c.key} className="st-flow-select-row">
+                  <span>{c.label}</span>
+                  <input
+                    type="color"
+                    value={String(val ?? '#ffffff')}
+                    onChange={(e) => setEffectValue(fx.instanceId, c.key, e.target.value)}
+                  />
+                </label>
+              );
+            }
+            return null;
           })}
         </div>
       );
@@ -1026,9 +1540,50 @@ export default function StudioNodeGraph() {
 
     if (node.kind === 'custom') {
       const p = node.params ?? {};
+      const renderSignalTargetRow = (defaultFromPort: string, defaultToPort: string) => {
+        const edge = graph?.edges.find((e) => e.fromNodeId === node.id);
+        return (
+          <label className="st-flow-select-row">
+            <span>Drive Target</span>
+            <select
+              value={edge?.toPortId ?? defaultToPort}
+              onChange={(e) => {
+                const targetPort = e.target.value;
+                const fromPort = edge?.fromPortId ?? defaultFromPort;
+                const toNode = edge?.toNodeId ?? `${layer.id}_xform`;
+                graph?.edges
+                  .filter((ed) => ed.fromNodeId === node.id)
+                  .forEach((ed) => disconnectGraphEdge(layer.id, ed.id));
+                connectGraphNodes(layer.id, node.id, fromPort, toNode, targetPort);
+              }}
+            >
+              <option value="x">Transform X</option>
+              <option value="y">Transform Y</option>
+              <option value="z">Transform Z</option>
+              <option value="rx">Rotate X</option>
+              <option value="ry">Rotate Y</option>
+              <option value="rz">Rotate Z</option>
+              <option value="scale">Scale</option>
+              <option value="opacity">Opacity</option>
+            </select>
+          </label>
+        );
+      };
+
       if (node.type === 'oscillator') {
         return (
           <div className="st-flow-body">
+            <label className="st-flow-select-row">
+              <span>Waveform</span>
+              <select
+                value={String(p.waveform ?? 'sine')}
+                onChange={(e) => updateCustomGraphNodeParam(layer.id, node.id, 'waveform', e.target.value)}
+              >
+                <option value="sine">Sine</option>
+                <option value="cos">Cosine</option>
+                <option value="triangle">Triangle</option>
+              </select>
+            </label>
             <FlowPillSlider
               label="Frequency"
               min={0.1}
@@ -1047,30 +1602,12 @@ export default function StudioNodeGraph() {
               display={`${Math.round(Number(p.amplitude ?? 60))}`}
               onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'amplitude', v)}
             />
-            <label className="st-flow-select-row">
-              <span>Drive Target</span>
-              <select
-                value={graph?.edges.find((e) => e.fromNodeId === node.id)?.toPortId ?? 'y'}
-                onChange={(e) => {
-                  const targetPort = e.target.value;
-                  graph?.edges
-                    .filter((ed) => ed.fromNodeId === node.id)
-                    .forEach((ed) => disconnectGraphEdge(layer.id, ed.id));
-                  connectGraphNodes(layer.id, node.id, 'value', `${layer.id}_xform`, targetPort);
-                }}
-              >
-                <option value="x">Transform X</option>
-                <option value="y">Transform Y</option>
-                <option value="z">Transform Z</option>
-                <option value="rx">Rotate X</option>
-                <option value="ry">Rotate Y</option>
-                <option value="rz">Rotate Z</option>
-              </select>
-            </label>
+            {renderSignalTargetRow('value', 'y')}
           </div>
         );
       }
       if (node.type === 'audioFft') {
+        const edge = graph?.edges.find((e) => e.fromNodeId === node.id);
         return (
           <div className="st-flow-body">
             <FlowPillSlider
@@ -1082,6 +1619,97 @@ export default function StudioNodeGraph() {
               display={`${Number(p.gain ?? 1.5).toFixed(1)}×`}
               onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'gain', v)}
             />
+            <label className="st-flow-select-row">
+              <span>Band</span>
+              <select
+                value={edge?.fromPortId ?? 'bass'}
+                onChange={(e) => {
+                  const band = e.target.value;
+                  const toNode = edge?.toNodeId ?? `${layer.id}_xform`;
+                  const toPort = edge?.toPortId ?? 'scale';
+                  graph?.edges
+                    .filter((ed) => ed.fromNodeId === node.id)
+                    .forEach((ed) => disconnectGraphEdge(layer.id, ed.id));
+                  connectGraphNodes(layer.id, node.id, band, toNode, toPort);
+                }}
+              >
+                <option value="bass">Bass</option>
+                <option value="mid">Mid</option>
+                <option value="treble">Treble</option>
+                <option value="rms">RMS</option>
+                <option value="peak">Peak</option>
+              </select>
+            </label>
+            {renderSignalTargetRow(edge?.fromPortId ?? 'bass', 'scale')}
+          </div>
+        );
+      }
+      if (node.type === 'time') {
+        const edge = graph?.edges.find((e) => e.fromNodeId === node.id);
+        return (
+          <div className="st-flow-body">
+            <label className="st-flow-select-row">
+              <span>Clock Output</span>
+              <select
+                value={edge?.fromPortId ?? 'seconds'}
+                onChange={(e) => {
+                  const outPort = e.target.value;
+                  const toNode = edge?.toNodeId ?? `${layer.id}_xform`;
+                  const toPort = edge?.toPortId ?? 'ry';
+                  graph?.edges
+                    .filter((ed) => ed.fromNodeId === node.id)
+                    .forEach((ed) => disconnectGraphEdge(layer.id, ed.id));
+                  connectGraphNodes(layer.id, node.id, outPort, toNode, toPort);
+                }}
+              >
+                <option value="seconds">Seconds</option>
+                <option value="progress">Progress (0–1)</option>
+                <option value="frame">Frame</option>
+              </select>
+            </label>
+            {renderSignalTargetRow(edge?.fromPortId ?? 'seconds', 'ry')}
+          </div>
+        );
+      }
+      if (node.type === 'remap') {
+        return (
+          <div className="st-flow-body">
+            <FlowPillSlider label="In Min" min={-100} max={100} step={0.5} value={Number(p.inMin ?? -1)} onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'inMin', v)} />
+            <FlowPillSlider label="In Max" min={-100} max={100} step={0.5} value={Number(p.inMax ?? 1)} onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'inMax', v)} />
+            <FlowPillSlider label="Out Min" min={-500} max={500} step={1} value={Number(p.outMin ?? 0)} onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'outMin', v)} />
+            <FlowPillSlider label="Out Max" min={-500} max={500} step={1} value={Number(p.outMax ?? 120)} onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'outMax', v)} />
+            {renderSignalTargetRow('value', 'y')}
+          </div>
+        );
+      }
+      if (node.type === 'math') {
+        return (
+          <div className="st-flow-body">
+            <label className="st-flow-select-row">
+              <span>Operator</span>
+              <select
+                value={String(p.op ?? 'mul')}
+                onChange={(e) => updateCustomGraphNodeParam(layer.id, node.id, 'op', e.target.value)}
+              >
+                <option value="add">Add (A + B)</option>
+                <option value="sub">Subtract (A − B)</option>
+                <option value="mul">Multiply (A × B)</option>
+                <option value="div">Divide (A ÷ B)</option>
+                <option value="min">Min (A, B)</option>
+                <option value="max">Max (A, B)</option>
+              </select>
+            </label>
+            <FlowPillSlider label="A" min={-200} max={200} step={0.5} value={Number(p.a ?? 1)} onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'a', v)} />
+            <FlowPillSlider label="B" min={-200} max={200} step={0.5} value={Number(p.b ?? 1)} onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'b', v)} />
+            {renderSignalTargetRow('value', 'y')}
+          </div>
+        );
+      }
+      if (node.type === 'number') {
+        return (
+          <div className="st-flow-body">
+            <FlowPillSlider label="Value" min={-500} max={500} step={1} value={Number(p.value ?? 0)} onChange={(v) => updateCustomGraphNodeParam(layer.id, node.id, 'value', v)} />
+            {renderSignalTargetRow('value', 'y')}
           </div>
         );
       }
@@ -1168,6 +1796,107 @@ export default function StudioNodeGraph() {
         <span className="st-flow-tb-meta">
           {layer.name} · {displayNodes.length} nodes
         </span>
+
+        <span className="st-flow-tb-sep" />
+
+        <button
+          type="button"
+          className={`st-flow-tb-btn ${canvasDrawerOpen ? 'is-active' : ''}`}
+          onClick={() => setCanvasDrawerOpen((o) => !o)}
+          title="Canvas & Background Settings"
+          aria-label="Canvas settings"
+          aria-expanded={canvasDrawerOpen}
+        >
+          <SlidersHorizontal size={12} />
+          <span>Canvas</span>
+        </button>
+        <button
+          type="button"
+          className={`st-flow-tb-btn ${showCameraNode ? 'is-active' : ''}`}
+          onClick={() => {
+            if (!showCameraNode) {
+              setShowCameraNode(true);
+              setSelectedNodeId('virtual_camera');
+              setPinnedOpenIds((prev) => new Set(prev).add('virtual_camera'));
+            } else {
+              setSelectedNodeId('virtual_camera');
+              setPinnedOpenIds((prev) => new Set(prev).add('virtual_camera'));
+            }
+          }}
+          title="Show & focus Camera & Stage node"
+          aria-label="Camera settings"
+        >
+          <Camera size={12} />
+          <span>Camera</span>
+        </button>
+
+        <span className="st-flow-tb-sep" />
+
+        <button
+          type="button"
+          className="st-flow-tb-btn"
+          onClick={() => setViewMode('studio')}
+          title="Switch to Timeline & 3D Viewport"
+          aria-label="Switch to Timeline view"
+        >
+          <Film size={12} />
+          <span>Timeline</span>
+        </button>
+      </div>
+
+      {/* Floating Canvas & Background Settings Popover */}
+      {canvasDrawerOpen && (
+        <div
+          className="st-flow-canvas-popover"
+          role="dialog"
+          aria-label="Canvas and Background Settings"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="st-flow-canvas-popover-head">
+            <span>Canvas &amp; Background</span>
+            <button
+              type="button"
+              className="st-flow-act"
+              onClick={() => setCanvasDrawerOpen(false)}
+              aria-label="Close canvas settings"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="st-flow-canvas-popover-body">
+            <CanvasPanel is3DMode={false} />
+            <div className="hairline" />
+            <BackgroundFill />
+          </div>
+        </div>
+      )}
+
+      {/* Top-right Shot Switcher + Add Shot bar for Full Node View */}
+      <div className="st-flow-shotbar" role="region" aria-label="Shots">
+        <div className="st-flow-shot-list">
+          {composition.shots.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`st-flow-shot-pill ${s.id === shot.id ? 'is-active' : ''}`}
+              onClick={() => selectShot(s.id)}
+              title={`${s.name} (${s.durationSec}s)`}
+            >
+              <span>{s.name}</span>
+              <small>{s.durationSec}s</small>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="st-flow-tb-btn st-flow-add-shot"
+          onClick={() => addShot()}
+          title="Add new shot"
+          aria-label="Add shot"
+        >
+          <Plus size={12} />
+          <span>Add Shot</span>
+        </button>
       </div>
 
       {/* Infinite zoom-synced dot-grid board */}
@@ -1256,9 +1985,10 @@ export default function StudioNodeGraph() {
 
           {displayNodes.map((node) => {
             const isSelected = selectedNodeId === node.id;
+            const isOutput = node.type === 'poseOutput';
             const isPinned = pinnedOpenIds.has(node.id);
-            const hasControls = node.type !== 'poseOutput' && node.type !== 'time';
-            const isOpen = hasControls && (isSelected || isPinned);
+            const hasControls = true;
+            const isOpen = isOutput ? !outputCollapsed : isSelected || isPinned;
             const isValidDropTarget = Boolean(wiringFrom && wiringFrom.nodeId !== node.id && node.hasInPort);
 
             return (
@@ -1266,8 +1996,8 @@ export default function StudioNodeGraph() {
                 key={node.id}
                 role="group"
                 aria-label={`${node.label} node${!node.enabled ? ' (bypassed)' : ''}`}
-                className={`st-flow-node cat-${node.category} ${isSelected ? 'is-selected' : ''} ${!node.enabled ? 'is-bypassed' : ''} ${isOpen ? 'is-open' : ''}`}
-                style={{ left: node.x, top: node.y, width: NODE_W }}
+                className={`st-flow-node cat-${node.category} ${isOutput ? 'is-output-node' : ''} ${isSelected ? 'is-selected' : ''} ${!node.enabled ? 'is-bypassed' : ''} ${isOpen ? 'is-open' : ''}`}
+                style={{ left: node.x, top: node.y, width: isOutput && isOpen ? outputWidth : NODE_W }}
                 onPointerDown={(e) => handleNodePointerDown(e, node)}
               >
                 {node.hasInPort && (
@@ -1285,7 +2015,21 @@ export default function StudioNodeGraph() {
                     onPointerUp={(e) => {
                       if (!wiringFrom || wiringFrom.nodeId === node.id) return;
                       e.stopPropagation();
-                      const toPort = node.type === 'transform3d' ? 'y' : node.type === 'remap' ? 'value' : 'pose';
+                      let toPort = 'pose';
+                      if (node.type === 'transform3d') {
+                        const used = new Set(
+                          (graph?.edges ?? []).filter((ed) => ed.toNodeId === node.id).map((ed) => ed.toPortId),
+                        );
+                        toPort =
+                          ['y', 'x', 'z', 'scale', 'ry', 'rx', 'rz', 'opacity'].find((k) => !used.has(k)) ?? 'y';
+                      } else if (node.type === 'remap') {
+                        toPort = 'value';
+                      } else if (node.type === 'oscillator') {
+                        toPort = 'time';
+                      } else if (node.type === 'math') {
+                        const hasA = (graph?.edges ?? []).some((ed) => ed.toNodeId === node.id && ed.toPortId === 'a');
+                        toPort = hasA ? 'b' : 'a';
+                      }
                       connectGraphNodes(layer.id, wiringFrom.nodeId, wiringFrom.portId, node.id, toPort);
                       setWiringFrom(null);
                     }}
@@ -1298,7 +2042,14 @@ export default function StudioNodeGraph() {
                     onPointerDown={(e) => {
                       if (node.kind !== 'custom' && node.kind !== 'backbone') return;
                       e.stopPropagation();
-                      const outPort = node.type === 'audioFft' ? 'bass' : node.category === 'signal' ? 'value' : 'pose';
+                      const outPort =
+                        node.type === 'audioFft'
+                          ? 'bass'
+                          : node.type === 'time'
+                            ? 'seconds'
+                            : node.category === 'signal'
+                              ? 'value'
+                              : 'pose';
                       setWiringFrom({
                         nodeId: node.id,
                         portId: outPort,
@@ -1352,9 +2103,10 @@ export default function StudioNodeGraph() {
                         className={`st-flow-act st-flow-collapse ${isPinned ? 'is-on' : ''} ${!isOpen ? 'is-collapsed' : ''}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          togglePinOpen(node.id);
+                          if (isOutput) setOutputCollapsed((v) => !v);
+                          else togglePinOpen(node.id);
                         }}
-                        title={isPinned ? 'Unpin settings' : 'Keep settings open'}
+                        title={isOutput ? (outputCollapsed ? 'Expand output preview' : 'Collapse output preview') : isPinned ? 'Unpin settings' : 'Keep settings open'}
                         aria-label={isOpen ? `Collapse ${node.label}` : `Expand ${node.label}`}
                         aria-expanded={isOpen}
                       >

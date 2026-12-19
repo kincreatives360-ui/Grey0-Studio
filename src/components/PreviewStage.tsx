@@ -22,8 +22,17 @@ function cardSelectionId(hit: CardSlotBounds): string {
  * and compositing, and also renders 2D presets and text layers using its orthographic pipeline.
  * Otherwise, PixiJS (SceneRenderer) is used.
  */
-export function resolveStageEngine(tracks: MotionTrack[]): 'webgl' | 'pixi' {
+export function resolveStageEngine(tracks: MotionTrack[]): 'align' | 'webgl' | 'pixi' {
   const visible = tracks.filter((track) => track.visible);
+  const hasAlign = visible.some(
+    (track) =>
+      track.kind !== 'text' &&
+      track.templateId &&
+      getTemplate(track.templateId).meta.engine === 'align',
+  );
+  if (hasAlign) {
+    return 'align';
+  }
   const hasWebgl = visible.some(
     (track) =>
       track.kind !== 'text' &&
@@ -49,7 +58,7 @@ export function selectTracksLosingWebglFidelity(tracks: MotionTrack[]): string[]
   if (tracks === lastTracksRef) return cachedLosingResult;
   lastTracksRef = tracks;
   const engine = resolveStageEngine(tracks);
-  if (engine === 'webgl') {
+  if (engine === 'webgl' || engine === 'align') {
     cachedLosingResult = [];
     return cachedLosingResult;
   }
@@ -203,7 +212,10 @@ export default function PreviewStage() {
     (async () => {
       let localRenderer: IRenderer | null = null;
       try {
-        if (engine === 'webgl') {
+        if (engine === 'align') {
+          const { AlignStageRenderer } = await import('@/align/AlignStageRenderer');
+          localRenderer = new AlignStageRenderer();
+        } else if (engine === 'webgl') {
           // three stays out of the bundle for 2D-only sessions
           const { SceneRenderer3D } = await import('@/lib/renderer3d');
           localRenderer = new SceneRenderer3D();

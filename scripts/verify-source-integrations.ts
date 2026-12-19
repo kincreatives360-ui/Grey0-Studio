@@ -19,11 +19,8 @@ for (const preset of characterAnimations) {
   assert(KINETIC_PRESETS.includes(preset as (typeof KINETIC_PRESETS)[number]), `${preset} is missing from the heading animation registry`);
 }
 
-assert(ids.has('cloth-slide'), 'Cloth Slide must be available as a separate WebGL template');
+assert(ids.has('cloth-slide'), 'Cloth Slide must remain available as a separate WebGL template');
 assert(ids.has('cloth-carousel'), 'Cloth Carousel must remain available');
-for (const id of ['align-card-glass', 'align-edge-glass', 'align-liquid-lens', 'align-color-fx', 'align-backdrop']) {
-  assert(effectIds.has(id), `${id} is missing from the effects registry`);
-}
 assert.deepEqual(resolveCardOverrides({ cardRatio: '1:1', scale: 100 }, 0.8), {
   scale: 100, scaleX: Math.sqrt(1 / 0.8), scaleY: Math.sqrt(0.8), offsetX: 0, offsetY: 0, rotation: 0,
 });

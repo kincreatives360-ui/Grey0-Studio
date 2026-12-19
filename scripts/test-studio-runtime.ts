@@ -16,6 +16,7 @@ import {
   buildGrey0ArchiveJson,
   computeProxyDimensions,
   createBatchRenderJobs,
+  createStudioLayer,
   deconstructTemplateToShotFrame,
   evaluateLayerTransformAtFrame,
   instantiateMacroAsLayer,
@@ -424,5 +425,33 @@ peerA.merge(peerB.snapshot());
 peerB.merge(peerA.snapshot());
 assert.equal(peerA.get('title'), 'Draft B', 'CRDT tie-breaking must converge on peerA');
 assert.equal(peerB.get('title'), 'Draft B', 'CRDT tie-breaking must converge on peerB');
+
+import { getAudioFftSnapshot } from '../src/lib/audioFft';
+
+const silentFft = getAudioFftSnapshot(1.2, false);
+assert.equal(silentFft.bass, 0, 'audioFft without audio must return 0 bass');
+const activeFft = getAudioFftSnapshot(1.2, true);
+assert.ok(activeFft.bass > 0 && activeFft.peak <= 1, 'audioFft with audio must return normalized >0 envelope');
+
+const macroLayer = createStudioLayer('media', 'Macro With Graph', {
+  graph: {
+    id: 'macro_g',
+    nodes: [
+      { id: 'sig_osc', type: 'oscillator', label: 'Osc', x: 0, y: 0, enabled: true, params: { frequency: 1, amplitude: 50 } },
+      { id: 'xf', type: 'transform3d', label: 'Transform', x: 200, y: 0, enabled: true, params: {} },
+      { id: 'out', type: 'poseOutput', label: 'Output', x: 400, y: 0, enabled: true, params: {} },
+    ],
+    edges: [
+      { id: 'e_sig', fromNodeId: 'sig_osc', fromPortId: 'value', toNodeId: 'xf', toPortId: 'y' },
+      { id: 'e_out', fromNodeId: 'xf', fromPortId: 'pose', toNodeId: 'out', toPortId: 'pose' },
+    ],
+  },
+});
+const savedMacro = saveLayerAsMacro('Graph Macro', macroLayer);
+const restoredMacroLayer = instantiateMacroAsLayer(savedMacro);
+assert.ok(
+  restoredMacroLayer.graph?.nodes.some((n) => n.id === 'sig_osc'),
+  'macro roundtrip must preserve custom signal graph nodes',
+);
 
 console.log('✅ ALL PHASE 0–6 STUDIO RUNTIME TESTS PASSED.');

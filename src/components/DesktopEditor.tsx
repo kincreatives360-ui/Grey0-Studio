@@ -80,6 +80,7 @@ export default function DesktopEditor() {
 
   const studioViewMode = useStudioStore((s) => s.viewMode);
   const studioSelectedLayerId = useStudioStore((s) => s.selectedLayerId);
+  const isStudioGraphFull = isStudio && studioViewMode === 'graph';
 
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [studioTemplatesOpen, setStudioTemplatesOpen] = useState(false);
@@ -440,6 +441,7 @@ export default function DesktopEditor() {
       {/* Main Workspace Grid */}
       <div className="docked-workspace">
         {/* 1. Docked Left Panel (Library / Canvas Settings / Text — or Scene / Canvas / Media in Studio) */}
+        {!isStudioGraphFull && (
         <DockedPanel
           id="templates"
           title={
@@ -517,10 +519,12 @@ export default function DesktopEditor() {
             )}
           </div>
         </DockedPanel>
+        )}
 
         {/* Center Column: Stage + Bottom Timeline */}
         <div className="docked-center-col" style={{ position: 'relative' }}>
           {/* Edge expand tabs when side panels are collapsed */}
+          {!isStudioGraphFull && (
           <AnimatePresence>
             {collapsedPanels.templates && (
               <motion.button
@@ -557,14 +561,14 @@ export default function DesktopEditor() {
               </motion.button>
             )}
           </AnimatePresence>
+          )}
 
           {/* Main Stage */}
           <div ref={stageRef} className={`docked-stage-area ${isFullscreen ? 'stage-fullscreen-override' : ''}`}>
             <Suspense fallback={<div className="docked-stage-loader" style={{ display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}><div className="skeleton-spinner" /></div>}>
               {isStudio ? (
                 <div className={`st-center is-${studioViewMode}`} style={{ width: '100%', height: '100%' }}>
-                  {studioViewMode !== 'graph' && <StudioViewport />}
-                  {studioViewMode !== 'studio' && <StudioNodeGraph />}
+                  {studioViewMode === 'graph' ? <StudioNodeGraph /> : <StudioViewport />}
                 </div>
               ) : isBoard ? (
                 <BoardStage />
@@ -650,7 +654,7 @@ export default function DesktopEditor() {
           </div>
 
           {/* Shared Bottom Compact Timeline (same instance for Classic & Studio) */}
-          {!isFullWidthTimeline && !collapsedPanels.timeline && (
+          {!isStudioGraphFull && !isFullWidthTimeline && !collapsedPanels.timeline && (
             <div className="center-compact-timeline-container">
               <Timeline
                 showExport={false}
@@ -667,6 +671,7 @@ export default function DesktopEditor() {
         </div>
 
         {/* 3. Docked Right Inspector Panel */}
+        {!isStudioGraphFull && (
         <DockedPanel
           id="right"
           className="right controls"
@@ -834,10 +839,11 @@ export default function DesktopEditor() {
             )}
           </div>
         </DockedPanel>
+        )}
       </div>
 
       {/* Shared Full-Window Width Timeline Bar (same instance for Classic & Studio) */}
-      {isFullWidthTimeline && !collapsedPanels.timeline && (
+      {!isStudioGraphFull && isFullWidthTimeline && !collapsedPanels.timeline && (
         <div className="docked-fullwidth-timeline-wrap">
           <Timeline
             showExport={false}
