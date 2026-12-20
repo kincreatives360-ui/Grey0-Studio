@@ -276,6 +276,7 @@ export interface FaceRef {
   res: number;    // texture resolution (pixels on long edge)
   kind: 'image' | 'video';
   img: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
+  crop?: { x: number; y: number; zoom?: number };
   tex?: WebGLTexture[];
 }
 

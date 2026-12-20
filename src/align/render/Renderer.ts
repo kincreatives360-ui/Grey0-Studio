@@ -277,7 +277,9 @@ export class Renderer {
     }
     res = Math.max(2, Math.min(res, this.maxTex));
 
-    const k = `${item.key}|${aspect.toFixed(3)}|${res}`;
+    const c = item.crop;
+    const cropTag = c ? `${c.x.toFixed(3)},${c.y.toFixed(3)},${(c.zoom ?? 1).toFixed(3)}` : '';
+    const k = `${item.key}|${aspect.toFixed(3)}|${res}|${cropTag}`;
     const hit = this.faces.get(k);
     if (hit) {
       hit.used = performance.now();

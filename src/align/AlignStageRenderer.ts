@@ -18,6 +18,8 @@ import { applyEffectsTabToAlignStyle, isTemplateSeededEffect } from './alignEffe
 import { setMediaChangeListener, setVideosPlaying, seekVideoForExport } from './media/mediaSource';
 import { setUrl } from './media/objectUrls';
 import { mat4 } from './engine/math';
+import { parseCardShape, CARD_SHAPES } from '@/lib/crop';
+import { isVideoSource } from '@/lib/videoTexture';
 
 function mergeStyle(base: StyleTree, patch?: any): StyleTree {
   const out = structuredClone(base);
@@ -144,6 +146,7 @@ export class AlignStageRenderer implements IRenderer {
     if (v.cardBrightness !== undefined) state.style.card.brightness = Number(v.cardBrightness);
     if (v.cardOpacity !== undefined) state.style.card.opacity = Number(v.cardOpacity);
     if (v.cardAspectMode !== undefined) state.style.card.aspect = v.cardAspectMode;
+    if (s.cardShape && s.cardShape !== 'auto') state.style.card.aspect = s.cardShape as any;
     if (v.cardBack !== undefined) state.style.card.back = v.cardBack;
     if (v.cardBackColor !== undefined) state.style.card.backColor = String(v.cardBackColor);
 
@@ -250,7 +253,7 @@ export class AlignStageRenderer implements IRenderer {
       if (a.url) setUrl(a.id, a.url);
       return {
         id: a.id,
-        kind: a.kind === 'video' ? 'video' : 'image',
+        kind: isVideoSource(a.url, a.kind) ? 'video' : 'image',
         name: a.name,
         width: 1280,
         height: 960,
@@ -301,9 +304,57 @@ export class AlignStageRenderer implements IRenderer {
     }
 
     const desc = buildFrame(state, clipTime, rw, rh, { rate, resBoost: this.captureScale });
+
+    // Apply per-card Media panel & AdjustMediaPanel overrides (crop, cardRatio, scale, offsets, rotation, cornerRadius, opacity)
+    const assetById = new Map(s.assets.map((a) => [a.id, a]));
+    const camDist = Math.max(0.1, Math.hypot(
+      desc.camera.eye[0] - desc.camera.target[0],
+      desc.camera.eye[1] - desc.camera.target[1],
+      desc.camera.eye[2] - desc.camera.target[2],
+    ));
+    const pxToWorld = (2 * camDist * Math.tan(desc.camera.fov * 0.5)) / Math.max(1, s.height);
+
+    for (let i = 0; i < desc.cards.length; i++) {
+      const card = desc.cards[i];
+      const asset = assetById.get(card.face.key);
+      if (!asset) continue;
+
+      if (asset.crop) {
+        card.face.crop = asset.crop;
+      }
+      if (asset.cardRatio && asset.cardRatio !== 'auto') {
+        const ratio = CARD_SHAPES[asset.cardRatio] ?? parseCardShape(asset.cardRatio);
+        if (ratio !== null && ratio > 0) {
+          const area = card.w * card.h;
+          card.h = Math.sqrt(area / ratio);
+          card.w = card.h * ratio;
+          card.face.aspect = ratio;
+        }
+      }
+      if (asset.cornerRadius !== undefined) {
+        card.radius = (asset.cornerRadius / 100) * Math.min(card.w, card.h);
+      }
+      if (asset.opacity !== undefined) {
+        card.opacity *= Math.max(0, Math.min(1, asset.opacity / 100));
+      }
+      const cardScale = (asset.scale ?? 100) / 100;
+      const cardRot = asset.rotation ?? 0;
+      const ox = (asset.offsetX ?? 0) * pxToWorld;
+      const oy = -(asset.offsetY ?? 0) * pxToWorld;
+      if (cardScale !== 1) {
+        card.m = mat4.mul(card.m, mat4.scaling(cardScale, cardScale, 1));
+      }
+      if (cardRot !== 0) {
+        card.m = mat4.mul(card.m, mat4.rotZ((-cardRot * Math.PI) / 180));
+      }
+      if (ox !== 0 || oy !== 0) {
+        card.m = mat4.mul(mat4.translation(ox, oy, 0), card.m);
+      }
+    }
+
     this.lastDesc = desc;
     this.lastTrackId = activeTrack.id;
-    this.lastAssetIds = state.media.images.map((im) => im.id);
+    this.lastAssetIds = desc.cards.map((c) => c.face.key);
 
     const tpl = byId(state.templateId);
     const hasTextOverlay = this.syncTextOverlay(s, frame, rw, rh);
@@ -398,7 +449,8 @@ export class AlignStageRenderer implements IRenderer {
     }
 
     if (!best) return null;
-    const assetId = this.lastAssetIds[best.idx % Math.max(1, this.lastAssetIds.length)] ?? `card_${best.idx}`;
+    const rawKey = this.lastAssetIds[best.idx];
+    const assetId = rawKey && !rawKey.startsWith('ph:') ? rawKey : `slot_${this.lastTrackId}_${best.idx}`;
     return {
       trackId: this.lastTrackId,
       slotIndex: best.idx,

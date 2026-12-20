@@ -1,4 +1,5 @@
 import type { FaceRef } from '../state/types';
+import { coverCrop } from '@/lib/crop';
 import { paintPlaceholder } from './placeholder';
 
 /**
@@ -63,18 +64,7 @@ export function paintFace(canvas: HTMLCanvasElement, src: FaceRef): void {
   if (!sw || !sh) return;
 
   const targetAspect = w / h;
-  const srcAspect = sw / sh;
-  let sx = 0;
-  let sy = 0;
-  let cw = sw;
-  let ch = sh;
-  if (srcAspect > targetAspect) {
-    cw = sh * targetAspect;
-    sx = (sw - cw) / 2;
-  } else {
-    ch = sw / targetAspect;
-    sy = (sh - ch) / 2;
-  }
+  const { fx: sx, fy: sy, fw: cw, fh: ch } = coverCrop(sw, sh, targetAspect, src.crop);
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'high';
   g.drawImage(src.img, sx, sy, cw, ch, 0, 0, w, h);
