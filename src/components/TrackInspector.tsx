@@ -256,28 +256,6 @@ export default function TrackInspector() {
         })()}
       </CollapsibleSection>
 
-      <div className="hairline" />
-
-      <CollapsibleSection title="Layer transform" defaultOpen={false}>
-        <ControlRow
-          def={{ key: '_xy', label: 'Position', type: 'xypad', max: 400, default: { x: 0, y: 0 } }}
-          value={{ x: track.transform.x, y: track.transform.y }}
-          onChange={(v) => patch({ transform: { ...track.transform, x: v.x, y: v.y } })}
-        />
-        <ControlRow
-          def={{ key: '_sc', label: 'Scale', type: 'slider', min: 0.1, max: 3, step: 0.05, default: 1 }}
-          propertyKey="transform.scale"
-          value={track.transform.scale}
-          onChange={(v) => patch({ transform: { ...track.transform, scale: Number(v) } })}
-        />
-        <ControlRow
-          def={{ key: '_rot', label: 'Rotation', type: 'slider', min: -180, max: 180, step: 1, default: 0 }}
-          propertyKey="transform.rotation"
-          value={track.transform.rotation}
-          onChange={(v) => patch({ transform: { ...track.transform, rotation: Number(v) } })}
-        />
-      </CollapsibleSection>
-
       {realAssets.length > 0 && (
         <>
           <div className="hairline" />

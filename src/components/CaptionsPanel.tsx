@@ -43,6 +43,7 @@ export default function CaptionsPanel() {
                 max: 72,
                 step: 1,
                 default: 24,
+                noKeyframe: true,
               }}
               value={captions.size ?? 24}
               onChange={(v) => setCaptions({ size: Number(v) })}

@@ -159,6 +159,9 @@ export default function KeyframeToggleBtn({
         else if (property === 'transform.scale') val = track.transform?.scale ?? 1;
         else if (property === 'transform.rotation') val = track.transform?.rotation ?? 0;
         else if (property === 'fontSize') val = track.fontSize ?? 48;
+        else if (property === 'lineHeight') val = track.lineHeight ?? 1.15;
+        else if (property === 'letterSpacing') val = track.letterSpacing ?? 0;
+        else if (property === 'cornerRadius') val = track.cornerRadius ?? 0;
         else if (property === 'color') val = track.color ?? '#ffffff';
         else if (property.startsWith('values.')) {
           const k = property.replace('values.', '');

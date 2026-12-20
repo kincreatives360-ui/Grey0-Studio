@@ -56,6 +56,11 @@ export class SceneRenderer {
   private cardSlotBoundsList: CardSlotBounds[] = [];
   private ready = false;
   private destroyed = false;
+  private isExporting = false;
+
+  public setExporting(exporting: boolean) {
+    this.isExporting = exporting;
+  }
 
   private lastFxSig = '';
   private bgImageUrl = '';                        // last-loaded uploaded bg url
@@ -755,31 +760,102 @@ export class SceneRenderer {
       return true;
     });
 
-    const sig = active.map((e) => e.instanceId + ':' + e.effectId).join('|');
+    const sig = active.map((e) => `${e.instanceId}:${e.effectId}:${e.scope ?? 'scene'}`).join('|')
+      + '|' + s.tracks.map((t) => `${t.id}:${t.kind}:${t.visible}`).join(',');
+
+    const ctx = { width: s.width, height: s.height, time: frame / Math.max(1, s.fps) };
+    const trackIndexById = new Map(s.tracks.map((t, idx) => [t.id, idx]));
+
+    const resolveTargetTrackIds = (e: typeof active[number]): string[] | 'scene' => {
+      if (!e.scope || e.scope === 'scene') return 'scene';
+      if (e.scope === 'artwork') {
+        return s.tracks
+          .filter((t) => t.visible && t.kind !== 'text' && t.kind !== 'adjustment')
+          .map((t) => t.id);
+      }
+      if (e.scope.startsWith('track:')) {
+        const tid = e.scope.slice(6);
+        const tr = s.tracks.find((t) => t.id === tid);
+        if (!tr) return [];
+        if (tr.kind === 'adjustment') {
+          const adjIdx = trackIndexById.get(tid) ?? 0;
+          return s.tracks
+            .filter((t, idx) => idx < adjIdx && t.visible && t.kind !== 'adjustment')
+            .map((t) => t.id);
+        }
+        return [tid];
+      }
+      return 'scene';
+    };
+
     if (sig !== this.lastFxSig) {
       this.lastFxSig = sig;
       const bgShaderId = s.background?.source === 'shader' ? s.background.shaderId : null;
-      const keepKeys = new Set(s.effects.map((e) => `${e.instanceId}:${e.effectId}`));
-      if (bgShaderId) keepKeys.add(`__bg_shader__:${bgShaderId}`);
-      dropPixiFilters(keepKeys);
-      const filters: PIXI.Filter[] = [];
+      const keepKeys = new Set<string>();
+      if (bgShaderId) keepKeys.add(`__bg_shader__${bgShaderId}`);
+
+      const sceneFilters: PIXI.Filter[] = [];
+      const perTrackFilters = new Map<string, PIXI.Filter[]>();
+
       for (const e of active) {
         const def = getEffect(e.effectId);
         if (!def) continue;
-        try {
-          filters.push(...pixiFiltersFor(def, e.instanceId));
-        } catch { /* a shader that will not compile must not take the scene down */ }
+        const targets = resolveTargetTrackIds(e);
+        if (targets === 'scene') {
+          keepKeys.add(`${e.instanceId}:${e.effectId}`);
+          try {
+            sceneFilters.push(...pixiFiltersFor(def, e.instanceId));
+          } catch { /* shader compile guard */ }
+        } else {
+          for (const tid of targets) {
+            const instKey = `${e.instanceId}@${tid}`;
+            keepKeys.add(`${instKey}:${e.effectId}`);
+            try {
+              const list = perTrackFilters.get(tid) ?? [];
+              list.push(...pixiFiltersFor(def, instKey));
+              perTrackFilters.set(tid, list);
+            } catch { /* shader compile guard */ }
+          }
+        }
       }
-      this.content.filters = filters.length ? filters : [];
+
+      dropPixiFilters(keepKeys);
+      this.content.filters = sceneFilters.length ? sceneFilters : [];
+      this.trackRTs.forEach((rt, tid) => {
+        const tf = perTrackFilters.get(tid);
+        rt.container.filters = tf && tf.length ? tf : [];
+      });
     }
 
-    const ctx = { width: s.width, height: s.height, time: frame / Math.max(1, s.fps) };
     for (const e of active) {
       const def = getEffect(e.effectId);
       if (!def) continue;
-      try {
-        applyPixiUniforms(pixiFiltersFor(def, e.instanceId), def, { ...effectDefaults(def.meta.id), ...e.values }, ctx);
-      } catch { /* a bad uniform must not take the scene down either */ }
+      const targets = resolveTargetTrackIds(e);
+      let adjMul = 1;
+      if (e.scope?.startsWith('track:')) {
+        const tid = e.scope.slice(6);
+        const tr = s.tracks.find((t) => t.id === tid);
+        if (tr?.kind === 'adjustment') {
+          const adjTime = resolveTrackTime(tr, frame, totalFrames);
+          const adjKf = resolveTrackKeyframeState(tr, frame, s.fps);
+          adjMul = Math.max(0, Math.min(1, adjKf.opacity * adjTime.envelope));
+        }
+      }
+      const baseVals = { ...effectDefaults(def.meta.id), ...e.values };
+      if (adjMul < 0.999) {
+        baseVals.mix = Number(baseVals.mix ?? 100) * adjMul;
+      }
+      if (targets === 'scene') {
+        try {
+          applyPixiUniforms(pixiFiltersFor(def, e.instanceId), def, baseVals, ctx);
+        } catch { /* bad uniform guard */ }
+      } else {
+        for (const tid of targets) {
+          try {
+            applyPixiUniforms(pixiFiltersFor(def, `${e.instanceId}@${tid}`), def, baseVals, ctx);
+          } catch { /* bad uniform guard */ }
+        }
+      }
     }
   }
 
@@ -939,7 +1015,7 @@ export class SceneRenderer {
 
   private drawLightBoxOverlays(s: SceneState) {
     this.lightboxGfx.clear();
-    if (!this.cardSlotBoundsList.length) return;
+    if (this.isExporting || !this.cardSlotBoundsList.length) return;
 
     const hovered = s.hoveredCardId
       ? this.cardSlotBoundsList.find((b) => b.assetId === s.hoveredCardId || `slot_${b.trackId}_${b.slotIndex}` === s.hoveredCardId)
@@ -1252,6 +1328,7 @@ export class SceneRenderer {
                   fontFamily,
                   fontWeight: fontWeight as any,
                   lineHeight: lineHeightPx,
+                  letterSpacing: letterSpacingPx,
                   align: 'center',
                 },
               });
@@ -1768,6 +1845,8 @@ export class SceneRenderer {
               );
               u.node.position.set(mod.x, mod.y);
               u.node.alpha = mod.alpha;
+              u.node.scale.set(mod.scaleX, mod.scaleY);
+              u.node.rotation = mod.rotation;
               u.node.skew.set(mod.skewX, 0);
             }
           }
@@ -1906,7 +1985,7 @@ export class SceneRenderer {
         const asset = s.assets.find((a) => a.id === slot.assetId);
         const cardOverrides = resolveCardOverrides(asset, slot.texW / Math.max(1, slot.texH));
         const cardScaleMultiplier = cardOverrides.scale / 100;
-        const cornerRad = asset?.cornerRadius !== undefined ? asset.cornerRadius : (track.values.cornerRadius ?? 0);
+        const cornerRad = asset?.cornerRadius !== undefined ? asset.cornerRadius : (kfState.values.cornerRadius ?? track.values.cornerRadius ?? 0);
 
         let t = template.transform(time.localFrame, i, count, kfState.values, ctx);
         if (morph && targetTemplate && targetTrack && targetCtx) {
@@ -1959,16 +2038,16 @@ export class SceneRenderer {
         node.zIndex = t.depth * 1000 + i; // stable tiebreak
         this.applyMask(slot, cornerRad, isClipped, taper);
 
-        const trackRotRad = ((track.transform.rotation ?? 0) * Math.PI) / 180;
-        const trackScale = track.transform.scale ?? 1;
+        const trackRotRad = ((kfState.transform.rotation ?? 0) * Math.PI) / 180;
+        const trackScale = kfState.transform.scale ?? 1;
         const cosT = Math.cos(trackRotRad);
         const sinT = Math.sin(trackRotRad);
         const scaledX = (t.x + cardOverrides.offsetX) * trackScale;
         const scaledY = (t.y + cardOverrides.offsetY) * trackScale;
         const rotX = scaledX * cosT - scaledY * sinT;
         const rotY = scaledX * sinT + scaledY * cosT;
-        const worldX = s.width / 2 + track.transform.x + rotX;
-        const worldY = s.height / 2 + track.transform.y + rotY;
+        const worldX = s.width / 2 + kfState.transform.x + rotX;
+        const worldY = s.height / 2 + kfState.transform.y + rotY;
         const cardW = slot.texW * finalScaleX * trackScale;
         const cardH = slot.texH * finalScaleY * trackScale;
         const totalRot = trackRotRad + t.rotation + (cardOverrides.rotation * Math.PI) / 180;

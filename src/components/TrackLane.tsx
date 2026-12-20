@@ -107,7 +107,7 @@ export default function TrackLane({
       ...standard,
       ...templateControls,
     ]));
-  }, [keyframes, isText, track.templateId]);
+  }, [keyframes, isText, isImage, track.templateId]);
 
   // Aggregate list of unique keyframe frames for summary pips on the main bar
   const summaryKeyframes = useMemo(() => {

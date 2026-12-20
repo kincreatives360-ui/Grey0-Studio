@@ -112,6 +112,11 @@ export class SceneRenderer3D implements IRenderer {
   private bentCardGeometries = new Map<string, THREE.BufferGeometry>();
   private readonly MAX_BENT_GEOMETRIES = 256;
   private resolution = 1;
+  private isExporting = false;
+
+  public setExporting(exporting: boolean) {
+    this.isExporting = exporting;
+  }
   private r3f: import('@/lib/r3fSceneBridge').R3FSceneBridge | null = null;
   private width = 810;
   private height = 1080;
@@ -1404,6 +1409,9 @@ export class SceneRenderer3D implements IRenderer {
     const alphaPct = (rawAlpha > 0 && rawAlpha <= 1) ? rawAlpha * 100 : rawAlpha;
     const bgAlpha = Math.max(0, Math.min(1, alphaPct / 100));
     if (isTransparent || bgAlpha === 0) {
+      this.scene.background = null;
+      this.renderer.setClearColor(0x000000, 0);
+    } else if (s.background.source === 'shader') {
       this.scene.background = null;
       this.renderer.setClearColor(0x000000, 0);
     } else if (s.background.source === 'color' && (s.background.gradient || (s.background.noise ?? 0) > 0)) {
@@ -2800,6 +2808,11 @@ export class SceneRenderer3D implements IRenderer {
   }
 
   private syncSelectionOverlay(s: SceneState) {
+    if (this.isExporting) {
+      if (this.selectionLine) this.selectionLine.visible = false;
+      if (this.selectionHandles) this.selectionHandles.visible = false;
+      return;
+    }
     const activeTrack = s.tracks.find((track) => track.id === s.activeTrackId);
     const id = activeTrack?.kind === 'text' ? `text_${activeTrack.id}` : s.selectedCardId;
     const textTrack = id?.startsWith('text_') ? s.tracks.find((track) => `text_${track.id}` === id) : undefined;
@@ -3008,6 +3021,9 @@ export class SceneRenderer3D implements IRenderer {
         const preset = kinetic.preset ?? 'fadeUp';
 
         ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+        if ('letterSpacing' in ctx) {
+          (ctx as any).letterSpacing = `${letterSpacingPx}px`;
+        }
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
@@ -3016,8 +3032,8 @@ export class SceneRenderer3D implements IRenderer {
           const revealP = easingFn(revealRawP);
           if (revealP < 1) {
             ctx.save();
-            const boundsW = quadW - 80;
-            const boundsH = quadH - 80;
+            const boundsW = rt.textContentBounds?.width ?? (quadW - 80);
+            const boundsH = rt.textContentBounds?.height ?? (quadH - 80);
             const maskW = (boundsW + 40) * revealP;
             const maskH = boundsH + 40;
             const maskX = -boundsW / 2 - 20;
@@ -3094,9 +3110,12 @@ export class SceneRenderer3D implements IRenderer {
             let posX = u.restX;
             let posY = u.restY;
             let scale = 1;
+            let scaleX: number | null = null;
+            let scaleY: number | null = null;
             let rotRad = 0;
             let alpha = 1;
             let unitColor = colorHex;
+            let unitText = u.text;
             let blurPx = 0;
 
             switch (preset) {
@@ -3189,6 +3208,133 @@ export class SceneRenderer3D implements IRenderer {
                   posX = u.restX + spreadOffset;
                 }
                 break;
+              case 'scramble': {
+                const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%';
+                const step = Math.floor(frame / 2);
+                if (rawProgress < 0) {
+                  alpha = 0;
+                } else if (rawProgress < 1) {
+                  alpha = 1;
+                  unitText = u.text
+                    .split('')
+                    .map((ch, idx) => (/\s/.test(ch) ? ch : glyphs[Math.floor(hash2(u.charIndex + idx, step) * glyphs.length) % glyphs.length]))
+                    .join('');
+                } else {
+                  alpha = 1;
+                  unitText = u.text;
+                }
+                break;
+              }
+              case 'counter': {
+                alpha = rawProgress < 0 ? 0 : clamp(p * 1.4, 0, 1);
+                const numMatch = u.text.match(/-?\d+(?:\.\d+)?/);
+                if (numMatch) {
+                  const targetNum = parseFloat(numMatch[0]);
+                  const decimals = numMatch[0].includes('.') ? numMatch[0].split('.')[1].length : 0;
+                  const curNum = (targetNum * clamp(p, 0, 1)).toFixed(decimals);
+                  unitText = u.text.replace(numMatch[0], curNum);
+                }
+                break;
+              }
+              case 'blurText':
+                alpha = clamp(p, 0, 1);
+                posY = u.restY + (1 - p) * 16;
+                scale = lerp(1.08, 1, p);
+                blurPx = (1 - p) * 12;
+                break;
+              case 'splitText':
+                alpha = clamp(p * 1.3, 0, 1);
+                posY = u.restY + (1 - p) * 32;
+                scaleX = 1;
+                scaleY = clamp(0.4 + 0.6 * p, 0.1, 1.2);
+                break;
+              case 'shinyText': {
+                alpha = 1;
+                const sheenPos = ((localTime * 1.4) % 1.6) - 0.3;
+                const unitNorm = totalUnits > 1 ? i / (totalUnits - 1) : 0.5;
+                const sheen = Math.exp(-Math.pow((unitNorm - sheenPos) * 5.5, 2));
+                const baseC = parseHexColor(track.color, 'ffffff');
+                const r = Math.min(255, Math.round(lerp(baseC.r * 0.65, 255, sheen)));
+                const g = Math.min(255, Math.round(lerp(baseC.g * 0.65, 255, sheen)));
+                const b = Math.min(255, Math.round(lerp(baseC.b * 0.65, 255, sheen)));
+                unitColor = '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+                break;
+              }
+              case 'gradientText': {
+                alpha = 1;
+                const phase = localTime * 2.2 + (totalUnits > 1 ? (i / totalUnits) * 4.0 : 0);
+                const r = Math.round((0.5 + 0.5 * Math.cos(phase)) * 255);
+                const g = Math.round((0.5 + 0.5 * Math.cos(phase + 2.094)) * 255);
+                const b = Math.round((0.5 + 0.5 * Math.cos(phase + 4.188)) * 255);
+                unitColor = '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+                break;
+              }
+              case 'glitchText': {
+                const j = rawProgress < 1 && rawProgress >= 0 ? (hash2(i, Math.floor(frame / 2)) - 0.5) * 18 * (1 - p) : 0;
+                const jy = rawProgress < 1 && rawProgress >= 0 ? (hash2(i + 7, Math.floor(frame / 2)) - 0.5) * 10 * (1 - p) : 0;
+                alpha = rawProgress < 0 ? 0 : 1;
+                posX = u.restX + j;
+                posY = u.restY + jy;
+                unitColor = rawProgress < 0.85 && rawProgress >= 0 && hash2(i, frame) > 0.7 ? '#22d3ee' : colorHex;
+                break;
+              }
+              case 'decryptedText': {
+                const cipher = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*';
+                if (rawProgress < 0) {
+                  alpha = 0.25;
+                  unitText = u.text.split('').map((c, idx) => (/\s/.test(c) ? c : cipher[Math.floor(hash2(u.charIndex + idx, Math.floor(frame / 2)) * cipher.length)])).join('');
+                } else if (rawProgress < 1) {
+                  alpha = 0.85;
+                  unitText = u.text.split('').map((c, idx) => (/\s/.test(c) ? c : cipher[Math.floor(hash2(u.charIndex + idx, Math.floor(frame / 2)) * cipher.length)])).join('');
+                } else {
+                  alpha = 1;
+                  unitText = u.text;
+                }
+                unitColor = rawProgress < 1 ? '#22c55e' : colorHex;
+                break;
+              }
+              case 'fallingText': {
+                const bounceFn = resolveEasing({ id: 'bounce' });
+                const bp = bounceFn(clamp(rawProgress, 0, 1));
+                alpha = clamp(rawProgress * 3, 0, 1);
+                posY = u.restY - (1 - bp) * 90;
+                rotRad = (1 - bp) * ((i % 2 === 0 ? 1 : -1) * 0.25);
+                break;
+              }
+              case 'trueFocus': {
+                const focusIdx = (localTime * 2.2) % Math.max(1, totalUnits);
+                const dist = Math.abs(i - focusIdx);
+                const focused = dist < 0.85;
+                alpha = focused ? 1 : 0.4;
+                scale = focused ? 1.08 : 0.96;
+                if (!focused) blurPx = 4;
+                break;
+              }
+              case 'fuzzyText': {
+                const fuzz = (hash2(i, frame) - 0.5) * 4.5;
+                const fuzzY = (hash2(i + 19, frame) - 0.5) * 2.0;
+                alpha = 0.92;
+                posX = u.restX + fuzz;
+                posY = u.restY + fuzzY;
+                break;
+              }
+              case 'curvedLoop': {
+                const normX = totalUnits > 1 ? (i / (totalUnits - 1)) * 2 - 1 : 0;
+                const arcY = (normX * normX - 0.35) * 28 + Math.sin(localTime * 2.5 + i * 0.4) * 6;
+                alpha = 1;
+                posY = u.restY + arcY;
+                rotRad = normX * 0.22;
+                break;
+              }
+              case 'variableProximity': {
+                const wavePos = ((localTime * 1.2) % 1.4) - 0.2;
+                const unitNorm = totalUnits > 1 ? i / (totalUnits - 1) : 0.5;
+                const prox = Math.exp(-Math.pow((unitNorm - wavePos) * 4.5, 2));
+                alpha = 1;
+                posY = u.restY - prox * 8;
+                scale = 1 + prox * 0.45;
+                break;
+              }
               default:
                 alpha = clamp(p, 0, 1);
                 posY = u.restY + (1 - p) * distance;
@@ -3200,8 +3346,8 @@ export class SceneRenderer3D implements IRenderer {
                 x: posX,
                 y: posY,
                 alpha,
-                scaleX: scale,
-                scaleY: scale,
+                scaleX: scaleX ?? scale,
+                scaleY: scaleY ?? scale,
                 rotation: rotRad,
               },
               {
@@ -3218,19 +3364,19 @@ export class SceneRenderer3D implements IRenderer {
               },
             );
 
-            if (mod.alpha <= 0.001 || scale <= 0.0001) continue;
+            if (mod.alpha <= 0.001 || (Math.abs(mod.scaleX) <= 0.0001 && Math.abs(mod.scaleY) <= 0.0001)) continue;
 
             ctx.save();
             ctx.translate(mod.x, mod.y);
             if (mod.rotation !== 0) ctx.rotate(mod.rotation);
             if (mod.skewX) ctx.transform(1, 0, Math.tan(mod.skewX), 1, 0, 0);
-            if (scale !== 1) ctx.scale(scale, scale);
+            if (mod.scaleX !== 1 || mod.scaleY !== 1) ctx.scale(mod.scaleX, mod.scaleY);
             ctx.globalAlpha = clamp(mod.alpha, 0, 1);
             ctx.fillStyle = unitColor;
             if (blurPx > 0.05) {
               ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
             }
-            ctx.fillText(u.text, 0, 0);
+            ctx.fillText(unitText, 0, 0);
             ctx.restore();
           }
         }
@@ -3315,6 +3461,13 @@ export class SceneRenderer3D implements IRenderer {
       const alphaPct = (rawAlpha > 0 && rawAlpha <= 1) ? rawAlpha * 100 : rawAlpha;
       const bgAlpha = isTransparent ? 0 : Math.max(0, Math.min(1, alphaPct / 100));
 
+      const fxCtx = {
+        width: this.width * this.resolution,
+        height: this.height * this.resolution,
+        time: frame / Math.max(1, s.fps),
+      };
+      const liveFxKeys = new Set<string>();
+
       this.renderer.setRenderTarget(this.composeA);
       this.renderer.setClearColor(isTransparent ? 0x000000 : this.tmpBgColor.set(s.background.color), bgAlpha);
       this.renderer.clear(true, true, true);
@@ -3322,10 +3475,138 @@ export class SceneRenderer3D implements IRenderer {
 
       let read = this.composeA;
       let write = this.composeB;
+      if (s.background.source === 'shader' && bgAlpha > 0) {
+        const shaderId = s.background.shaderId || 'rb-aurora';
+        const bgDef = getEffect(shaderId);
+        if (bgDef) {
+          const bgKey = `__bg_shader__${shaderId}`;
+          liveFxKeys.add(`${bgKey}:${shaderId}`);
+          try {
+            const mats = threeMaterialsFor(bgDef, bgKey, this.fxMaterials);
+            const vals = { ...effectDefaults(shaderId), mix: 100, blend: 'Mix', area: 'Full frame', ...(s.background.shaderValues ?? {}) };
+            for (let i = 0; i < mats.length; i++) {
+              const mat = mats[i];
+              applyThreeUniforms(mat, bgDef, vals, fxCtx, i);
+              mat.uniforms.map.value = read.texture;
+              this.fxQuad.material = mat;
+              this.renderer.setRenderTarget(write);
+              this.renderer.clear(true, false, false);
+              this.renderer.render(this.fxScene, this.composeCam);
+              [read, write] = [write, read];
+            }
+          } catch { /* shader bg fallback */ }
+        }
+      }
       const composeMaterial = this.composeQuad.material;
+      const BLEND_MODE_MAP: Record<string, number> = {
+        normal: 0,
+        add: 1,
+        'linear-dodge': 1,
+        screen: 2,
+        multiply: 3,
+        darken: 4,
+        lighten: 5,
+        'color-burn': 6,
+        'linear-burn': 7,
+        'color-dodge': 8,
+        overlay: 9,
+        'soft-light': 10,
+        'hard-light': 11,
+        'vivid-light': 12,
+        'linear-light': 13,
+        'pin-light': 14,
+        'hard-mix': 15,
+        difference: 16,
+        exclusion: 17,
+        subtract: 18,
+        divide: 19,
+        saturation: 20,
+        color: 21,
+        luminosity: 22,
+      };
+      const HW_BLENDS = new Set(['normal', 'add', 'linear-dodge', 'multiply', 'subtract']);
+      const totalFramesForFx = Math.max(1, Math.round(s.duration * s.fps));
       s.tracks.forEach((track) => {
+        if (track.kind === 'adjustment') {
+          if (!track.visible) return;
+          const adjTime = resolveTrackTime(track, frame, totalFramesForFx);
+          if (!adjTime.active) return;
+          const adjKf = resolveTrackKeyframeState(track, frame, s.fps);
+          const adjMul = Math.max(0, Math.min(1, adjKf.opacity * adjTime.envelope));
+          for (const active of s.effects) {
+            if (!active.enabled || active.scope !== `track:${track.id}`) continue;
+            const def = getEffect(active.effectId);
+            if (!def) continue;
+            liveFxKeys.add(`${active.instanceId}:${active.effectId}`);
+            try {
+              const mats = threeMaterialsFor(def, active.instanceId, this.fxMaterials);
+              const vals = { ...effectDefaults(def.meta.id), ...active.values };
+              if (adjMul < 0.999) vals.mix = Number(vals.mix ?? 100) * adjMul;
+              for (let i = 0; i < mats.length; i++) {
+                const material = mats[i];
+                applyThreeUniforms(material, def, vals, fxCtx, i);
+                material.uniforms.map.value = read.texture;
+                this.fxQuad.material = material;
+                this.renderer.setRenderTarget(write);
+                this.renderer.clear(true, false, false);
+                this.renderer.render(this.fxScene, this.composeCam);
+                [read, write] = [write, read];
+              }
+            } catch { /* shader guard */ }
+          }
+          return;
+        }
         const rt = this.trackRTs.get(track.id);
         if (!rt?.active) return;
+
+        const advSlots = track.kind === 'media' || !track.kind
+          ? rt.slots.filter((sl) => {
+              if (!sl.root.visible) return false;
+              const a = s.assets.find((item) => item.id === sl.assetId);
+              const bm = a?.blendMode && a.blendMode !== 'normal' ? a.blendMode : 'normal';
+              return !HW_BLENDS.has(bm);
+            })
+          : [];
+
+        if (advSlots.length > 0) {
+          const advSet = new Set(advSlots);
+          const origVis = rt.slots.map((sl) => sl.root.visible);
+          // Pass 1: render non-advanced slots together
+          rt.slots.forEach((sl) => { if (advSet.has(sl)) sl.root.visible = false; });
+          this.renderer.setRenderTarget(rt.target);
+          this.renderer.setClearColor(0x000000, 0);
+          this.renderer.clear(true, true, true);
+          this.renderer.render(rt.scene, rt.camera);
+          composeMaterial.uniforms.baseMap.value = read.texture;
+          composeMaterial.uniforms.layerMap.value = rt.target.texture;
+          composeMaterial.uniforms.opacity.value = rt.opacity;
+          composeMaterial.uniforms.blendMode.value = BLEND_MODE_MAP[rt.blend] ?? 0;
+          this.renderer.setRenderTarget(write);
+          this.renderer.clear(true, false, false);
+          this.renderer.render(this.composeScene, this.composeCam);
+          [read, write] = [write, read];
+
+          // Pass 2: render each advanced-blend card individually and composite with its Photoshop blend mode
+          for (const advSlot of advSlots) {
+            rt.slots.forEach((sl) => { sl.root.visible = sl === advSlot; });
+            this.renderer.setRenderTarget(rt.target);
+            this.renderer.setClearColor(0x000000, 0);
+            this.renderer.clear(true, true, true);
+            this.renderer.render(rt.scene, rt.camera);
+            const a = s.assets.find((item) => item.id === advSlot.assetId);
+            const bm = a?.blendMode ?? 'normal';
+            composeMaterial.uniforms.baseMap.value = read.texture;
+            composeMaterial.uniforms.layerMap.value = rt.target.texture;
+            composeMaterial.uniforms.opacity.value = rt.opacity;
+            composeMaterial.uniforms.blendMode.value = BLEND_MODE_MAP[bm] ?? 0;
+            this.renderer.setRenderTarget(write);
+            this.renderer.clear(true, false, false);
+            this.renderer.render(this.composeScene, this.composeCam);
+            [read, write] = [write, read];
+          }
+          rt.slots.forEach((sl, idx) => { sl.root.visible = origVis[idx]; });
+          return;
+        }
 
         // A layer owns its depth buffer. Z can never leak into another layer.
         this.renderer.setRenderTarget(rt.target);
@@ -3420,35 +3701,42 @@ export class SceneRenderer3D implements IRenderer {
           }
         }
 
+        const trackScopedEffects = s.effects.filter((active) =>
+          active.enabled && (
+            active.scope === `track:${track.id}` ||
+            (active.scope === 'artwork' && track.kind !== 'text')
+          )
+        );
+        if (trackScopedEffects.length > 0) {
+          if (!this.dofTarget) this.dofTarget = this.makeTarget(false);
+          let layerRead: THREE.WebGLRenderTarget = layerTexture === this.dofTarget.texture ? this.dofTarget : rt.target;
+          let layerWrite: THREE.WebGLRenderTarget = layerRead === rt.target ? this.dofTarget : rt.target;
+          for (const active of trackScopedEffects) {
+            const def = getEffect(active.effectId);
+            if (!def) continue;
+            const instKey = `${active.instanceId}@${track.id}`;
+            liveFxKeys.add(`${instKey}:${active.effectId}`);
+            try {
+              const mats = threeMaterialsFor(def, instKey, this.fxMaterials);
+              const vals = { ...effectDefaults(def.meta.id), ...active.values };
+              for (let i = 0; i < mats.length; i++) {
+                const material = mats[i];
+                applyThreeUniforms(material, def, vals, fxCtx, i);
+                material.uniforms.map.value = layerRead.texture;
+                this.fxQuad.material = material;
+                this.renderer.setRenderTarget(layerWrite);
+                this.renderer.clear(true, false, false);
+                this.renderer.render(this.fxScene, this.composeCam);
+                [layerRead, layerWrite] = [layerWrite, layerRead];
+              }
+            } catch { /* shader guard */ }
+          }
+          layerTexture = layerRead.texture;
+        }
+
         composeMaterial.uniforms.baseMap.value = read.texture;
         composeMaterial.uniforms.layerMap.value = layerTexture;
         composeMaterial.uniforms.opacity.value = rt.opacity;
-        const BLEND_MODE_MAP: Record<string, number> = {
-          normal: 0,
-          add: 1,
-          'linear-dodge': 1,
-          screen: 2,
-          multiply: 3,
-          darken: 4,
-          lighten: 5,
-          'color-burn': 6,
-          'linear-burn': 7,
-          'color-dodge': 8,
-          overlay: 9,
-          'soft-light': 10,
-          'hard-light': 11,
-          'vivid-light': 12,
-          'linear-light': 13,
-          'pin-light': 14,
-          'hard-mix': 15,
-          difference: 16,
-          exclusion: 17,
-          subtract: 18,
-          divide: 19,
-          saturation: 20,
-          color: 21,
-          luminosity: 22,
-        };
         composeMaterial.uniforms.blendMode.value = BLEND_MODE_MAP[rt.blend] ?? 0;
         this.renderer.setRenderTarget(write);
         this.renderer.clear(true, false, false);
@@ -3456,31 +3744,9 @@ export class SceneRenderer3D implements IRenderer {
         [read, write] = [write, read];
       });
 
-      // Effects, as further passes on the SAME ping-pong the tracks just used.
-      // Until now this pass looked pixelate up by id and folded it into the output
-      // quad, so the other effects in effects/ simply did not exist for the webgl
-      // presets. Each active effect is now a pass, applied in the order the panel
-      // lists them — the same order the 2D path gives PIXI.Container.filters.
-      //
-      // The resolution handed to the shader is the RENDER TARGET's, not the
-      // scene's: during export the whole chain runs supersampled, and an effect
-      // measured in scene pixels would come out proportionally finer in the
-      // exported frame than on screen.
-      const fxCtx = {
-        width: this.width * this.resolution,
-        height: this.height * this.resolution,
-        time: frame / Math.max(1, s.fps),
-      };
-      const totalFramesForFx = Math.max(1, Math.round(s.duration * s.fps));
-      const liveFxKeys = new Set<string>();
       for (const active of s.effects) {
         if (!active.enabled) continue;
-        if (active.scope?.startsWith('track:')) {
-          const tid = active.scope.slice(6);
-          const tr = s.tracks.find((t) => t.id === tid);
-          if (!tr || !tr.visible) continue;
-          if (!resolveTrackTime(tr, frame, totalFramesForFx).active) continue;
-        }
+        if (active.scope && active.scope !== 'scene') continue;
         const def = getEffect(active.effectId);
         if (!def) continue;
         liveFxKeys.add(`${active.instanceId}:${active.effectId}`);
@@ -3561,11 +3827,11 @@ export class SceneRenderer3D implements IRenderer {
                 slotIndex: 0,
                 assetId: track.kind === 'image' ? `image_${track.id}` : `text_${track.id}`,
                 assetName: track.kind === 'image' ? (track.name || 'Image') : (track.text || track.name || 'Text Layer'),
-                cx: this.width / 2 + track.transform.x,
-                cy: this.height / 2 + track.transform.y,
-                width: (rt.textContentBounds?.width ?? 200) * track.transform.scale,
-                height: (rt.textContentBounds?.height ?? 100) * track.transform.scale,
-                rotation: (track.transform.rotation * Math.PI) / 180,
+                cx: this.width / 2 + rt.group.position.x,
+                cy: this.height / 2 - rt.group.position.y,
+                width: (rt.textContentBounds?.width ?? 200) * rt.group.scale.x,
+                height: (rt.textContentBounds?.height ?? 100) * rt.group.scale.y,
+                rotation: -rt.group.rotation.z,
                 depth: trackOrder * 1000,
                 alpha: rt.opacity,
                 distance: dist,

@@ -12,6 +12,7 @@
 
 import { buildBoardProject, type BoardProject } from './boardProject';
 import type { TEMPLATE_MANIFEST as TemplateManifestType } from './exportSources';
+import { useSceneStore } from '@/store/useSceneStore';
 
 // Core modules always shipped (small, pure). Template files are added on demand.
 const CORE_FILES = ['types.ts', 'easing.ts', 'motion.ts', 'boardPose.ts', 'boardCompose.ts', 'sceneEngine.ts'];
@@ -84,9 +85,24 @@ export default function MotionExport({ config = CONFIG, style = undefined }) {
     frame.style.width = FRAME_W + 'px';
     frame.style.height = FRAME_H + 'px';
     frame.innerHTML = '';
+    const fs = config.fullScene;
+    if (fs && fs.background) {
+      const bg = fs.background;
+      if (bg.source === 'transparent' || bg.alpha === 0) frame.style.background = 'transparent';
+      else if (bg.source === 'image' && bg.imageUrl) frame.style.background = 'center / ' + (bg.imageFit === 'contain' ? 'contain' : 'cover') + ' no-repeat url("' + bg.imageUrl + '") ' + (bg.color || '#171a21');
+      else if (bg.gradient) frame.style.background = 'linear-gradient(135deg, ' + (bg.color || '#171a21') + ', ' + (bg.color2 || '#232834') + ')';
+      else if (bg.color) frame.style.background = bg.color;
+    }
     const els = [];
     for (let i = 0; i < N; i++) {
       const c = document.createElement('div'); c.className = 'bs-card';
+      const asset = fs && fs.assets ? fs.assets[i] : null;
+      if (asset && asset.url && !String(asset.url).startsWith('blob:')) {
+        const img = document.createElement('img');
+        img.src = asset.url;
+        img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;pointer-events:none;';
+        c.appendChild(img);
+      }
       const num = document.createElement('span'); num.className = 'bs-num';
       num.textContent = (i + 1 < 10 ? '0' : '') + (i + 1); c.appendChild(num);
       const h = document.createElement('span'); h.className = 'bs-hot';
@@ -95,6 +111,41 @@ export default function MotionExport({ config = CONFIG, style = undefined }) {
         h.addEventListener('mouseleave', () => { if (hoveredIdxRef.current === idx) hoveredIdxRef.current = -1; });
       })(i);
       c.appendChild(h); frame.appendChild(c); els.push(c);
+    }
+    const hudOverlays = [];
+    if (fs && Array.isArray(fs.tracks)) {
+      for (const tr of fs.tracks) {
+        if (!tr.visible || (tr.kind !== 'text' && tr.kind !== 'image')) continue;
+        const el = document.createElement('div');
+        el.style.position = 'absolute';
+        el.style.left = '50%';
+        el.style.top = '50%';
+        el.style.pointerEvents = 'none';
+        el.style.mixBlendMode = tr.blend && tr.blend !== 'normal' ? tr.blend : 'normal';
+        const tx = (tr.transform && tr.transform.x) || 0, ty = (tr.transform && tr.transform.y) || 0;
+        const scVal = (tr.transform && tr.transform.scale) || 1, rot = (tr.transform && tr.transform.rotation) || 0;
+        el.style.transform = 'translate(-50%, -50%) translate(' + tx + 'px, ' + ty + 'px) rotate(' + rot + 'deg) scale(' + scVal + ')';
+        if (tr.kind === 'text') {
+          el.textContent = tr.text || '';
+          el.style.fontFamily = (tr.font || 'Inter') + ', sans-serif';
+          el.style.fontSize = (tr.fontSize || 48) + 'px';
+          el.style.fontWeight = tr.style === 'Bold' ? '700' : tr.style === 'Medium' ? '500' : tr.style === 'Light' ? '300' : '400';
+          el.style.lineHeight = ((tr.lineHeight || 120) / 100).toString();
+          el.style.letterSpacing = (tr.letterSpacing || 0) + 'px';
+          el.style.color = '#' + String(tr.color || 'ffffff').replace(/^#/, '');
+          el.style.textAlign = tr.align || 'center';
+          el.style.whiteSpace = 'pre-wrap';
+        } else if (tr.kind === 'image' && tr.imageUrl) {
+          const img = document.createElement('img');
+          img.src = tr.imageUrl;
+          img.style.maxWidth = Math.round(FRAME_W * 0.7) + 'px';
+          img.style.maxHeight = Math.round(FRAME_H * 0.7) + 'px';
+          img.style.borderRadius = (tr.cornerRadius || 0) + '%';
+          el.appendChild(img);
+        }
+        frame.appendChild(el);
+        hudOverlays.push({ el, tr });
+      }
     }
 
     const fit = () => {
@@ -156,6 +207,12 @@ export default function MotionExport({ config = CONFIG, style = undefined }) {
           layers.push({ template, values, frame: frameN, motionIndex: i, motionCount: N, weight: 1, motionSign: 1 });
         }
         applyCardPose(els[i], composedPoseLayers(board, bc.perCard || {}, i, N, ctx, !!bc.motionOn, layers, cardScope), i);
+      }
+      for (const h of hudOverlays) {
+        const inF = h.tr.inFrame ?? 0, outF = h.tr.outFrame ?? TOTAL;
+        const vis = frameN >= inF && frameN <= outF;
+        h.el.style.display = vis ? 'block' : 'none';
+        if (vis) h.el.style.opacity = String(h.tr.opacity ?? 1);
       }
       raf = requestAnimationFrame(loop);
     };
@@ -243,16 +300,84 @@ compose only by summing.
 `;
 }
 
+export interface FullSceneSnapshot {
+  width: number;
+  height: number;
+  fps: number;
+  duration: number;
+  activeTemplateId: string;
+  background: Record<string, any>;
+  logo: Record<string, any>;
+  captions: Record<string, any>;
+  safeArea: boolean;
+  safeZoneMode: string;
+  audioUrl: string | null;
+  effects: Array<{ instanceId: string; effectId: string; enabled: boolean; values: Record<string, any>; scope?: string }>;
+  assets: Array<Record<string, any>>;
+  tracks: Array<Record<string, any>>;
+}
+
+function captureFullSceneSnapshot(): FullSceneSnapshot | null {
+  try {
+    const s = useSceneStore.getState();
+    return {
+      width: s.width,
+      height: s.height,
+      fps: s.fps,
+      duration: s.duration,
+      activeTemplateId: s.activeTemplateId,
+      background: { ...s.background },
+      logo: { ...s.logo },
+      captions: { ...s.captions },
+      safeArea: s.safeArea,
+      safeZoneMode: s.safeZoneMode,
+      audioUrl: s.audioUrl,
+      effects: s.effects.map((e) => ({
+        instanceId: e.instanceId,
+        effectId: e.effectId,
+        enabled: e.enabled,
+        values: { ...e.values },
+        ...(e.scope ? { scope: e.scope } : {}),
+      })),
+      assets: s.assets.map((a) => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        url: a.url,
+        crop: a.crop,
+        cardRatio: a.cardRatio,
+        cornerRadius: a.cornerRadius,
+        opacity: a.opacity,
+        scale: a.scale,
+        rotation: a.rotation,
+        offsetX: a.offsetX,
+        offsetY: a.offsetY,
+        blendMode: a.blendMode,
+        clip: a.clip,
+      })),
+      tracks: s.tracks.map((t) => ({ ...t })),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function buildSceneZip(project: BoardProject): Promise<Blob> {
   const { SCENE_SOURCES, TEMPLATE_MANIFEST } = await import('./exportSources');
-  const pretty = JSON.stringify(project, null, 2);
+  const fullScene = captureFullSceneSnapshot();
+  const exportPayload = fullScene ? { ...project, fullScene } : project;
+  const pretty = JSON.stringify(exportPayload, null, 2);
   const bc = project.board;
   const cardScope = !!(bc.motionOn && bc.hoverPlay && bc.hoverScope === 'card');
 
-  // Only the template(s) this scene actually uses: the active one, plus Stack-01
-  // when the card-scope lift is on.
+  // Include the active template, Stack-01 for card-scope lift, and any templates referenced by tracks.
   const neededIds = [project.scene.activeTemplateId];
   if (cardScope && bc.liftOn !== false) neededIds.push('stack-01');
+  if (fullScene) {
+    for (const tr of fullScene.tracks) {
+      if (typeof tr.templateId === 'string' && tr.templateId) neededIds.push(tr.templateId);
+    }
+  }
   const tmplFiles = Array.from(new Set(
     neededIds.map((id) => fileForId(id, TEMPLATE_MANIFEST)).filter((f): f is string => !!f),
   ));
@@ -272,7 +397,10 @@ export async function buildSceneZip(project: BoardProject): Promise<Blob> {
   for (const name of include) if (SCENE_SOURCES[name]) zip.file('scene/' + name, SCENE_SOURCES[name]);
   zip.file('scene/registry.ts', registryTs(tmplFiles, TEMPLATE_MANIFEST));
   zip.file('scene/MotionExport.jsx', BOOKSCENE_JSX);
-  zip.file('scene/config.ts', 'export const CONFIG = ' + pretty + ';\n');
+  zip.file('scene/config.ts', 'export const CONFIG = ' + pretty + ';\n' + (fullScene ? 'export const FULL_SCENE = CONFIG.fullScene;\n' : ''));
+  if (fullScene) {
+    zip.file('scene/fullScene.json', JSON.stringify(fullScene, null, 2));
+  }
   zip.file('scene/styles.css', STYLES);
 
   zip.file('config.json', pretty);

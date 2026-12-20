@@ -13,11 +13,13 @@ import AppDropdown from './AppDropdown';
 
 function MobileEffectCard({
   effect,
+  scopeRow,
   onToggle,
   onRemove,
   onValue,
 }: {
   effect: ActiveEffect;
+  scopeRow?: React.ReactNode;
   onToggle: () => void;
   onRemove: () => void;
   onValue: (key: string, value: unknown) => void;
@@ -39,6 +41,7 @@ function MobileEffectCard({
         </button>
       </div>
       <div className="effect-card-body">
+        {scopeRow}
         {def.controls.filter((control) => controlVisible(control, effect.values, def.controls)).map((control) => <ControlRow key={control.key} def={control} value={effect.values[control.key]} onChange={(value) => onValue(control.key, value)} />)}
       </div>
     </div>
@@ -48,11 +51,19 @@ function MobileEffectCard({
 export default function EffectsPanel() {
   const { isMobile: mobile } = useMobileInteractions();
   const effects = useSceneStore((s) => s.effects);
+  const tracks = useSceneStore((s) => s.tracks);
   const addEffect = useSceneStore((s) => s.addEffect);
   const removeEffect = useSceneStore((s) => s.removeEffect);
   const toggleEffect = useSceneStore((s) => s.toggleEffect);
   const reorderEffects = useSceneStore((s) => s.reorderEffects);
   const setEffectValue = useSceneStore((s) => s.setEffectValue);
+  const setEffectScope = useSceneStore((s) => s.setEffectScope);
+
+  const scopeOptions = [
+    { value: 'scene', label: 'Scene (All)' },
+    { value: 'artwork', label: 'Artwork Only' },
+    ...tracks.map((t) => ({ value: `track:${t.id}`, label: `Layer: ${t.name}` })),
+  ];
   const [pick, setPick] = useState(effectList[0]?.meta.id ?? '');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragArmedIdx, setDragArmedIdx] = useState<number | null>(null);
@@ -85,6 +96,17 @@ export default function EffectsPanel() {
                 <MobileEffectCard
                   key={effect.instanceId}
                   effect={effect}
+                  scopeRow={
+                    <div className="ctl-row">
+                      <span className="ctl-lbl">Scope</span>
+                      <AppDropdown
+                        ariaLabel="Effect scope"
+                        value={effect.scope ?? 'scene'}
+                        options={scopeOptions}
+                        onChange={(v) => setEffectScope(effect.instanceId, v as any)}
+                      />
+                    </div>
+                  }
                   onToggle={() => toggleEffect(effect.instanceId)}
                   onRemove={() => removeEffect(effect.instanceId)}
                   onValue={(key, value) => setEffectValue(effect.instanceId, key, value)}
@@ -129,6 +151,15 @@ export default function EffectsPanel() {
               </button>
             </div>
             <div className="effect-card-body">
+              <div className="ctl-row">
+                <span className="ctl-lbl">Scope</span>
+                <AppDropdown
+                  ariaLabel="Effect scope"
+                  value={e.scope ?? 'scene'}
+                  options={scopeOptions}
+                  onChange={(v) => setEffectScope(e.instanceId, v as any)}
+                />
+              </div>
               {def.controls.filter((c) => controlVisible(c, e.values, def.controls)).map((c) => (
                 <ControlRow key={c.key} def={c} value={e.values[c.key]} onChange={(val) => setEffectValue(e.instanceId, c.key, val)} />
               ))}

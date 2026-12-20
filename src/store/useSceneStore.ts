@@ -564,6 +564,18 @@ export const useSceneStore = create<SceneState>((set, get) => {
           nextKf['fontSize'] = addOrUpdateKeyframe(nextKf['fontSize'] ?? [], s.frame, patch.fontSize, 'easeInOut');
           updatedKf = true;
         }
+        if (patch.lineHeight !== undefined) {
+          nextKf['lineHeight'] = addOrUpdateKeyframe(nextKf['lineHeight'] ?? [], s.frame, patch.lineHeight, 'easeInOut');
+          updatedKf = true;
+        }
+        if (patch.letterSpacing !== undefined) {
+          nextKf['letterSpacing'] = addOrUpdateKeyframe(nextKf['letterSpacing'] ?? [], s.frame, patch.letterSpacing, 'easeInOut');
+          updatedKf = true;
+        }
+        if (patch.cornerRadius !== undefined) {
+          nextKf['cornerRadius'] = addOrUpdateKeyframe(nextKf['cornerRadius'] ?? [], s.frame, patch.cornerRadius, 'easeInOut');
+          updatedKf = true;
+        }
         if (patch.color !== undefined) {
           nextKf['color'] = addOrUpdateKeyframe<any>(nextKf['color'] ?? [], s.frame, patch.color, 'easeInOut');
           updatedKf = true;
@@ -1149,11 +1161,19 @@ export const useSceneStore = create<SceneState>((set, get) => {
     }),
 
   addEffect: (effectId, values) =>
+    set((s) => {
+      const activeTrack = s.tracks.find((t) => t.id === s.activeTrackId);
+      const defaultScope = activeTrack?.kind === 'adjustment' ? (`track:${activeTrack.id}` as const) : undefined;
+      return {
+        effects: [
+          ...s.effects,
+          { instanceId: nid('fx'), effectId, enabled: true, values: { ...values }, ...(defaultScope ? { scope: defaultScope } : {}) },
+        ],
+      };
+    }),
+  setEffectScope: (instanceId, scope) =>
     set((s) => ({
-      effects: [
-        ...s.effects,
-        { instanceId: nid('fx'), effectId, enabled: true, values: { ...values } },
-      ],
+      effects: s.effects.map((e) => (e.instanceId === instanceId ? { ...e, scope } : e)),
     })),
   removeEffect: (instanceId) =>
     set((s) => {
@@ -1509,6 +1529,9 @@ export const useSceneStore = create<SceneState>((set, get) => {
           else if (property === 'transform.scale') val = track.transform?.scale ?? 1;
           else if (property === 'transform.rotation') val = track.transform?.rotation ?? 0;
           else if (property === 'fontSize') val = track.fontSize ?? 48;
+          else if (property === 'lineHeight') val = track.lineHeight ?? 1.15;
+          else if (property === 'letterSpacing') val = track.letterSpacing ?? 0;
+          else if (property === 'cornerRadius') val = track.cornerRadius ?? 0;
           else if (property === 'color') val = track.color ?? '#ffffff';
           else if (property.startsWith('values.')) val = track.values?.[property.replace('values.', '')] ?? 0;
           else val = 0;

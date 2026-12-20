@@ -208,6 +208,7 @@ export interface SceneState {
   toggleEffect: (instanceId: string) => void;
   reorderEffects: (from: number, to: number) => void;
   setEffectValue: (instanceId: string, key: string, val: any) => void;
+  setEffectScope: (instanceId: string, scope: import('@/lib/types').EffectScope) => void;
   autoKeyframe: boolean;
   setAutoKeyframe: (enabled: boolean) => void;
   timelineMode: 'fullwidth' | 'compact';

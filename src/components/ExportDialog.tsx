@@ -236,15 +236,22 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     const s = store.getState();
     s.setPlaying(false);
     const prevBg = s.background;
+    const prevBgUserSet = s.background.userSet;
+    const prevSelectedCardId = s.selectedCardId;
+    const prevHoveredCardId = s.hoveredCardId;
     const wasSafeArea = s.safeArea;
     setPhase('capturing');
     setErr('');
     const useAlpha = imgAlpha && imgFmt !== 'jpeg';
     try {
       if (wasSafeArea) s.toggleSafeArea();
+      if (prevSelectedCardId || prevHoveredCardId) {
+        store.setState({ selectedCardId: null, hoveredCardId: null });
+      }
       if (useAlpha && prevBg.source !== 'transparent') {
         s.setBackground({ source: 'transparent' });
       }
+      (renderer as any).setExporting?.(true);
       renderer.setCaptureScale(imgScale);
       await renderer.seekVideos?.(s.frame);
       renderer.renderFrame(s.frame);
@@ -274,8 +281,14 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         s.toggleSafeArea();
       }
       if (useAlpha && prevBg.source !== 'transparent') {
-        s.setBackground({ source: prevBg.source });
+        store.setState((st) => ({
+          background: { ...st.background, source: prevBg.source, userSet: prevBgUserSet },
+        }));
       }
+      if (prevSelectedCardId || prevHoveredCardId) {
+        store.setState({ selectedCardId: prevSelectedCardId, hoveredCardId: prevHoveredCardId });
+      }
+      (renderer as any).setExporting?.(false);
       renderer.setCaptureScale(1);
       renderer.renderFrame(s.frame);
     }
@@ -310,32 +323,43 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     const wantsPng = format === 'png';
     const canEncodeInBrowser = wantsGif || wantsPng || supportsWebCodecs();
 
+    const origFps = s.fps;
     const capturePass = async <T,>(encode: () => Promise<T>, useAlpha = false): Promise<T> => {
-      const origFps = s.fps;
       const origFrame = s.frame;
       const prevBgSource = s.background.source;
+      const prevBgUserSet = s.background.userSet;
+      const prevSelectedCardId = s.selectedCardId;
+      const prevHoveredCardId = s.hoveredCardId;
       const wasSafeArea = s.safeArea;
       setCaptured(0);
       setPhase('preparing');
       try {
         if (wasSafeArea) s.toggleSafeArea();
+        if (prevSelectedCardId || prevHoveredCardId) {
+          store.setState({ selectedCardId: null, hoveredCardId: null });
+        }
         if (useAlpha && prevBgSource !== 'transparent') {
           s.setBackground({ source: 'transparent' });
         }
+        (renderer as any).setExporting?.(true);
         await renderer.beginVideoExport?.();
         setPhase('capturing');
         renderer.setCaptureScale(target.k);
-        s.setFps(targetFps);
         return await encode();
       } finally {
         if (wasSafeArea && !store.getState().safeArea) {
           s.toggleSafeArea();
         }
         if (useAlpha && prevBgSource !== 'transparent') {
-          s.setBackground({ source: prevBgSource });
+          store.setState((st) => ({
+            background: { ...st.background, source: prevBgSource, userSet: prevBgUserSet },
+          }));
         }
-        s.setFps(origFps);
+        if (prevSelectedCardId || prevHoveredCardId) {
+          store.setState({ selectedCardId: prevSelectedCardId, hoveredCardId: prevHoveredCardId });
+        }
         s.setFrame(origFrame);
+        (renderer as any).setExporting?.(false);
         renderer.endVideoExport?.();
         renderer.setCaptureScale(1);
         renderer.resumeVideos?.();
@@ -345,7 +369,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
 
     const drawFrame = async (f: number) => {
       const loopFrames = Math.max(1, Math.round(s.duration * targetFps));
-      const baseFrame = f % loopFrames;
+      const baseFrame = ((f % loopFrames) / Math.max(1, targetFps)) * origFps;
       await renderer.seekVideos?.(baseFrame);
       renderer.renderFrame(baseFrame);
       return renderer.extractCanvas();
@@ -395,7 +419,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               onProgress: setCaptured,
               audioUrl: s.audioUrl,
               signal,
-            }));
+            }), keepAlpha);
             pushFile(`grey0_${stamp}.mp4`, blob);
             setDoneLabel('Done — encoded in-browser (WebCodecs H.264 MP4).');
           } catch (mp4Err: any) {
@@ -410,7 +434,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               onProgress: setCaptured,
               audioUrl: s.audioUrl,
               signal,
-            }));
+            }), keepAlpha);
             pushFile(`grey0_${stamp}.webm`, blob);
             setDoneLabel('Done — H.264 unavailable in this browser; exported as WebM (VP9).');
           }
@@ -443,7 +467,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
               onProgress: setCaptured,
               audioUrl: s.audioUrl,
               signal,
-            }));
+            }), keepAlpha);
             pushFile(`grey0_${stamp}.webm`, blob);
             setDoneLabel('Done — QuickTime MOV unavailable in this browser; exported as WebM (VP9).');
           }

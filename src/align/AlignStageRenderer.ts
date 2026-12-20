@@ -283,7 +283,9 @@ export class AlignStageRenderer implements IRenderer {
     if (!this.ready || this.destroyed || !this.renderer) return;
     const s = useSceneStore.getState();
     this.syncAssets();
-    const activeTrack = s.tracks.find((t) => t.visible && t.kind !== 'text' && t.templateId) ?? s.tracks[0];
+    const activeTrack = s.tracks.find((t) => t.visible && (t.kind === 'media' || !t.kind) && t.templateId)
+      ?? s.tracks.find((t) => (t.kind === 'media' || !t.kind) && t.templateId)
+      ?? s.tracks[0];
     if (!activeTrack) return;
 
     const rw = Math.max(1, Math.round(this.width * this.resolution));
@@ -450,7 +452,7 @@ export class AlignStageRenderer implements IRenderer {
       const bgDef = getEffect(shaderId);
       if (bgDef) {
         const passes = passesOf(bgDef);
-        const vals = { ...effectDefaults(shaderId), ...(s.background.shaderValues ?? {}), mix: 100, blend: 'Mix', area: 'Full frame' };
+        const vals = { ...effectDefaults(shaderId), mix: 100, blend: 'Mix', area: 'Full frame', ...(s.background.shaderValues ?? {}) };
         for (let i = 0; i < passes.length; i++) {
           const pass = passes[i];
           bgPasses.push({
@@ -466,16 +468,25 @@ export class AlignStageRenderer implements IRenderer {
     for (const active of s.effects) {
       if (!active.enabled) continue;
       if (isTemplateSeededEffect(active.instanceId)) continue;
+      let scopeMixMul = 1;
       if (active.scope?.startsWith('track:')) {
         const tid = active.scope.slice(6);
         const tr = s.tracks.find((t) => t.id === tid);
         if (!tr || !tr.visible) continue;
-        if (!resolveTrackTime(tr, frame, totalFramesForFx).active) continue;
+        const trTime = resolveTrackTime(tr, frame, totalFramesForFx);
+        if (!trTime.active) continue;
+        if (tr.kind === 'adjustment') {
+          const trKf = resolveTrackKeyframeState(tr, frame, s.fps);
+          scopeMixMul = Math.max(0, Math.min(1, trKf.opacity * trTime.envelope));
+        }
       }
       const def = getEffect(active.effectId);
       if (!def) continue;
       const passes = passesOf(def);
       const mergedVals = { ...effectDefaults(def.meta.id), ...active.values };
+      if (scopeMixMul < 0.999) {
+        mergedVals.mix = Number(mergedVals.mix ?? 100) * scopeMixMul;
+      }
       for (let i = 0; i < passes.length; i++) {
         const pass = passes[i];
         fxPasses.push({
@@ -793,14 +804,38 @@ export class AlignStageRenderer implements IRenderer {
           drawH = img.naturalHeight * sc;
         }
 
+        let imgX = rw * 0.5 + kf.transform.x * sx;
+        let imgY = rh * 0.5 + kf.transform.y * sy;
+        let imgScale = kf.transform.scale;
+        let imgRot = (kf.transform.rotation * Math.PI) / 180;
+        let imgAlpha = Math.max(0, Math.min(1, kf.opacity * time.envelope));
+        const trackDurSec = time.localTotal / Math.max(1, s.fps);
+        const trackLinSec = (time.linearFrame ?? 0) / Math.max(1, s.fps);
+        if (tr.entrance && tr.entrance.preset !== 'none') {
+          const ep = applyEntrance2D({ x: 0, y: 0, scale: imgScale, rotation: imgRot, alpha: imgAlpha, depth: 0 }, tr.entrance, 0, 1, trackLinSec, trackDurSec);
+          imgX += ep.x * sx;
+          imgY += ep.y * sy;
+          imgScale = ep.scale;
+          imgRot = ep.rotation;
+          imgAlpha = ep.alpha;
+        }
+        if (tr.exit && tr.exit.preset !== 'none') {
+          const xp = applyExit2D({ x: 0, y: 0, scale: imgScale, rotation: imgRot, alpha: imgAlpha, depth: 0 }, tr.exit, 0, 1, trackLinSec, trackDurSec);
+          imgX += xp.x * sx;
+          imgY += xp.y * sy;
+          imgScale = xp.scale;
+          imgRot = xp.rotation;
+          imgAlpha = xp.alpha;
+        }
+
         ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, kf.opacity * time.envelope));
+        ctx.globalAlpha = Math.max(0, Math.min(1, imgAlpha));
         if (tr.blend && tr.blend !== 'normal') {
           ctx.globalCompositeOperation = tr.blend as GlobalCompositeOperation;
         }
-        ctx.translate(rw * 0.5 + kf.transform.x * sx, rh * 0.5 + kf.transform.y * sy);
-        ctx.rotate((kf.transform.rotation * Math.PI) / 180);
-        ctx.scale(kf.transform.scale, kf.transform.scale);
+        ctx.translate(imgX, imgY);
+        ctx.rotate(imgRot);
+        ctx.scale(imgScale, imgScale);
         const corner = kf.cornerRadius ?? tr.cornerRadius ?? 0;
         const r = (corner / 100) * Math.min(drawW, drawH);
         if (r > 0.5) {

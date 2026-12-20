@@ -171,13 +171,13 @@ export function trackPatchForEffectToggle(
     case TPL_FX_IDS.blur:
       return { blurOn: enabled ? 'on' : 'off' };
     case TPL_FX_IDS.bloom:
-      return enabled ? {} : { fxBloom: 0 };
+      return enabled ? { fxBloom: 28 } : { fxBloom: 0 };
     case TPL_FX_IDS.grain:
-      return enabled ? {} : { fxGrain: 0 };
+      return enabled ? { fxGrain: 15 } : { fxGrain: 0 };
     case TPL_FX_IDS.vignette:
-      return enabled ? {} : { fxVignette: 0 };
+      return enabled ? { fxVignette: 32 } : { fxVignette: 0 };
     case TPL_FX_IDS.chroma:
-      return enabled ? {} : { fxChroma: 0 };
+      return enabled ? { fxChroma: 18 } : { fxChroma: 0 };
     default:
       return null;
   }
