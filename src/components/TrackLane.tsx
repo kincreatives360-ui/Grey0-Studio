@@ -83,7 +83,7 @@ export default function TrackLane({
   const activeChannels = useMemo(() => {
     const keys = Object.keys(keyframes);
     const standard = isText
-      ? ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity', 'fontSize', 'lineHeight', 'color']
+      ? ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity', 'fontSize', 'lineHeight', 'letterSpacing', 'color']
       : isImage
         ? ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity', 'cornerRadius']
         : ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity'];
@@ -218,6 +218,7 @@ export default function TrackLane({
     if (prop === 'transform.rotation') return track.transform?.rotation ?? 0;
     if (prop === 'fontSize') return track.fontSize ?? 48;
     if (prop === 'lineHeight') return track.lineHeight ?? 120;
+    if (prop === 'letterSpacing') return track.letterSpacing ?? 0;
     if (prop === 'cornerRadius') return track.cornerRadius ?? 0;
     if (prop === 'color') return track.color ?? '#ffffff';
     if (prop.startsWith('values.')) return track.values?.[prop.replace('values.', '')] ?? 0;
@@ -232,6 +233,7 @@ export default function TrackLane({
     if (prop === 'opacity') return 'Opacity';
     if (prop === 'fontSize') return 'Font Size';
     if (prop === 'lineHeight') return 'Line Height';
+    if (prop === 'letterSpacing') return 'Tracking';
     if (prop === 'cornerRadius') return 'Corner Radius';
     if (prop === 'color') return 'Color';
     if (prop.startsWith('values.')) {
@@ -242,24 +244,35 @@ export default function TrackLane({
   };
 
   const [draggingLane, setDraggingLane] = useState(false);
+  const indexRef = useRef(index);
+  indexRef.current = index;
 
-  const onReorderGripPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const startLaneReorderDrag = (e: React.PointerEvent<HTMLElement>) => {
     e.stopPropagation();
     e.preventDefault();
-    const btn = e.currentTarget;
-    try { btn.setPointerCapture(e.pointerId); } catch {}
+    setActiveTrack(track.id);
+    const targetEl = e.currentTarget;
+    try { targetEl.setPointerCapture(e.pointerId); } catch {}
     setDraggingLane(true);
     const onMove = (ev: PointerEvent) => {
-      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-track-index]');
-      if (!el) return;
-      const targetIdx = Number(el.dataset.trackIndex);
-      if (Number.isInteger(targetIdx) && targetIdx !== index) {
-        onReorder(index, targetIdx);
+      const rows = document.querySelectorAll<HTMLElement>('[data-track-index]');
+      let targetIdx: number | null = null;
+      for (const row of rows) {
+        const rect = row.getBoundingClientRect();
+        if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+          const parsed = Number(row.dataset.trackIndex);
+          if (Number.isInteger(parsed)) targetIdx = parsed;
+          break;
+        }
+      }
+      if (targetIdx !== null && targetIdx !== indexRef.current) {
+        onReorder(indexRef.current, targetIdx);
+        indexRef.current = targetIdx;
       }
     };
     const onUp = () => {
       setDraggingLane(false);
-      try { btn.releasePointerCapture(e.pointerId); } catch {}
+      try { targetEl.releasePointerCapture(e.pointerId); } catch {}
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -279,13 +292,19 @@ export default function TrackLane({
         className={`tl-lane tl-lane--${track.kind === 'text' ? 'text' : track.kind === 'adjustment' ? 'adjustment' : 'media'} ${active ? 'active' : ''} ${track.visible ? '' : 'hidden'}`}
         onPointerDown={() => setActiveTrack(track.id)}
       >
-        <div className="tl-lane-gutter">
+        <div
+          className="tl-lane-gutter"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button, input, select')) return;
+            startLaneReorderDrag(e);
+          }}
+        >
           <button
             type="button"
             className="tl-lane-btn cursor-grab active:cursor-grabbing"
             title="Drag to reorder layer"
             aria-label={`Drag to reorder ${track.name}`}
-            onPointerDown={onReorderGripPointerDown}
+            onPointerDown={startLaneReorderDrag}
           >
             <GripVertical size={12} />
           </button>

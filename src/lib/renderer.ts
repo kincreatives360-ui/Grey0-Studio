@@ -1167,6 +1167,7 @@ export class SceneRenderer {
         const fontSize = kfState.fontSize ?? track.fontSize ?? 48;
         const lineHeightPct = kfState.lineHeight ?? track.lineHeight ?? 120;
         const lineHeightPx = Math.round(fontSize * (lineHeightPct / 100));
+        const letterSpacingPx = kfState.letterSpacing ?? track.letterSpacing ?? 0;
         const align = track.align ?? 'center';
 
         let textW = 80;
@@ -1185,6 +1186,7 @@ export class SceneRenderer {
                 fontFamily,
                 fontWeight: fontWeight as any,
                 lineHeight: lineHeightPx,
+                letterSpacing: letterSpacingPx,
                 align,
               },
             });
@@ -1196,6 +1198,7 @@ export class SceneRenderer {
             rt.textNode.style.fontWeight = fontWeight as any;
             rt.textNode.style.fontSize = fontSize;
             rt.textNode.style.lineHeight = lineHeightPx;
+            rt.textNode.style.letterSpacing = letterSpacingPx;
             rt.textNode.style.fill = colorHex;
             rt.textNode.style.align = align;
             rt.textNode.anchor.set(0.5);
@@ -1211,7 +1214,7 @@ export class SceneRenderer {
 
           // Build or reuse kinetic split (signature-based cache)
           const kineticOrder = kinetic.order ?? 'ltr';
-          const kineticSig = `${track.text ?? 'Heading'}|${mode}|${kineticOrder}|${track.font ?? 'Inter'}|${track.style ?? 'Bold'}|${fontSize}|${lineHeightPct}|${align}`;
+          const kineticSig = `${track.text ?? 'Heading'}|${mode}|${kineticOrder}|${track.font ?? 'Inter'}|${track.style ?? 'Bold'}|${fontSize}|${lineHeightPct}|${letterSpacingPx}|${align}`;
           if (rt.kineticSig !== kineticSig || !rt.kineticUnits || !rt.kineticContainer) {
             if (!rt.kineticContainer) {
               rt.kineticContainer = new PIXI.Container();
@@ -1235,7 +1238,8 @@ export class SceneRenderer {
               fontSize,
               lineHeightPx,
               align,
-              kineticOrder
+              kineticOrder,
+              letterSpacingPx
             );
             rt.kineticUnits = layout.units.map((u) => {
               const node = new PIXI.Text({

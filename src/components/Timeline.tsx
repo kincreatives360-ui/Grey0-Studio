@@ -519,10 +519,10 @@ export default function Timeline({
             <details className="tl-add-layer-menu tl-actions-menu">
               <summary className="tl-kf-action-btn" aria-label="Layer and keyframe actions"><Plus size={14} /> Actions</summary>
               <div className="tl-add-layer-options">
-                <button type="button" onClick={(e) => { addTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add motion layer</button>
-                <button type="button" onClick={(e) => { addImageTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add image layer</button>
+                <button type="button" onClick={(e) => { addTrack(); setSelectedCardId(null); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add motion layer</button>
+                <button type="button" onClick={(e) => { addImageTrack(); setSelectedCardId(null); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add image layer</button>
                 <button type="button" onClick={(e) => { addHeadingTrack(); const id = useSceneStore.getState().activeTrackId; if (id) setSelectedCardId('text_' + id); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add text layer</button>
-                <button type="button" onClick={(e) => { addAdjustmentTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add adjustment layer</button>
+                <button type="button" onClick={(e) => { addAdjustmentTrack(); setSelectedCardId(null); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add adjustment layer</button>
                 <button type="button" disabled={!activeTrackId} onClick={(e) => { if (activeTrackId) splitTrackAtFrame(activeTrackId, frame); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Split active layer</button>
                 <button type="button" onClick={(e) => { copySelectedKeyframe(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Copy keyframe</button>
                 <button type="button" disabled={!keyframeClipboard} onClick={(e) => { pasteKeyframe(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Paste keyframe</button>

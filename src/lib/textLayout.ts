@@ -42,17 +42,22 @@ export function layoutKineticUnits(
   fontSize: number,
   lineHeightPx: number,
   align: 'left' | 'center' | 'right',
-  order: 'ltr' | 'rtl' | 'outwards' | 'inwards' | 'random' = 'ltr'
+  order: 'ltr' | 'rtl' | 'outwards' | 'inwards' | 'random' = 'ltr',
+  letterSpacing = 0
 ): { units: RawKineticUnit[]; width: number; height: number } {
   const lines = text.split('\n');
   const ctx = getMeasureCtx();
   if (ctx) {
     const safeFamily = fontFamily.replace(/"/g, '').trim() || 'Inter';
     ctx.font = `${fontWeight} ${fontSize}px "${safeFamily}", Inter, sans-serif`;
+    if ('letterSpacing' in ctx) {
+      (ctx as any).letterSpacing = `${letterSpacing}px`;
+    }
   }
   const measure = (str: string): number => {
     if (!str) return 0;
-    return ctx ? ctx.measureText(str).width : str.length * fontSize * 0.6;
+    if (ctx) return ctx.measureText(str).width;
+    return str.length * fontSize * 0.6 + Math.max(0, str.length - 1) * letterSpacing;
   };
 
   const lineWidths = lines.map((l) => measure(l));

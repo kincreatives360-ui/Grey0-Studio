@@ -303,6 +303,7 @@ export interface TextTrackContent {
   text: string;
   fontSize: number;      // pt
   lineHeight: number;    // percent, matches the reference's "120%" field
+  letterSpacing?: number; // px tracking/kerning
   color: string;         // hex
   font: string;
   style: 'Light' | 'Regular' | 'Medium' | 'Bold';
@@ -314,6 +315,7 @@ export const DEFAULT_TEXT_TRACK_CONTENT: TextTrackContent = {
   text: 'Heading',
   fontSize: 48,
   lineHeight: 120,
+  letterSpacing: 0,
   color: '#ffffff',
   font: 'Inter',
   style: 'Bold',
@@ -375,6 +377,7 @@ export interface MotionTrack {
   text?: string;
   fontSize?: number;
   lineHeight?: number;
+  letterSpacing?: number;
   color?: string;
   font?: string;
   style?: 'Light' | 'Regular' | 'Medium' | 'Bold';

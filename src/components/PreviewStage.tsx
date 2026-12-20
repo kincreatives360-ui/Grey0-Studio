@@ -694,60 +694,6 @@ export default function PreviewStage() {
       <div ref={canvasHostRef} className="stage-canvas-host" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
         <div ref={canvasMountRef} className="stage-canvas-mount" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }} />
         <SafeZoneOverlay canvasElement={activeCanvas} containerElement={canvasHostRef.current} />
-        {trackCount > 1 && (() => {
-          const tracks = useSceneStore.getState().tracks;
-          const activeTrackId = useSceneStore.getState().activeTrackId;
-          const activeIdx = tracks.findIndex((t) => t.id === activeTrackId);
-          const activeTr = activeIdx >= 0 ? tracks[activeIdx] : null;
-          if (!activeTr) return null;
-          return (
-            <div
-              className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-lg border border-white/15 bg-black/70 px-2 py-1 text-[11px] text-white backdrop-blur-md shadow-md"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
-              role="toolbar"
-              aria-label="Canvas layer order"
-            >
-              <span className="max-w-[120px] truncate opacity-80 pr-1">{activeTr.name}</span>
-              <button
-                type="button"
-                className="px-1.5 py-0.5 rounded hover:bg-white/15 disabled:opacity-30"
-                disabled={activeIdx <= 0}
-                onClick={() => useSceneStore.getState().reorderTracks(activeIdx, activeIdx - 1)}
-                title="Send Backward"
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                className="px-1.5 py-0.5 rounded hover:bg-white/15 disabled:opacity-30"
-                disabled={activeIdx >= tracks.length - 1}
-                onClick={() => useSceneStore.getState().reorderTracks(activeIdx, activeIdx + 1)}
-                title="Bring Forward"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="px-1.5 py-0.5 rounded hover:bg-white/15 disabled:opacity-30"
-                disabled={activeIdx <= 0}
-                onClick={() => useSceneStore.getState().reorderTracks(activeIdx, 0)}
-                title="Send to Back"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className="px-1.5 py-0.5 rounded hover:bg-white/15 disabled:opacity-30"
-                disabled={activeIdx >= tracks.length - 1}
-                onClick={() => useSceneStore.getState().reorderTracks(activeIdx, tracks.length - 1)}
-                title="Bring to Front"
-              >
-                Front
-              </button>
-            </div>
-          );
-        })()}
         {rendererError && (
           <div className="pointer-events-auto absolute inset-0 flex items-center justify-center p-6">
             <div className="rounded-xl border border-red-500/30 dark:border-red-500/30 bg-red-500/10 dark:bg-red-500/10 backdrop-blur-md px-5 py-4 text-center shadow-sm max-w-[320px]">

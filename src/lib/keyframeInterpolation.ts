@@ -46,6 +46,7 @@ export const ANIMATABLE_PROPERTIES: PropertyChannelMeta[] = [
   { key: 'transform.scale', label: 'Scale', group: 'transform', defaultValue: 1, min: 0.05, max: 5, step: 0.01, unit: 'x', type: 'number' },
   { key: 'transform.rotation', label: 'Rotation', group: 'transform', defaultValue: 0, min: -360, max: 360, step: 1, unit: '°', type: 'angle' },
   { key: 'fontSize', label: 'Font Size', group: 'text', defaultValue: 48, min: 12, max: 240, step: 1, unit: 'px', type: 'number' },
+  { key: 'letterSpacing', label: 'Tracking', group: 'text', defaultValue: 0, min: -20, max: 80, step: 0.5, unit: 'px', type: 'number' },
   { key: 'color', label: 'Text Color', group: 'text', defaultValue: '#ffffff', type: 'color' },
 ];
 
@@ -245,6 +246,7 @@ export interface ResolvedTrackKeyframeState {
   fontSize?: number;
   color?: string;
   lineHeight?: number;
+  letterSpacing?: number;
   cornerRadius?: number;
   values: Record<string, any>;
 }
@@ -302,6 +304,11 @@ export function resolveTrackKeyframeState(
     lineHeight = evaluateNumericKeyframes(kfs['lineHeight'], frame, track.lineHeight ?? 120);
   }
 
+  let letterSpacing = track.letterSpacing;
+  if (kfs?.['letterSpacing']) {
+    letterSpacing = evaluateNumericKeyframes(kfs['letterSpacing'], frame, track.letterSpacing ?? 0);
+  }
+
   let cornerRadius = track.cornerRadius;
   if (kfs?.['cornerRadius']) {
     cornerRadius = evaluateNumericKeyframes(kfs['cornerRadius'], frame, track.cornerRadius ?? 0);
@@ -327,6 +334,7 @@ export function resolveTrackKeyframeState(
     fontSize,
     color,
     lineHeight,
+    letterSpacing,
     cornerRadius,
     values: resolvedValues,
   };

@@ -2860,6 +2860,7 @@ export class SceneRenderer3D implements IRenderer {
     const fontSize = kfState.fontSize ?? track.fontSize ?? 48;
     const lineHeightPct = kfState.lineHeight ?? track.lineHeight ?? 120;
     const lineHeightPx = Math.round(fontSize * (lineHeightPct / 100));
+    const letterSpacingPx = kfState.letterSpacing ?? track.letterSpacing ?? 0;
     const align = track.align ?? 'center';
 
     if (!rt.textCanvas) {
@@ -2886,13 +2887,14 @@ export class SceneRenderer3D implements IRenderer {
 
     if (mode === 'none') {
       const textStr = track.text ?? 'Heading';
-      const staticSig = `${textStr}|${track.font}|${track.style}|${fontSize}|${lineHeightPct}|${align}|${colorHex}`;
+      const staticSig = `${textStr}|${track.font}|${track.style}|${fontSize}|${lineHeightPct}|${letterSpacingPx}|${align}|${colorHex}`;
       if (rt.textSig !== staticSig) {
         rt.textSig = staticSig;
         const lines = textStr.split('\n');
         const ctx = rt.textCanvas.getContext('2d');
         if (ctx) {
           ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+          if ('letterSpacing' in ctx) (ctx as any).letterSpacing = `${letterSpacingPx}px`;
           const lineWidths = lines.map((l) => ctx.measureText(l).width);
           const textW = Math.max(1, ...lineWidths);
           const textH = Math.max(1, lines.length * lineHeightPx);
@@ -2908,6 +2910,7 @@ export class SceneRenderer3D implements IRenderer {
           ctx.scale(dpr, dpr);
           ctx.translate(quadW / 2, quadH / 2);
           ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+          if ('letterSpacing' in ctx) (ctx as any).letterSpacing = `${letterSpacingPx}px`;
           ctx.fillStyle = colorHex;
           ctx.textBaseline = 'middle';
 
@@ -2939,7 +2942,7 @@ export class SceneRenderer3D implements IRenderer {
       }
     } else {
       const kineticOrder = kinetic.order ?? 'ltr';
-      const kineticLayoutSig = `${track.text ?? 'Heading'}|${mode}|${kineticOrder}|${track.font ?? 'Inter'}|${track.style ?? 'Bold'}|${fontSize}|${lineHeightPct}|${align}`;
+      const kineticLayoutSig = `${track.text ?? 'Heading'}|${mode}|${kineticOrder}|${track.font ?? 'Inter'}|${track.style ?? 'Bold'}|${fontSize}|${lineHeightPct}|${letterSpacingPx}|${align}`;
       if (rt.textSig !== kineticLayoutSig || !rt.kineticUnits) {
         rt.textSig = kineticLayoutSig;
         const layout = layoutKineticUnits(
@@ -2950,6 +2953,8 @@ export class SceneRenderer3D implements IRenderer {
           fontSize,
           lineHeightPx,
           align,
+          kineticOrder,
+          letterSpacingPx,
         );
         rt.kineticUnits = layout.units;
         rt.textContentBounds = { width: layout.width, height: layout.height };

@@ -145,6 +145,23 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
           onChange={(v) => patch({ lineHeight: Number(v) })}
         />
 
+        {/* 4b. Tracking / Kerning (slider) */}
+        <ControlRow
+          def={{
+            key: '_letterSpacing',
+            label: 'Tracking',
+            type: 'slider',
+            min: -20,
+            max: 80,
+            step: 0.5,
+            default: 0,
+            unit: 'px',
+          }}
+          propertyKey="letterSpacing"
+          value={track.letterSpacing ?? 0}
+          onChange={(v) => patch({ letterSpacing: Number(v) })}
+        />
+
         {/* 5. Text Color (hex input without #) */}
         <div className="ctl-row">
           <div className="flex items-center gap-1">

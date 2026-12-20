@@ -741,6 +741,7 @@ export class AlignStageRenderer implements IRenderer {
       const colorHex = `#${(kf.color || tr.color || 'ffffff').replace(/^#/, '')}`;
       const lineHeightPct = kf.lineHeight ?? tr.lineHeight ?? 120;
       const lineHeightPx = fontSize * (lineHeightPct / 100);
+      const letterSpacingPx = (kf.letterSpacing ?? tr.letterSpacing ?? 0) * sx;
       const align = tr.align ?? 'center';
 
       let baseX = rw * 0.5 + kf.transform.x * sx;
@@ -777,6 +778,7 @@ export class AlignStageRenderer implements IRenderer {
       ctx.rotate(baseRot);
       ctx.scale(baseScale, baseScale);
       ctx.font = `${weight} ${fontSize}px ${fontFamily}`;
+      if ('letterSpacing' in ctx) (ctx as any).letterSpacing = `${letterSpacingPx}px`;
       ctx.textBaseline = 'middle';
 
       if (mode === 'none') {
@@ -797,6 +799,7 @@ export class AlignStageRenderer implements IRenderer {
           lineHeightPx,
           align,
           kinetic.order ?? 'ltr',
+          letterSpacingPx,
         );
         const delaySec = Math.max(0, kinetic.delay ?? 0);
         const tSec = Math.max(0, trackLinSec - delaySec);
