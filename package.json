@@ -23,7 +23,7 @@
     "render": "tsx scripts/render-cli.ts",
     "check:export-sources": "tsx scripts/genExportSources.ts && tsx scripts/check-export-sources.ts",
     "gen:export-sources": "tsx scripts/genExportSources.ts",
-    "verify": "npm run lint && npm run test && npm run test:keyframes && npm run test:studio && npm run test:persistence && tsx scripts/verify-app.ts && npm run test:dupes && npm run test:render-resources && npm run test:preset-motion && npm run check:export-sources",
+    "verify": "npm run gen:export-sources && npm run lint && npm run test && npm run test:keyframes && npm run test:studio && npm run test:persistence && tsx scripts/verify-app.ts && npm run test:dupes && npm run test:render-resources && npm run test:preset-motion && npm run check:export-sources",
     "test:e2e": "playwright test",
     "test:visual": "playwright test --grep @visual",
     "test:visual:update": "playwright test --grep @visual --update-snapshots",

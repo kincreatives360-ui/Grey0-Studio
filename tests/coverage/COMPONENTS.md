@@ -1,0 +1,112 @@
+# Component coverage checklist
+
+Checked entries have representative automated checks listed in `checklist.ts`. Unchecked entries need a dedicated coverage mapping and review.
+
+Regenerate with `npm run check:coverage -- --write` after updating the mapping.
+
+- [ ] `src/components/AdjustMediaPanel.tsx` — coverage mapping needed
+- [ ] `src/components/AlignStylePresetsSection.tsx` — coverage mapping needed
+- [x] `src/components/AppDropdown.tsx` — `tests/browser/primitives.spec.ts`, `tests/browser/accessibility.spec.ts`
+- [ ] `src/components/AppTour.tsx` — coverage mapping needed
+- [ ] `src/components/AssetsPanel.tsx` — coverage mapping needed
+- [ ] `src/components/AudioSyncManager.tsx` — coverage mapping needed
+- [ ] `src/components/AudioWaveform.tsx` — coverage mapping needed
+- [ ] `src/components/BackgroundFill.tsx` — coverage mapping needed
+- [ ] `src/components/BoardExportBar.tsx` — coverage mapping needed
+- [ ] `src/components/BoardPanel.tsx` — coverage mapping needed
+- [ ] `src/components/BoardStage.tsx` — coverage mapping needed
+- [ ] `src/components/CanvasPanel.tsx` — coverage mapping needed
+- [ ] `src/components/CaptionsPanel.tsx` — coverage mapping needed
+- [ ] `src/components/CollapsibleSection.tsx` — coverage mapping needed
+- [ ] `src/components/Controls.tsx` — coverage mapping needed
+- [ ] `src/components/DesktopEditor.tsx` — coverage mapping needed
+- [x] `src/components/DockedPanel.tsx` — `tests/browser/workflow.spec.ts`, `tests/browser/accessibility.spec.ts`
+- [ ] `src/components/EasingPanel.tsx` — coverage mapping needed
+- [ ] `src/components/EditorErrorBoundary.tsx` — coverage mapping needed
+- [ ] `src/components/EditorIcons.tsx` — coverage mapping needed
+- [ ] `src/components/EditorLoadingSkeleton.tsx` — coverage mapping needed
+- [ ] `src/components/EditorShell.tsx` — coverage mapping needed
+- [ ] `src/components/Effect3DControls.tsx` — coverage mapping needed
+- [ ] `src/components/Effects3DPanel.tsx` — coverage mapping needed
+- [ ] `src/components/EffectsPanel.tsx` — coverage mapping needed
+- [x] `src/components/ExportDialog.tsx` — `tests/browser/export.spec.ts`, `tests/browser/accessibility.spec.ts`
+- [ ] `src/components/FillRow.tsx` — coverage mapping needed
+- [ ] `src/components/HeadingInspector.tsx` — coverage mapping needed
+- [ ] `src/components/HeadingPanel.tsx` — coverage mapping needed
+- [ ] `src/components/HistoryControls.tsx` — coverage mapping needed
+- [ ] `src/components/IconRail.tsx` — coverage mapping needed
+- [ ] `src/components/KeyframePopover.tsx` — coverage mapping needed
+- [x] `src/components/KeyframeToggleBtn.tsx` — `scripts/test-keyframes.ts`, `tests/browser/accessibility.spec.ts`
+- [ ] `src/components/KineticControlsSection.tsx` — coverage mapping needed
+- [ ] `src/components/MaskControls.tsx` — coverage mapping needed
+- [ ] `src/components/MaskPaintOverlay.tsx` — coverage mapping needed
+- [ ] `src/components/MobileEditor.tsx` — coverage mapping needed
+- [ ] `src/components/MobileInteractions.tsx` — coverage mapping needed
+- [ ] `src/components/MobileSheet.tsx` — coverage mapping needed
+- [ ] `src/components/MobileTransport.tsx` — coverage mapping needed
+- [ ] `src/components/ModelColors.tsx` — coverage mapping needed
+- [ ] `src/components/ModelControl.tsx` — coverage mapping needed
+- [ ] `src/components/PreviewStage.tsx` — coverage mapping needed
+- [ ] `src/components/ProjectConflictBanner.tsx` — coverage mapping needed
+- [x] `src/components/ProjectsPanel.tsx` — `tests/browser/workflow.spec.ts`, `tests/browser/recovery.spec.ts`, `tests/browser/roundtrip.spec.ts`
+- [ ] `src/components/RotationBall.tsx` — coverage mapping needed
+- [ ] `src/components/SafeZoneOverlay.tsx` — coverage mapping needed
+- [x] `src/components/SaveStatusIndicator.tsx` — `tests/browser/recovery.spec.ts`
+- [ ] `src/components/SceneColorsPanel.tsx` — coverage mapping needed
+- [ ] `src/components/ScenePanel.tsx` — coverage mapping needed
+- [ ] `src/components/StageTransformOverlay.tsx` — coverage mapping needed
+- [ ] `src/components/SurfaceMaterialSection.tsx` — coverage mapping needed
+- [ ] `src/components/TemplateThumb.tsx` — coverage mapping needed
+- [ ] `src/components/TemplatesCard.tsx` — coverage mapping needed
+- [ ] `src/components/ThreeStage3D.tsx` — coverage mapping needed
+- [ ] `src/components/Timeline.tsx` — coverage mapping needed
+- [ ] `src/components/TrackInspector.tsx` — coverage mapping needed
+- [ ] `src/components/TrackLane.tsx` — coverage mapping needed
+- [ ] `src/components/TransitionsInspector.tsx` — coverage mapping needed
+- [ ] `src/components/ViewGizmo.tsx` — coverage mapping needed
+- [ ] `src/components/WebCodeModal.tsx` — coverage mapping needed
+- [ ] `src/components/WebScenePanel.tsx` — coverage mapping needed
+- [ ] `src/components/WebSelectionPanel.tsx` — coverage mapping needed
+- [ ] `src/components/WebSourceBar.tsx` — coverage mapping needed
+- [ ] `src/components/WebStage.tsx` — coverage mapping needed
+- [ ] `src/components/assets/AssetIcons.tsx` — coverage mapping needed
+- [ ] `src/components/assets/CropPopover.tsx` — coverage mapping needed
+- [ ] `src/components/assets/MobileAssetRow.tsx` — coverage mapping needed
+- [ ] `src/components/assets/MobileCropSheet.tsx` — coverage mapping needed
+- [ ] `src/components/color-picker/ColorPickerFooter.tsx` — coverage mapping needed
+- [ ] `src/components/color-picker/ColorPickerPopover.tsx` — coverage mapping needed
+- [x] `src/components/color-picker/ColorPickerTrigger.tsx` — `tests/browser/primitives.spec.ts`
+- [ ] `src/components/color-picker/GradientEditor.tsx` — coverage mapping needed
+- [ ] `src/components/color-picker/SolidHsvPicker.tsx` — coverage mapping needed
+- [x] `src/components/controls/CameraCustomControlRow.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/ColorControl.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/ControlRow.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/DirectionControl.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/PillsControl.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/SelectControl.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/SliderControl.tsx` — `tests/browser/primitives.spec.ts`, `tests/browser/accessibility.spec.ts`
+- [x] `src/components/controls/TextControl.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/ToggleControl.tsx` — `tests/browser/primitives.spec.ts`
+- [x] `src/components/controls/UploadControl.tsx` — `tests/browser/primitives.spec.ts`, `tests/browser/roundtrip.spec.ts`
+- [x] `src/components/controls/XYPadControl.tsx` — `tests/browser/primitives.spec.ts`, `tests/browser/accessibility.spec.ts`
+- [ ] `src/components/studio/BehaviorPickerPopover.tsx` — coverage mapping needed
+- [ ] `src/components/studio/LayerTransitionsSection.tsx` — coverage mapping needed
+- [ ] `src/components/studio/ShotInspectorSection.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioCardOverrideInspector.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioCustomMaterialModal.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioExportModal.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioInspector.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioLayoutSection.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioMaskSection.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioNodeGraph.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioNodePickerPopover.tsx` — coverage mapping needed
+- [x] `src/components/studio/StudioOutliner.tsx` — `tests/browser/workflow.spec.ts`, `tests/browser/roundtrip.spec.ts`
+- [ ] `src/components/studio/StudioShotBar.tsx` — coverage mapping needed
+- [ ] `src/components/studio/StudioTemplateModal.tsx` — coverage mapping needed
+- [x] `src/components/studio/StudioViewport.tsx` — `tests/browser/workflow.spec.ts`, `tests/browser/rendering.spec.ts`
+- [ ] `src/components/templates/TemplateCardItem.tsx` — coverage mapping needed
+- [ ] `src/components/timeline/CompactTimeline.tsx` — coverage mapping needed
+- [ ] `src/components/timeline/KeyframeChannelRow.tsx` — coverage mapping needed
+- [ ] `src/components/timeline/StudioShotsTimeline.tsx` — coverage mapping needed
+- [ ] `src/components/timeline/StudioTimelineLanes.tsx` — coverage mapping needed
+- [ ] `src/components/timeline/StudioViewSelect.tsx` — coverage mapping needed
