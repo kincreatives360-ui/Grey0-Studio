@@ -1,7 +1,7 @@
 import type { ControlDef, ControlType, LayerTransform, LayerTransform3D, Template, TransformCtx } from '@/lib/types';
 import { DEFAULT_EASING } from '@/lib/easing';
 import { TEMPLATES, CATEGORIES } from './templates/registry';
-import { controlGroups } from './templates/params';
+import { controlGroups, defaults as alignDefaults } from './templates/params';
 import { flareParams } from './templates/flareParams';
 import type { ControlDef as AlignControlDef } from './state/controls';
 import type { Template as AlignTpl, CategoryId } from './templates/types';
@@ -255,9 +255,20 @@ function buildThumbTransform(t: AlignTpl): Template['transform'] {
   };
 }
 
+function normalizeAlignParams(t: AlignTpl, values: Record<string, any>): Record<string, any> {
+  const clean: Record<string, any> = {};
+  for (const [k, val] of Object.entries(values || {})) {
+    if (val === 'on') clean[k] = true;
+    else if (val === 'off') clean[k] = false;
+    else clean[k] = val;
+  }
+  return { ...alignDefaults(t), ...clean, ...(t.mods ?? {}) };
+}
+
 function buildAlignTransform3D(t: AlignTpl): Template['transform3d'] {
   return (frame: number, index: number, count: number, values: Record<string, any>, ctx: TransformCtx): LayerTransform3D => {
     const scaleWorld = ctx.height * 0.5;
+    const P = normalizeAlignParams(t, values);
     if (t.kind === 'flare') {
       const p = wrap(frame / Math.max(1, ctx.totalFrames), 1);
       const u = p * Math.max(1, count);
@@ -273,7 +284,7 @@ function buildAlignTransform3D(t: AlignTpl): Template['transform3d'] {
     }
 
     const p = wrap(frame / Math.max(1, ctx.totalFrames), 1);
-    const n = t.fixedN ? t.n : Math.max(1, Math.round(Number(values.count ?? t.n)));
+    const n = t.fixedN ? t.n : Math.max(1, Math.round(Number(P.count ?? t.n)));
     const asp = ctx.width / Math.max(1, ctx.height);
     const h = t.cardH ?? 0.8;
     const w = h * (t.aspect || 0.8);
@@ -292,7 +303,7 @@ function buildAlignTransform3D(t: AlignTpl): Template['transform3d'] {
         return (x >>> 0) / 4294967296;
       },
       ez: ctx.ease,
-      hold: Number(values.hold ?? t.mods?.hold ?? 0.5),
+      hold: Number(P.hold ?? 0.5),
       vx: asp,
       vy: 1,
       m: n,
@@ -300,7 +311,7 @@ function buildAlignTransform3D(t: AlignTpl): Template['transform3d'] {
     };
 
     try {
-      const L = t.layout(index, values, env) || {};
+      const L = t.layout(index, P, env) || {};
       const m = L.m || mat4.model(L.x || 0, L.y || 0, L.z || 0, L.rx || 0, L.ry || 0, L.rz || 0, 1, 1);
       const tx = L.x !== undefined ? L.x : m[12];
       const ty = L.y !== undefined ? L.y : m[13];
@@ -320,6 +331,8 @@ function buildAlignTransform3D(t: AlignTpl): Template['transform3d'] {
         rotationY: Number.isFinite(ry) ? ry : 0,
         rotationZ: Number.isFinite(rz) ? -rz : 0,
         scale: Number.isFinite(baseScale) ? Math.max(0, baseScale) : 1,
+        scaleX: Number.isFinite(sx) ? sx : 1,
+        scaleY: Number.isFinite(sy) ? sy : 1,
         alpha: clamp01(L.o ?? 1),
         dim: clamp01(1 - (L.b ?? 1)),
       };

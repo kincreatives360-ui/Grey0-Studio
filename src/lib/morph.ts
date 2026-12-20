@@ -211,6 +211,8 @@ export function morphPose3D(
     rotationY: undefined,
     rotationZ: undefined,
     scale: lerp(a.scale, b.scale, e),
+    scaleX: lerp(a.scaleX ?? 1, b.scaleX ?? 1, e),
+    scaleY: lerp(a.scaleY ?? 1, b.scaleY ?? 1, e),
     alpha: lerp(a.alpha, b.alpha, e),
     dim: lerp(a.dim ?? 0, b.dim ?? 0, e),
     bend: lerp(a.bend ?? 0, b.bend ?? 0, e),

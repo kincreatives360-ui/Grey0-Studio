@@ -938,8 +938,8 @@ export class SceneRenderer3D implements IRenderer {
         const scene = new THREE.Scene();
         const group = new THREE.Group();
         scene.add(group);
-        const hemi = new THREE.HemisphereLight(0xffffff, 0x202028, 1.65);
-        const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+        const hemi = new THREE.HemisphereLight(0xffffff, 0x202028, 1.0);
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
         keyLight.position.set(-420, 560, 900);
         keyLight.castShadow = true;
         keyLight.shadow.bias = -0.00025;
@@ -950,7 +950,7 @@ export class SceneRenderer3D implements IRenderer {
         keyLight.shadow.camera.right = 1400;
         keyLight.shadow.camera.top = 1400;
         keyLight.shadow.camera.bottom = -1400;
-        const fillLight = new THREE.DirectionalLight(0xe8f0fe, 0.8);
+        const fillLight = new THREE.DirectionalLight(0xe8f0fe, 0.45);
         fillLight.position.set(480, -250, -300);
         scene.add(hemi, keyLight, keyLight.target, fillLight, fillLight.target);
         const tpl = track.kind !== 'text' && track.kind !== 'adjustment' && track.templateId ? getTemplate(track.templateId) : null;
@@ -2141,8 +2141,8 @@ export class SceneRenderer3D implements IRenderer {
     if (physical) {
       const e = exposure * lit;
       slot.front.material.color.setRGB(e, e, e);
-      slot.front.material.emissiveIntensity = (0.18 + exposure * 0.14) * lit;
-      slot.front.material.envMapIntensity = 1;
+      slot.front.material.emissiveIntensity = (0.08 + exposure * 0.08) * lit;
+      slot.front.material.envMapIntensity = 0.65;
     } else {
       // Match CSS 3D panels: the source image stays color-accurate while its
       // geometry supplies the perspective. Only cards with thickness are lit —
@@ -2464,11 +2464,17 @@ export class SceneRenderer3D implements IRenderer {
           alpha: rawT.alpha * cardOpacity,
         };
         if (morph && targetTemplate && targetTrack && targetCtx) {
+          const targetCount = layerCountFor(targetTrack.templateId, targetTrack.values, {
+            width: s.width,
+            height: s.height,
+            cardAspect: targetCtx.cardAspect,
+          });
+          const targetIdx = targetCount > 0 ? i % targetCount : i;
           const targetRaw: LayerTransform3D = targetTemplate.transform3d
-            ? targetTemplate.transform3d(0, i, count, targetTrack.values, targetCtx)
+            ? targetTemplate.transform3d(0, targetIdx, targetCount, targetTrack.values, targetCtx)
             : (() => {
-                const p2 = targetTemplate.transform(0, i, count, targetTrack.values, targetCtx);
-                return { x: p2.x, y: p2.y, z: p2.depth ?? 0, scale: p2.scale, alpha: p2.alpha, rotationZ: -p2.rotation, dim: p2.dim, pivot: p2.pivot ? { x: p2.pivot.x, y: p2.pivot.y, z: 0 } : undefined };
+                const p2 = targetTemplate.transform(0, targetIdx, targetCount, targetTrack.values, targetCtx);
+                return { x: p2.x, y: p2.y, z: p2.depth ?? 0, scale: p2.scale, scaleX: p2.scaleX, scaleY: p2.scaleY, alpha: p2.alpha, rotationZ: -p2.rotation, dim: p2.dim, pivot: p2.pivot ? { x: p2.pivot.x, y: p2.pivot.y, z: 0 } : undefined };
               })();
           const targetScaled: LayerTransform3D = {
             ...targetRaw,

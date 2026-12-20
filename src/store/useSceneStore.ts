@@ -520,7 +520,12 @@ export const useSceneStore = create<SceneState>((set, get) => {
       };
       const tracks = s.tracks.slice();
       tracks.splice(i, 1, left, right);
-      return projectActive(tracks, nextId);
+      const visMedia = tracks.filter((t) => t.visible && t.kind !== 'text' && t.kind !== 'adjustment' && t.templateId);
+      const allAlign = visMedia.length > 0 && visMedia.every((t) => templates[t.templateId]?.meta.engine === 'align');
+      return {
+        ...projectActive(tracks, nextId),
+        ...(!allAlign ? { effects: mergeAlignTemplateEffects(s.effects, null) } : {}),
+      };
     }),
 
   // An empty scene is a supported state; panels and renderers handle it directly.

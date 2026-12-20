@@ -22,18 +22,20 @@ function cardSelectionId(hit: CardSlotBounds): string {
  * and compositing, and also renders 2D presets and text layers using its orthographic pipeline.
  * Otherwise, PixiJS (SceneRenderer) is used.
  */
-export function resolveStageEngine(tracks: MotionTrack[]): 'align' | 'webgl' | 'pixi' {
+export function resolveStageEngine(tracks: MotionTrack[]): 'hybrid' | 'align' | 'webgl' | 'pixi' {
   const mediaTracks = tracks.filter(
     (track) => track.visible && track.kind !== 'text' && track.kind !== 'adjustment' && track.templateId,
   );
-  if (mediaTracks.length > 0 && mediaTracks.every((track) => getTemplate(track.templateId).meta.engine === 'align')) {
+  const hasAlign = mediaTracks.some((track) => getTemplate(track.templateId).meta.engine === 'align');
+  const hasNonAlign = mediaTracks.some((track) => getTemplate(track.templateId).meta.engine !== 'align');
+  if (hasAlign && hasNonAlign) {
+    return 'hybrid';
+  }
+  if (hasAlign) {
     return 'align';
   }
-  const has3dOrMixedAlign = mediaTracks.some((track) => {
-    const eng = getTemplate(track.templateId).meta.engine;
-    return eng === 'webgl' || eng === 'align';
-  });
-  if (has3dOrMixedAlign) {
+  const hasWebgl = mediaTracks.some((track) => getTemplate(track.templateId).meta.engine === 'webgl');
+  if (hasWebgl) {
     return 'webgl';
   }
   return 'pixi';
@@ -52,7 +54,7 @@ export function selectTracksLosingWebglFidelity(tracks: MotionTrack[]): string[]
   if (tracks === lastTracksRef) return cachedLosingResult;
   lastTracksRef = tracks;
   const engine = resolveStageEngine(tracks);
-  if (engine === 'webgl' || engine === 'align') {
+  if (engine === 'webgl' || engine === 'align' || engine === 'hybrid') {
     cachedLosingResult = [];
     return cachedLosingResult;
   }
@@ -212,7 +214,10 @@ export default function PreviewStage() {
     (async () => {
       let localRenderer: IRenderer | null = null;
       try {
-        if (engine === 'align') {
+        if (engine === 'hybrid') {
+          const { HybridStageRenderer } = await import('@/lib/HybridStageRenderer');
+          localRenderer = new HybridStageRenderer();
+        } else if (engine === 'align') {
           const { AlignStageRenderer } = await import('@/align/AlignStageRenderer');
           localRenderer = new AlignStageRenderer();
         } else if (engine === 'webgl') {
