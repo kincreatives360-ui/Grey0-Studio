@@ -257,7 +257,7 @@ function buildThumbTransform(t: AlignTpl): Template['transform'] {
 
 function buildAlignTransform3D(t: AlignTpl): Template['transform3d'] {
   return (frame: number, index: number, count: number, values: Record<string, any>, ctx: TransformCtx): LayerTransform3D => {
-    const scaleWorld = ctx.height * 0.45;
+    const scaleWorld = ctx.height * 0.5;
     if (t.kind === 'flare') {
       const p = wrap(frame / Math.max(1, ctx.totalFrames), 1);
       const u = p * Math.max(1, count);
@@ -349,6 +349,7 @@ export function buildAlignTemplates(existingIds: Set<string>): Template[] {
       controls: buildControlsForAlignTemplate(t),
       transform: buildThumbTransform(t),
       transform3d: buildAlignTransform3D(t),
+      ...(t.fov ? { camera: () => ({ fov: t.fov }) } : {}),
     } satisfies Template;
   });
 }

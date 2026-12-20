@@ -42,7 +42,7 @@ import {
   updateCardShaderUniforms,
   updateLiquidGlassUniforms,
 } from '@/lib/materials';
-import { applySecondaryDynamics3D, morphPose3D, resolveMorphWindow } from '@/lib/morph';
+import { applySecondaryDynamics3D, morphEase, morphPose3D, resolveMorphWindow } from '@/lib/morph';
 import { SPRITE_BASE, type Slot3D, type TrackRT3D, getLivePreviewScale } from '@/lib/renderer3d/helpers';
 import {
   makeBentPlaneGeometry,
@@ -953,7 +953,17 @@ export class SceneRenderer3D implements IRenderer {
         const fillLight = new THREE.DirectionalLight(0xe8f0fe, 0.8);
         fillLight.position.set(480, -250, -300);
         scene.add(hemi, keyLight, keyLight.target, fillLight, fillLight.target);
-        const is3d = track.kind !== 'text' && Boolean(track.templateId) && getTemplate(track.templateId).meta.engine === 'webgl';
+        const tpl = track.kind !== 'text' && track.kind !== 'adjustment' && track.templateId ? getTemplate(track.templateId) : null;
+      const morphTargetTpl = track.morphTo?.targetTrackId
+        ? (() => {
+            const tt = s.tracks.find((x) => x.id === track.morphTo!.targetTrackId);
+            return tt && tt.kind !== 'text' && tt.kind !== 'adjustment' && tt.templateId ? getTemplate(tt.templateId) : null;
+          })()
+        : null;
+      const is3d = Boolean(
+        (tpl && (tpl.meta.engine === 'webgl' || tpl.meta.engine === 'align')) ||
+        (morphTargetTpl && (morphTargetTpl.meta.engine === 'webgl' || morphTargetTpl.meta.engine === 'align'))
+      );
         const isControlTruthy = (val: any) => val === true || val === 'on' || val === 'yes';
         const needsDepthTex = is3d && isControlTruthy(track.values?.cameraCustom) && isControlTruthy(track.values?.enableDoF);
         rt = {
@@ -967,7 +977,17 @@ export class SceneRenderer3D implements IRenderer {
         };
         this.trackRTs.set(track.id, rt);
       }
-      const is3d = track.kind !== 'text' && Boolean(track.templateId) && getTemplate(track.templateId).meta.engine === 'webgl';
+      const tpl = track.kind !== 'text' && track.kind !== 'adjustment' && track.templateId ? getTemplate(track.templateId) : null;
+      const morphTargetTpl = track.morphTo?.targetTrackId
+        ? (() => {
+            const tt = s.tracks.find((x) => x.id === track.morphTo!.targetTrackId);
+            return tt && tt.kind !== 'text' && tt.kind !== 'adjustment' && tt.templateId ? getTemplate(tt.templateId) : null;
+          })()
+        : null;
+      const is3d = Boolean(
+        (tpl && (tpl.meta.engine === 'webgl' || tpl.meta.engine === 'align')) ||
+        (morphTargetTpl && (morphTargetTpl.meta.engine === 'webgl' || morphTargetTpl.meta.engine === 'align'))
+      );
       const isControlTruthy = (val: any) => val === true || val === 'on' || val === 'yes';
       const needsDepthTex = is3d && isControlTruthy(track.values?.cameraCustom) && isControlTruthy(track.values?.enableDoF);
       if (is3d !== (rt.camera instanceof THREE.PerspectiveCamera)) {
@@ -2617,10 +2637,41 @@ export class SceneRenderer3D implements IRenderer {
     this.syncCenterpiece(track, rt, kfState.values, s, time);
 
     rt.group.updateMatrixWorld(true);
+    let camPose = template.camera?.(kfState.values, ctx);
+    let camPerspective = Number(kfState.values.perspective ?? track.values.perspective ?? 100);
+    if (morph && targetTemplate && targetTrack && targetCtx) {
+      const targetCam = targetTemplate.camera?.(targetTrack.values, targetCtx);
+      const targetPersp = Number(targetTrack.values.perspective ?? 100);
+      const uCam = morphEase(morph.progress, morph.spec.easing);
+      camPerspective = lerp(camPerspective, targetPersp, uCam);
+      if (camPose || targetCam) {
+        const a = camPose ?? {};
+        const b = targetCam ?? {};
+        const defaultFov = lerp(15, 95, clamp(camPerspective, 0, 200) / 200);
+        camPose = {
+          fov: lerp(a.fov ?? defaultFov, b.fov ?? defaultFov, uCam),
+          distance: lerp(a.distance ?? 1, b.distance ?? 1, uCam),
+          ...(a.position || b.position ? {
+            position: {
+              x: lerp(a.position?.x ?? 0, b.position?.x ?? 0, uCam),
+              y: lerp(a.position?.y ?? 0, b.position?.y ?? 0, uCam),
+              z: lerp(a.position?.z ?? 0, b.position?.z ?? 0, uCam),
+            },
+          } : {}),
+          ...(a.target || b.target ? {
+            target: {
+              x: lerp(a.target?.x ?? 0, b.target?.x ?? 0, uCam),
+              y: lerp(a.target?.y ?? 0, b.target?.y ?? 0, uCam),
+              z: lerp(a.target?.z ?? 0, b.target?.z ?? 0, uCam),
+            },
+          } : {}),
+        };
+      }
+    }
     this.updateTrackCamera(
       rt.camera,
-      Number(kfState.values.perspective ?? track.values.perspective ?? 100),
-      template.camera?.(kfState.values, ctx),
+      camPerspective,
+      camPose,
       kfState.values,
       time.localFrame,
       time.localTotal,
