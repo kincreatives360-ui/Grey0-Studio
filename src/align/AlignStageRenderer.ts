@@ -4,6 +4,7 @@ import { getLivePreviewScale } from '@/lib/renderer3d/helpers';
 import { useSceneStore } from '@/store/useSceneStore';
 import type { SceneState } from '@/store/sceneTypes';
 import { DEFAULT_KINETIC_SETTINGS, applyEntrance2D, applyEntrance3D, applyExit2D, applyExit3D, resolveTrackKeyframeState, resolveTrackTime, type MotionTrack } from '@/lib/tracks';
+import { resolveMorphWindow } from '@/lib/morph';
 import { resolveEasing } from '@/lib/easing';
 import { layoutKineticUnits } from '@/lib/textLayout';
 import { applyKineticModifiers, sampleTextCharacter } from '@/lib/textCharacterAnimations';
@@ -284,8 +285,14 @@ export class AlignStageRenderer implements IRenderer {
     if (!this.ready || this.destroyed || !this.renderer) return;
     const s = useSceneStore.getState();
     this.syncAssets();
-    const activeTrack = s.tracks.find((t) => t.visible && (t.kind === 'media' || !t.kind) && t.templateId)
-      ?? s.tracks.find((t) => (t.kind === 'media' || !t.kind) && t.templateId)
+    const totalFramesForActive = Math.max(1, Math.round(s.duration * s.fps));
+    const mediaTracks = s.tracks.filter((t) => (t.kind === 'media' || !t.kind) && t.templateId);
+    const activeMediaAtFrame = mediaTracks.filter((t) => t.visible && resolveTrackTime(t, frame, totalFramesForActive).active);
+    const activeTrack = activeMediaAtFrame.find((t) => t.id === s.activeTrackId)
+      ?? activeMediaAtFrame[activeMediaAtFrame.length - 1]
+      ?? mediaTracks.find((t) => t.id === s.activeTrackId && t.visible)
+      ?? mediaTracks.find((t) => t.visible)
+      ?? mediaTracks[0]
       ?? s.tracks[0];
     if (!activeTrack) return;
 
@@ -316,6 +323,40 @@ export class AlignStageRenderer implements IRenderer {
     }
 
     const desc = buildFrame(state, clipTime, rw, rh, { rate, resBoost: this.captureScale });
+
+    const morph = resolveMorphWindow(activeTrack, frame, totalFramesForActive);
+    const targetTrack = morph ? s.tracks.find((tr) => tr.id === morph.targetTrackId) : undefined;
+    if (morph && targetTrack && targetTrack.templateId?.startsWith('align:')) {
+      const { state: targetState, clipTime: targetClipTime } = this.buildProjectState(s, targetTrack, targetTrack.inFrame);
+      const targetDesc = buildFrame(targetState, targetClipTime, rw, rh, { rate: 1, resBoost: this.captureScale });
+      const cardCount = Math.min(desc.cards.length, targetDesc.cards.length);
+      const rawP = Math.max(0, Math.min(1, morph.progress));
+      const easeId = morph.spec.easing === 'spring' ? 'spring' : morph.spec.easing === 'expo' ? 'expoInOut' : morph.spec.easing === 'quint' ? 'quintInOut' : 'easeInOut';
+      const easeFn = resolveEasing({ id: easeId });
+      const stagger = Math.max(0, Math.min(0.85, morph.spec.stagger ?? 0));
+      const arc = morph.spec.arc ?? 0;
+
+      for (let i = 0; i < cardCount; i++) {
+        const delay = cardCount > 1 ? (i / (cardCount - 1)) * stagger : 0;
+        const span = Math.max(0.05, 1 - stagger);
+        const u = easeFn(Math.max(0, Math.min(1, (rawP - delay) / span)));
+        const a = desc.cards[i];
+        const b = targetDesc.cards[i];
+        for (let k = 0; k < 16; k++) {
+          a.m[k] = a.m[k] + (b.m[k] - a.m[k]) * u;
+        }
+        if (arc !== 0) {
+          a.m[13] += Math.sin(u * Math.PI) * (arc * 0.004);
+        }
+        a.opacity = a.opacity + (b.opacity - a.opacity) * u;
+      }
+      const uCam = easeFn(rawP);
+      for (let k = 0; k < 3; k++) {
+        desc.camera.eye[k] = desc.camera.eye[k] + (targetDesc.camera.eye[k] - desc.camera.eye[k]) * uCam;
+        desc.camera.target[k] = desc.camera.target[k] + (targetDesc.camera.target[k] - desc.camera.target[k]) * uCam;
+      }
+      desc.camera.fov = desc.camera.fov + (targetDesc.camera.fov - desc.camera.fov) * uCam;
+    }
 
     // Apply per-card Media panel & AdjustMediaPanel overrides (crop, cardRatio, scale, offsets, rotation, cornerRadius, opacity)
     const assetById = new Map(s.assets.map((a) => [a.id, a]));

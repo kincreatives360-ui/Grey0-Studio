@@ -475,7 +475,11 @@ export const useSceneStore = create<SceneState>((set, get) => {
         rightOut = outF;
       }
 
-      const nextTplId = templateId ?? (src.templateId === 'ring-01' ? 'carousel-01' : 'ring-01');
+      const nextTplId = templateId ?? (
+        src.templateId?.startsWith('align:')
+          ? (src.templateId === 'align:coverflow' ? 'align:glass-carousel' : 'align:coverflow')
+          : (src.templateId === 'ring-01' ? 'carousel-01' : 'ring-01')
+      );
       const nextId = nid('track');
       const right: MotionTrack = {
         id: nextId,

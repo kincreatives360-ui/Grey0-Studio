@@ -46,7 +46,7 @@ export const ANIMATABLE_PROPERTIES: PropertyChannelMeta[] = [
   { key: 'transform.scale', label: 'Scale', group: 'transform', defaultValue: 1, min: 0.05, max: 5, step: 0.01, unit: 'x', type: 'number' },
   { key: 'transform.rotation', label: 'Rotation', group: 'transform', defaultValue: 0, min: -360, max: 360, step: 1, unit: '°', type: 'angle' },
   { key: 'fontSize', label: 'Font Size', group: 'text', defaultValue: 48, min: 12, max: 240, step: 1, unit: 'px', type: 'number' },
-  { key: 'letterSpacing', label: 'Tracking', group: 'text', defaultValue: 0, min: -60, max: 300, step: 1, unit: 'px', type: 'number' },
+  { key: 'letterSpacing', label: 'Tracking', group: 'text', defaultValue: 0, min: -300, max: 300, step: 1, unit: 'px', type: 'number' },
   { key: 'color', label: 'Text Color', group: 'text', defaultValue: '#ffffff', type: 'color' },
 ];
 
