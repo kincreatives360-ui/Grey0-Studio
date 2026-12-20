@@ -107,12 +107,12 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
     const stopHistory = useHistoryStore.getState().start();
     const stopAutosave = startSceneAutosave();
     const stopThreeD = startThreeDAutosave();
-    const stopStudio = startStudioAutosave();
+    // const stopStudio = startStudioAutosave();
     const stopWorkspace = startWorkspaceAutosave();
     const flush = () => {
       flushSceneResult();
       flushThreeDResult();
-      flushStudioResult();
+      // flushStudioResult();
       flushWorkspace();
     };
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
@@ -127,11 +127,13 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
       stopHistory();
       stopAutosave();
       stopThreeD();
-      stopStudio();
+      // stopStudio();
       stopWorkspace();
     };
   }, []);
 
+  // Studio feature disabled — Classic-only interface
+  /*
   useEffect(() => {
     if (nav !== 'studio' || !projectId || readProjectStudio(projectId)) return;
     const studio = useStudioStore.getState();
@@ -154,6 +156,7 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
     });
     return () => session.dispose();
   }, [nav, projectId]);
+  */
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

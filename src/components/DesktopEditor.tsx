@@ -71,7 +71,7 @@ export default function DesktopEditor() {
   const toggleSafeArea = useSceneStore((s) => s.toggleSafeArea);
   const timelineMode = useSceneStore((s) => s.timelineMode);
   const isFullWidthTimeline = timelineMode === 'fullwidth';
-  const isStudio = nav === 'studio';
+  const isStudio = false; // nav === 'studio';
   const is3D = nav === '3d';
   const isWeb = nav === 'web';
   const isBoard = nav === 'board';
@@ -368,8 +368,8 @@ export default function DesktopEditor() {
           </div>
         </div>
 
-        {/* Center Mode Switcher: Classic | Studio */}
-        <div className="workspace-mode-tabs" role="tablist" aria-label="Editor Mode">
+        {/* Center Mode Switcher: Classic | Studio (Studio commented out for Classic-only interface) */}
+        {/* <div className="workspace-mode-tabs" role="tablist" aria-label="Editor Mode">
           <button
             type="button"
             role="tab"
@@ -389,7 +389,7 @@ export default function DesktopEditor() {
             <Sparkles size={11} />
             <span>Studio</span>
           </button>
-        </div>
+        </div> */}
 
         <div className="workspace-topbar-group workspace-topbar-right">
           <SaveStatusIndicator />

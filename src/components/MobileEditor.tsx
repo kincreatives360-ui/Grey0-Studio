@@ -40,7 +40,7 @@ const NAV: { id: Tab | 'export'; label: string; icon: React.ReactNode }[] = [
 export default function MobileEditor() {
   const nav = useUIStore((s) => s.nav);
   const setNav = useUIStore((s) => s.setNav);
-  const isStudio = nav === 'studio';
+  const isStudio = false; // nav === 'studio';
   const tab = useUIStore((s) => s.mobileTab);
   const panelOpen = useUIStore((s) => s.mobilePanelOpen);
   const projectsOpen = useUIStore((s) => s.mobileProjectsOpen);
@@ -136,7 +136,8 @@ export default function MobileEditor() {
           <span>{activeProject?.name ?? 'Projects'}</span>
           <ChevronDownIcon size={12} />
         </button>
-        <div className="workspace-mode-tabs" role="tablist" aria-label="Editor Mode">
+        {/* Studio mode switcher commented out for Classic-only interface */}
+        {/* <div className="workspace-mode-tabs" role="tablist" aria-label="Editor Mode">
           <button
             type="button"
             role="tab"
@@ -162,7 +163,7 @@ export default function MobileEditor() {
             <Sparkles size={11} />
             <span>Studio</span>
           </button>
-        </div>
+        </div> */}
         <div className="mobile-top-actions">
           <SaveStatusIndicator />
           <HistoryControls />

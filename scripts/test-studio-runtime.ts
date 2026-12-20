@@ -286,7 +286,7 @@ assert.equal(batchJobs[1].height, 1920, '9:16 height must be 1920');
 assert.equal(batchJobs[2].width, 1080, '1:1 width must be 1080');
 
 assert.equal(sectionFromPathname('/library'), 'library', '/library route must remain accessible');
-assert.equal(sectionFromPathname('/'), 'studio', 'default root route must resolve to studio');
+assert.equal(sectionFromPathname('/'), 'library', 'default root route must resolve to library (Classic)');
 
 // 10. Custom node preservation in buildGraphFromLayer & cycle evaluation safety
 const baseLayer = {

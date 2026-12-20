@@ -27,7 +27,7 @@ export interface NavSection {
 }
 
 export const NAV_SECTIONS: NavSection[] = [
-  { id: 'studio', label: 'Studio', href: '/studio' },
+  // { id: 'studio', label: 'Studio', href: '/studio' },
   { id: 'projects', label: 'Projects', href: '/projects' },
   { id: 'library', label: 'Classic', href: '/library' },
   { id: '3d', label: '3D', href: '/3d', experimental: true, gated: true },
@@ -40,7 +40,7 @@ export const NAV_SECTIONS: NavSection[] = [
 ];
 
 /** What `/` renders, and the fallback for any path we don't recognise. */
-export const DEFAULT_SECTION: NavSectionId = 'studio';
+export const DEFAULT_SECTION: NavSectionId = 'library';
 
 const SECTION_IDS = new Set<string>(NAV_SECTIONS.map((section) => section.id));
 
