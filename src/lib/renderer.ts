@@ -411,6 +411,7 @@ export class SceneRenderer {
         }
       }
     });
+    this.motion.sortChildren();
   }
 
   private syncImageTrackSlot(track: MotionTrack, rt: TrackRT) {

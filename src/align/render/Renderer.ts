@@ -55,6 +55,8 @@ export class Renderer {
   targets: Map<string, FramebufferEntry>;
   label: WebGLTexture;
   labelOn: boolean;
+  behindLabel: WebGLTexture;
+  behindLabelOn = false;
   white: WebGLTexture;
   private bgImageTex: WebGLTexture | null = null;
   private bgImageOn = false;
@@ -86,6 +88,15 @@ export class Renderer {
       flare: this.program(VS_FULL, FS_FLARE),
       post: this.program(VS_FULL, FS_POST),
       side: this.program(VS_SIDE, FS_SIDE),
+      overlay: this.program(VS_FULL, `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uRes;
+out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy / uRes;
+  o = texture(uTex, vec2(uv.x, 1. - uv.y));
+}`),
     };
     this.fxProgs = new Map();
 
@@ -97,7 +108,7 @@ export class Renderer {
     this.buffers.push(fb);
     gl.bindBuffer(gl.ARRAY_BUFFER, fb);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    for (const p of [this.progs.bg, this.progs.flare, this.progs.post]) {
+    for (const p of [this.progs.bg, this.progs.flare, this.progs.post, this.progs.overlay]) {
       const l = gl.getAttribLocation(p.p, 'aPos');
       if (l >= 0) {
         gl.enableVertexAttribArray(l);
@@ -157,6 +168,8 @@ export class Renderer {
     // Label texture
     this.label = this.texture();
     this.labelOn = false;
+    this.behindLabel = this.texture();
+    this.behindLabelOn = false;
 
     // White 1x1 texture
     this.white = this.texture();
@@ -416,6 +429,19 @@ export class Renderer {
     this.labelOn = true;
   }
 
+  setBehindLabels(canvas: HTMLCanvasElement | null): void {
+    if (!canvas) {
+      this.behindLabelOn = false;
+      return;
+    }
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.behindLabel);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    this.behindLabelOn = true;
+  }
+
   bindTex(unit: number, tex: WebGLTexture): void {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
@@ -530,6 +556,16 @@ export class Renderer {
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    if (this.behindLabelOn) {
+      const P = this.progs.overlay;
+      gl.useProgram(P.p);
+      gl.bindVertexArray(this.full);
+      this.bindTex(0, this.behindLabel);
+      this.u(P, 'uTex', { i: 0 });
+      this.u(P, 'uRes', [W, H]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
 
     if (desc.flare && flareEntries) {
       this.drawFlare(desc, flareEntries);

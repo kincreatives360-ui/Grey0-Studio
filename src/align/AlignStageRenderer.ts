@@ -70,6 +70,7 @@ export class AlignStageRenderer implements IRenderer {
   private lastTrackId = '';
   private lastAssetIds: string[] = [];
   private labelCanvas: HTMLCanvasElement | null = null;
+  private behindLabelCanvas: HTMLCanvasElement | null = null;
   private bgImageSig = '';
   private bgImageGen = 0;
   private bgImageCanvas: HTMLCanvasElement | null = null;
@@ -427,7 +428,7 @@ export class AlignStageRenderer implements IRenderer {
 
     const tpl = byId(state.templateId);
     this.syncBackgroundImage(s, frame, rw, rh);
-    const hasHudOverlay = this.syncTextOverlay(s, frame, rw, rh);
+    const hud = this.syncTextOverlay(s, frame, rw, rh, activeTrack.id);
     const hudBlendTrack = s.tracks.find((t) => t.id === s.activeTrackId && t.visible && (t.kind === 'text' || t.kind === 'image'))
       ?? s.tracks.find((t) => t.visible && (t.kind === 'text' || t.kind === 'image') && t.blend !== 'normal');
     const BLEND_MAP: Record<string, number> = {
@@ -437,7 +438,8 @@ export class AlignStageRenderer implements IRenderer {
       difference: 16, exclusion: 17, subtract: 18, divide: 19, saturation: 20, color: 21, luminosity: 22,
     };
     desc.post.u.uLabelBlend = { i: BLEND_MAP[hudBlendTrack?.blend ?? 'normal'] ?? 0 };
-    if (hasHudOverlay && this.labelCanvas) {
+    this.renderer.setBehindLabels(hud.behind && this.behindLabelCanvas ? this.behindLabelCanvas : null);
+    if (hud.front && this.labelCanvas) {
       this.renderer.setLabels(this.labelCanvas);
       desc.post.labels = true;
     } else if (!tpl.style?.labels?.on) {
@@ -707,11 +709,14 @@ export class AlignStageRenderer implements IRenderer {
     }).catch(() => {});
   }
 
-  private syncTextOverlay(s: SceneState, frame: number, rw: number, rh: number): boolean {
+  private syncTextOverlay(s: SceneState, frame: number, rw: number, rh: number, activeMediaTrackId: string): { front: boolean; behind: boolean } {
     const totalFrames = Math.max(1, Math.round(s.duration * s.fps));
+    const mediaIdx = s.tracks.findIndex((t) => t.id === activeMediaTrackId);
     const activeHudTracks = s.tracks.filter(
       (t) => t.visible && (t.kind === 'text' || t.kind === 'image') && resolveTrackTime(t, frame, totalFrames).active,
     );
+    const hasBehind = mediaIdx >= 0 && activeHudTracks.some((t) => s.tracks.indexOf(t) < mediaIdx);
+    const hasFrontHud = activeHudTracks.some((t) => mediaIdx < 0 || s.tracks.indexOf(t) > mediaIdx);
     const hasLogo = Boolean(s.logo?.url);
     if (s.logo?.url && s.logo.url !== this.logoUrl) {
       const reqUrl = s.logo.url;
@@ -731,31 +736,45 @@ export class AlignStageRenderer implements IRenderer {
       this.logoImg = null;
     }
 
-    if (activeHudTracks.length === 0 && !s.safeArea && !(hasLogo && this.logoImg)) return false;
+    const hasFront = hasFrontHud || s.safeArea || Boolean(hasLogo && this.logoImg);
+    if (!hasFront && !hasBehind) return { front: false, behind: false };
 
-    if (!this.labelCanvas) this.labelCanvas = document.createElement('canvas');
-    if (this.labelCanvas.width !== rw || this.labelCanvas.height !== rh) {
-      this.labelCanvas.width = rw;
-      this.labelCanvas.height = rh;
+    let frontCtx: CanvasRenderingContext2D | null = null;
+    if (hasFront) {
+      if (!this.labelCanvas) this.labelCanvas = document.createElement('canvas');
+      if (this.labelCanvas.width !== rw || this.labelCanvas.height !== rh) {
+        this.labelCanvas.width = rw;
+        this.labelCanvas.height = rh;
+      }
+      frontCtx = this.labelCanvas.getContext('2d');
+      frontCtx?.clearRect(0, 0, rw, rh);
     }
-    const ctx = this.labelCanvas.getContext('2d');
-    if (!ctx) return false;
-    ctx.clearRect(0, 0, rw, rh);
+
+    let behindCtx: CanvasRenderingContext2D | null = null;
+    if (hasBehind) {
+      if (!this.behindLabelCanvas) this.behindLabelCanvas = document.createElement('canvas');
+      if (this.behindLabelCanvas.width !== rw || this.behindLabelCanvas.height !== rh) {
+        this.behindLabelCanvas.width = rw;
+        this.behindLabelCanvas.height = rh;
+      }
+      behindCtx = this.behindLabelCanvas.getContext('2d');
+      behindCtx?.clearRect(0, 0, rw, rh);
+    }
 
     const sx = rw / Math.max(1, s.width);
     const sy = rh / Math.max(1, s.height);
 
-    if (s.safeArea) {
+    if (frontCtx && s.safeArea) {
       const mx = rw * 0.05;
       const my = rh * 0.05;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.6)';
-      ctx.lineWidth = Math.max(1.5, 2 * sx);
-      ctx.strokeRect(mx, my, rw - mx * 2, rh - my * 2);
-      ctx.restore();
+      frontCtx.save();
+      frontCtx.strokeStyle = 'rgba(0, 229, 255, 0.6)';
+      frontCtx.lineWidth = Math.max(1.5, 2 * sx);
+      frontCtx.strokeRect(mx, my, rw - mx * 2, rh - my * 2);
+      frontCtx.restore();
     }
 
-    if (hasLogo && this.logoImg) {
+    if (frontCtx && hasLogo && this.logoImg) {
       const maxDim = Math.max(1, this.logoImg.naturalWidth, this.logoImg.naturalHeight);
       const targetSize = (s.logo.size || 96) * Math.min(sx, sy);
       const lw = (this.logoImg.naturalWidth / maxDim) * targetSize;
@@ -764,10 +783,13 @@ export class AlignStageRenderer implements IRenderer {
       const half = targetSize * 0.5;
       const lx = s.logo.position.includes('r') ? rw - pad - half - lw * 0.5 : pad + half - lw * 0.5;
       const ly = s.logo.position.startsWith('t') ? pad + half - lh * 0.5 : rh - pad - half - lh * 0.5;
-      ctx.drawImage(this.logoImg, lx, ly, lw, lh);
+      frontCtx.drawImage(this.logoImg, lx, ly, lw, lh);
     }
 
     for (const tr of activeHudTracks) {
+      const isBehind = mediaIdx >= 0 && s.tracks.indexOf(tr) < mediaIdx;
+      const ctx = isBehind ? behindCtx : frontCtx;
+      if (!ctx) continue;
       const time = resolveTrackTime(tr, frame, totalFrames);
       const kf = resolveTrackKeyframeState(tr, frame, totalFrames);
 
@@ -1031,7 +1053,7 @@ export class AlignStageRenderer implements IRenderer {
 
       ctx.restore();
     }
-    return true;
+    return { front: hasFront, behind: hasBehind };
   }
 
   captureFrame(frame: number, format: 'png' | 'jpeg' = 'png'): string {
