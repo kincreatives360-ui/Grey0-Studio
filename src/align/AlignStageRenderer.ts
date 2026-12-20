@@ -426,6 +426,15 @@ export class AlignStageRenderer implements IRenderer {
     const tpl = byId(state.templateId);
     this.syncBackgroundImage(s, frame, rw, rh);
     const hasHudOverlay = this.syncTextOverlay(s, frame, rw, rh);
+    const hudBlendTrack = s.tracks.find((t) => t.id === s.activeTrackId && t.visible && (t.kind === 'text' || t.kind === 'image'))
+      ?? s.tracks.find((t) => t.visible && (t.kind === 'text' || t.kind === 'image') && t.blend !== 'normal');
+    const BLEND_MAP: Record<string, number> = {
+      normal: 0, add: 1, 'linear-dodge': 1, screen: 2, multiply: 3, darken: 4, lighten: 5,
+      'color-burn': 6, 'linear-burn': 7, 'color-dodge': 8, overlay: 9, 'soft-light': 10,
+      'hard-light': 11, 'vivid-light': 12, 'linear-light': 13, 'pin-light': 14, 'hard-mix': 15,
+      difference: 16, exclusion: 17, subtract: 18, divide: 19, saturation: 20, color: 21, luminosity: 22,
+    };
+    desc.post.u.uLabelBlend = { i: BLEND_MAP[hudBlendTrack?.blend ?? 'normal'] ?? 0 };
     if (hasHudOverlay && this.labelCanvas) {
       this.renderer.setLabels(this.labelCanvas);
       desc.post.labels = true;

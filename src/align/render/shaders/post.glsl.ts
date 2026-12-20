@@ -5,6 +5,7 @@ precision highp float;
 uniform sampler2D uScene, uLabel;
 uniform vec2 uRes;
 uniform float uSeed, uAlphaOut, uLabelOn;
+uniform int uLabelBlend;
 // edge glass: top, bottom, left, right strength; width is a fraction of the frame along each axis
 uniform vec4 uEdge;
 uniform float uEW, uER, uED, uES, uEF, uEH, uEB, uEX; uniform int uECurve; uniform vec3 uEdgeTint;
@@ -18,6 +19,58 @@ float prof(float t, float along){
   if (uECurve == 1) return pow(t, 1.35);
   if (uECurve == 2) return t * t * (.72 + .28 * sin(along * 46. + t * 7.));
   return t * t * (3. - 2. * t) * t;
+}
+vec3 applyLabelBlend(vec3 b, vec3 s, int mode){
+  if (mode == 1) return min(b + s, 1.);
+  if (mode == 2) return 1. - (1. - b) * (1. - s);
+  if (mode == 3) return b * s;
+  if (mode == 4) return min(b, s);
+  if (mode == 5) return max(b, s);
+  if (mode == 6) return vec3(
+    s.r <= 0. ? 0. : 1. - min(1., (1. - b.r) / s.r),
+    s.g <= 0. ? 0. : 1. - min(1., (1. - b.g) / s.g),
+    s.b <= 0. ? 0. : 1. - min(1., (1. - b.b) / s.b)
+  );
+  if (mode == 7) return max(b + s - 1., 0.);
+  if (mode == 8) return vec3(
+    s.r >= 1. ? 1. : min(1., b.r / max(1. - s.r, 1e-5)),
+    s.g >= 1. ? 1. : min(1., b.g / max(1. - s.g, 1e-5)),
+    s.b >= 1. ? 1. : min(1., b.b / max(1. - s.b, 1e-5))
+  );
+  if (mode == 9) return mix(2. * b * s, 1. - 2. * (1. - b) * (1. - s), step(.5, b));
+  if (mode == 10) return vec3(
+    s.r <= .5 ? b.r - (1. - 2. * s.r) * b.r * (1. - b.r) : b.r + (2. * s.r - 1.) * ((b.r <= .25 ? ((16. * b.r - 12.) * b.r + 4.) * b.r : sqrt(b.r)) - b.r),
+    s.g <= .5 ? b.g - (1. - 2. * s.g) * b.g * (1. - b.g) : b.g + (2. * s.g - 1.) * ((b.g <= .25 ? ((16. * b.g - 12.) * b.g + 4.) * b.g : sqrt(b.g)) - b.g),
+    s.b <= .5 ? b.b - (1. - 2. * s.b) * b.b * (1. - b.b) : b.b + (2. * s.b - 1.) * ((b.b <= .25 ? ((16. * b.b - 12.) * b.b + 4.) * b.b : sqrt(b.b)) - b.b)
+  );
+  if (mode == 11) return mix(2. * b * s, 1. - 2. * (1. - b) * (1. - s), step(.5, s));
+  if (mode == 12) return vec3(
+    s.r <= .5 ? (s.r <= 0. ? 0. : 1. - min(1., (1. - b.r) / (2. * s.r))) : (s.r >= 1. ? 1. : min(1., b.r / max(2. * (1. - s.r), 1e-5))),
+    s.g <= .5 ? (s.g <= 0. ? 0. : 1. - min(1., (1. - b.g) / (2. * s.g))) : (s.g >= 1. ? 1. : min(1., b.g / max(2. * (1. - s.g), 1e-5))),
+    s.b <= .5 ? (s.b <= 0. ? 0. : 1. - min(1., (1. - b.b) / (2. * s.b))) : (s.b >= 1. ? 1. : min(1., b.b / max(2. * (1. - s.b), 1e-5)))
+  );
+  if (mode == 13) return clamp(b + 2. * s - 1., 0., 1.);
+  if (mode == 14) return vec3(
+    s.r <= .5 ? min(b.r, 2. * s.r) : max(b.r, 2. * s.r - 1.),
+    s.g <= .5 ? min(b.g, 2. * s.g) : max(b.g, 2. * s.g - 1.),
+    s.b <= .5 ? min(b.b, 2. * s.b) : max(b.b, 2. * s.b - 1.)
+  );
+  if (mode == 15) return step(1., b + s);
+  if (mode == 16) return abs(b - s);
+  if (mode == 17) return b + s - 2. * b * s;
+  if (mode == 18) return max(b - s, 0.);
+  if (mode == 19) return clamp(b / max(s, vec3(1e-5)), 0., 1.);
+  if (mode == 20 || mode == 21 || mode == 22) {
+    float lb = dot(b, vec3(.299, .587, .114));
+    float ls = dot(s, vec3(.299, .587, .114));
+    if (mode == 22) return clamp(b + (ls - lb), 0., 1.);
+    if (mode == 21) return clamp(s + (lb - ls), 0., 1.);
+    float sb = max(b.r, max(b.g, b.b)) - min(b.r, min(b.g, b.b));
+    float ss = max(s.r, max(s.g, s.b)) - min(s.r, min(s.g, s.b));
+    vec3 chroma = sb > 1e-5 ? (b - lb) * (ss / sb) : vec3(0.);
+    return clamp(lb + chroma, 0., 1.);
+  }
+  return s;
 }
 vec4 S(vec2 uv, float lod){ return textureLod(uScene, uv, lod); }
 void main(){
@@ -133,7 +186,7 @@ void main(){
   vec2 vp = (uv - .5) * vec2(asp, 1.);
   col *= 1. - uVig * smoothstep(.3, 1.05, length(vp) / max(asp, 1.) * 1.35);
   col += (hash12(gl_FragCoord.xy + uSeed * 17.31) - .5) * uGrain * .16;
-  if (uLabelOn > .5){ vec4 Lb = texture(uLabel, vec2(uv.x, 1. - uv.y)); col = col * (1. - Lb.a) + Lb.rgb; alpha = max(alpha, Lb.a); }
+  if (uLabelOn > .5){ vec4 Lb = texture(uLabel, vec2(uv.x, 1. - uv.y)); if (Lb.a > 1e-5) { vec3 src = clamp(Lb.rgb / Lb.a, 0., 1.); vec3 blended = uLabelBlend == 0 ? src : applyLabelBlend(clamp(col, 0., 1.), src, uLabelBlend); col = mix(col, blended, Lb.a); } alpha = max(alpha, Lb.a); }
   if (uAlphaOut > .5 && alpha <= 1e-4) { o = vec4(0.); return; }
   o = uAlphaOut > .5 ? vec4(col, alpha) : vec4(col, 1.);
 }

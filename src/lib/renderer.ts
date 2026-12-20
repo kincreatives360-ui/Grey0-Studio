@@ -1,4 +1,5 @@
 import * as PIXI from 'pixi.js';
+import 'pixi.js/advanced-blend-modes';
 
 // Silence Pixi deprecation warnings in console
 if (PIXI.deprecation) {
@@ -94,6 +95,7 @@ export class SceneRenderer {
       autoStart: false,          // we drive rendering ourselves
       preference: 'webgl' as const,
       resolution: 1,
+      useBackBuffer: true,
       preserveDrawingBuffer: true, // so toDataURL reads real pixels during export
     };
     try {
