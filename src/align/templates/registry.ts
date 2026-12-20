@@ -101,6 +101,11 @@ export function byId(id: string): Template {
   return BY_ID.get(id) ?? PLACEHOLDER_TEMPLATE;
 }
 
+/** Look up an Align template without falling back to the placeholder. */
+export function byIdOrNull(id: string): Template | null {
+  return BY_ID.get(id) ?? null;
+}
+
 /** Count of templates in one category. */
 export function countIn(cat: CategoryId): number {
   return TEMPLATES.filter(t => t.cat === cat).length;

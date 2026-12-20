@@ -1,7 +1,6 @@
 import { create } from 'zustand';
-import { defaultsFor, easingFor, templates } from '@/templates';
+import { defaultsFor, easingFor, getAlignRawTemplate, templates } from '@/templates';
 import { resolveReferencePresetLayout } from '@/templates/referenceDurations';
-import { byId as alignTemplateById } from '@/align/templates/registry';
 import { defaults as alignTemplateDefaults } from '@/align/templates/params';
 import { durationRef as alignDurationRef } from '@/align/engine/timing';
 import { flareDuration as alignFlareDuration } from '@/align/engine/flare';
@@ -255,15 +254,20 @@ export const useSceneStore = create<SceneState>((set, get) => {
 
       const layers = projectActive(nextTracks, nextActiveId);
       let alignDuration: number | undefined;
+      const visibleMediaAfter = nextTracks.filter((t) => t.visible && t.kind !== 'text' && t.kind !== 'adjustment' && t.templateId);
+      const allAlignAfter = visibleMediaAfter.length > 0 && visibleMediaAfter.every((t) => templates[t.templateId]?.meta.engine === 'align');
       let nextEffects = mergeAlignTemplateEffects(s.effects, null);
       if (templates[id]?.meta.engine === 'align') {
-        const rawId = id.startsWith('align:') ? id.slice(6) : id;
-        const tpl = alignTemplateById(rawId);
-        const P = { ...alignTemplateDefaults(tpl), ...(tpl.mods ?? {}) };
-        const n = tpl.fixedN ? tpl.n : Math.max(1, Math.round(Number(P.count ?? tpl.n) || tpl.n));
-        const rawLoop = tpl.kind === 'flare' ? alignFlareDuration(P, n) : alignDurationRef(tpl, P);
-        alignDuration = Math.max(1, Math.min(240, Math.round(rawLoop * 10) / 10));
-        nextEffects = mergeAlignTemplateEffects(s.effects, tpl);
+        const tpl = getAlignRawTemplate(id);
+        if (tpl) {
+          const P = { ...alignTemplateDefaults(tpl), ...(tpl.mods ?? {}) };
+          const n = tpl.fixedN ? tpl.n : Math.max(1, Math.round(Number(P.count ?? tpl.n) || tpl.n));
+          const rawLoop = tpl.kind === 'flare' ? alignFlareDuration(P, n) : alignDurationRef(tpl, P);
+          alignDuration = Math.max(1, Math.min(240, Math.round(rawLoop * 10) / 10));
+          if (allAlignAfter) {
+            nextEffects = mergeAlignTemplateEffects(s.effects, tpl);
+          }
+        }
       }
       const nextDuration = isSpinnerPreset ? spinnerDuration : isStickerPreset ? stickerDuration : isPosterPreset ? posterDuration
         : isPulseRefPreset ? pulseDuration : isFlipPreset ? 12 : alignDuration ?? refLayout.duration ?? s.duration;
@@ -348,9 +352,10 @@ export const useSceneStore = create<SceneState>((set, get) => {
     set((s) => {
       const next = projectActive(s.tracks, id);
       const tr = s.tracks.find((t) => t.id === id);
-      if (tr && tr.kind !== 'text' && templates[tr.templateId]?.meta.engine === 'align') {
-        const rawId = tr.templateId.startsWith('align:') ? tr.templateId.slice(6) : tr.templateId;
-        return { ...next, effects: mergeAlignTemplateEffects(s.effects, alignTemplateById(rawId)) };
+      if (tr && tr.kind !== 'text' && tr.kind !== 'adjustment' && templates[tr.templateId]?.meta.engine === 'align') {
+        const visMedia = s.tracks.filter((t) => t.visible && t.kind !== 'text' && t.kind !== 'adjustment' && t.templateId);
+        const allAlign = visMedia.length > 0 && visMedia.every((t) => templates[t.templateId]?.meta.engine === 'align');
+        return { ...next, effects: mergeAlignTemplateEffects(s.effects, allAlign ? getAlignRawTemplate(tr.templateId) : null) };
       }
       return next;
     }),
@@ -365,8 +370,10 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const track = makeTrack(id, `Layer ${s.tracks.length + 1}`);
       const next = projectActive([...s.tracks, track], track.id);
       if (templates[id]?.meta.engine === 'align') {
-        const rawId = id.startsWith('align:') ? id.slice(6) : id;
-        return { ...next, effects: mergeAlignTemplateEffects(s.effects, alignTemplateById(rawId)) };
+        const nextTracks = [...s.tracks, track];
+        const visMedia = nextTracks.filter((t) => t.visible && t.kind !== 'text' && t.kind !== 'adjustment' && t.templateId);
+        const allAlign = visMedia.length > 0 && visMedia.every((t) => templates[t.templateId]?.meta.engine === 'align');
+        return { ...next, effects: mergeAlignTemplateEffects(s.effects, allAlign ? getAlignRawTemplate(id) : null) };
       }
       return next;
     }),

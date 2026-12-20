@@ -2,9 +2,8 @@
 
 import { useState } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
-import { getTemplate } from '@/templates';
+import { getAlignRawTemplate, getTemplate } from '@/templates';
 import { ALIGN_STYLE_PRESETS, type AlignStylePreset } from '@/align/alignEffectsSync';
-import { byId as alignById } from '@/align/templates/registry';
 import CollapsibleSection from './CollapsibleSection';
 
 function PresetThumb({ preset }: { preset: AlignStylePreset }) {
@@ -171,7 +170,7 @@ export default function AlignStylePresetsSection() {
           className="btn full"
           style={{ fontSize: 11 }}
           onClick={() => {
-            const tpl = alignById(rawAlignId);
+            const tpl = getAlignRawTemplate(rawAlignId);
             const asp = tpl?.frame;
             if (asp === '9:16' || asp === '16:9' || asp === '1:1' || asp === '4:5' || asp === '4:3' || asp === '3:4') {
               setAspect(asp);

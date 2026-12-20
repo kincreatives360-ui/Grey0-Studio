@@ -1,4 +1,4 @@
-import type { ControlDef, ControlType, LayerTransform, Template, TransformCtx } from '@/lib/types';
+import type { ControlDef, ControlType, LayerTransform, LayerTransform3D, Template, TransformCtx } from '@/lib/types';
 import { DEFAULT_EASING } from '@/lib/easing';
 import { TEMPLATES, CATEGORIES } from './templates/registry';
 import { controlGroups } from './templates/params';
@@ -255,6 +255,80 @@ function buildThumbTransform(t: AlignTpl): Template['transform'] {
   };
 }
 
+function buildAlignTransform3D(t: AlignTpl): Template['transform3d'] {
+  return (frame: number, index: number, count: number, values: Record<string, any>, ctx: TransformCtx): LayerTransform3D => {
+    const scaleWorld = ctx.height * 0.45;
+    if (t.kind === 'flare') {
+      const p = wrap(frame / Math.max(1, ctx.totalFrames), 1);
+      const u = p * Math.max(1, count);
+      const active = Math.floor(u) % Math.max(1, count);
+      const f = u - Math.floor(u);
+      if (index === active) {
+        return { x: -f * ctx.width * 0.45, y: 0, z: 20, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, alpha: 1 - f };
+      }
+      if (index === (active + 1) % Math.max(1, count)) {
+        return { x: (1 - f) * ctx.width * 0.45, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, alpha: f };
+      }
+      return { x: 0, y: 0, z: -400, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 0, alpha: 0 };
+    }
+
+    const p = wrap(frame / Math.max(1, ctx.totalFrames), 1);
+    const n = t.fixedN ? t.n : Math.max(1, Math.round(Number(values.count ?? t.n)));
+    const asp = ctx.width / Math.max(1, ctx.height);
+    const h = t.cardH ?? 0.8;
+    const w = h * (t.aspect || 0.8);
+    const fov = (t.fov || 30) * (Math.PI / 180);
+    const D = 1 / Math.tan(fov / 2);
+    const env: Env = {
+      p,
+      n,
+      asp,
+      w,
+      h,
+      D,
+      rnd: (i, k) => {
+        let x = Math.imul(i * 374761393 + k * 668265263, 1274126177);
+        x ^= x >>> 16;
+        return (x >>> 0) / 4294967296;
+      },
+      ez: ctx.ease,
+      hold: Number(values.hold ?? t.mods?.hold ?? 0.5),
+      vx: asp,
+      vy: 1,
+      m: n,
+      mb: t.step ? 1 : n,
+    };
+
+    try {
+      const L = t.layout(index, values, env) || {};
+      const m = L.m || mat4.model(L.x || 0, L.y || 0, L.z || 0, L.rx || 0, L.ry || 0, L.rz || 0, 1, 1);
+      const tx = L.x !== undefined ? L.x : m[12];
+      const ty = L.y !== undefined ? L.y : m[13];
+      const tz = L.z !== undefined ? L.z : m[14];
+      const sx = Math.hypot(m[0], m[1], m[2]) || 1;
+      const sy = Math.hypot(m[4], m[5], m[6]) || 1;
+      const sz = Math.hypot(m[8], m[9], m[10]) || 1;
+      const rx = L.rx !== undefined ? L.rx : Math.atan2(m[6] / sy, m[10] / sz);
+      const ry = L.ry !== undefined ? L.ry : Math.asin(Math.max(-1, Math.min(1, -m[2] / sx)));
+      const rz = L.rz !== undefined ? L.rz : Math.atan2(m[1] / sx, m[0] / sx);
+      const baseScale = (L.s ?? 1) * (h / 0.8);
+      return {
+        x: Number.isFinite(tx) ? tx * scaleWorld : 0,
+        y: Number.isFinite(ty) ? -ty * scaleWorld : 0,
+        z: Number.isFinite(tz) ? tz * scaleWorld : 0,
+        rotationX: Number.isFinite(rx) ? rx : 0,
+        rotationY: Number.isFinite(ry) ? ry : 0,
+        rotationZ: Number.isFinite(rz) ? -rz : 0,
+        scale: Number.isFinite(baseScale) ? Math.max(0, baseScale) : 1,
+        alpha: clamp01(L.o ?? 1),
+        dim: clamp01(1 - (L.b ?? 1)),
+      };
+    } catch {
+      return { x: 0, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, alpha: 1 };
+    }
+  };
+}
+
 export function buildAlignTemplates(existingIds: Set<string>): Template[] {
   return TEMPLATES.map((t) => {
     const id = existingIds.has(t.id) ? `align:${t.id}` : t.id;
@@ -274,6 +348,7 @@ export function buildAlignTemplates(existingIds: Set<string>): Template[] {
       },
       controls: buildControlsForAlignTemplate(t),
       transform: buildThumbTransform(t),
+      transform3d: buildAlignTransform3D(t),
     } satisfies Template;
   });
 }

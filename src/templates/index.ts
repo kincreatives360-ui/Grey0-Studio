@@ -70,6 +70,7 @@ import { carouselsAndSlidersTemplates } from './horizonx/carouselsAndSliders';
 import { ringsWheelsAndEntrancesTemplates } from './horizonx/ringsWheelsAndEntrances';
 import { clothTemplates } from './cloth';
 import { buildAlignTemplates } from '@/align/alignTemplateAdapter';
+import { byIdOrNull as alignByIdOrNull } from '@/align/templates/registry';
 
 
 // The reference's complete "3D & Perspective" shelf (12 templates).
@@ -299,6 +300,15 @@ export const templateGroups: { group: string; items: Template[] }[] = (() => {
 
 export function getTemplate(id: string): Template {
   return templates[id] ?? templates[carousel.meta.id] ?? carousel;
+}
+
+export function hasTemplate(id: string): boolean {
+  return id in templates;
+}
+
+export function getAlignRawTemplate(id: string) {
+  const rawId = id.startsWith('align:') ? id.slice(6) : id;
+  return alignByIdOrNull(rawId);
 }
 
 // Build the initial value bag from a template's declared defaults.

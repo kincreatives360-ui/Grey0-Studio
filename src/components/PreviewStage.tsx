@@ -23,23 +23,17 @@ function cardSelectionId(hit: CardSlotBounds): string {
  * Otherwise, PixiJS (SceneRenderer) is used.
  */
 export function resolveStageEngine(tracks: MotionTrack[]): 'align' | 'webgl' | 'pixi' {
-  const visible = tracks.filter((track) => track.visible);
-  const hasAlign = visible.some(
-    (track) =>
-      track.kind !== 'text' &&
-      track.templateId &&
-      getTemplate(track.templateId).meta.engine === 'align',
+  const mediaTracks = tracks.filter(
+    (track) => track.visible && track.kind !== 'text' && track.kind !== 'adjustment' && track.templateId,
   );
-  if (hasAlign) {
+  if (mediaTracks.length > 0 && mediaTracks.every((track) => getTemplate(track.templateId).meta.engine === 'align')) {
     return 'align';
   }
-  const hasWebgl = visible.some(
-    (track) =>
-      track.kind !== 'text' &&
-      track.templateId &&
-      getTemplate(track.templateId).meta.engine === 'webgl',
-  );
-  if (hasWebgl) {
+  const has3dOrMixedAlign = mediaTracks.some((track) => {
+    const eng = getTemplate(track.templateId).meta.engine;
+    return eng === 'webgl' || eng === 'align';
+  });
+  if (has3dOrMixedAlign) {
     return 'webgl';
   }
   return 'pixi';

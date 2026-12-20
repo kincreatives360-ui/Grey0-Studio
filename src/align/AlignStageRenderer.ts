@@ -19,7 +19,7 @@ import { flareDuration } from './engine/flare';
 import { defaults as alignDefaults } from './templates/params';
 import { newProject } from './state/defaults';
 import type { Aspect, FrameDescriptor, MediaItem, ProjectState, StyleTree } from './state/types';
-import { byId } from './templates/registry';
+import { byId, byIdOrNull } from './templates/registry';
 import { applyEffectsTabToAlignStyle, isTemplateSeededEffect } from './alignEffectsSync';
 import { setMediaChangeListener, setVideosPlaying, seekVideoForExport } from './media/mediaSource';
 import { setUrl } from './media/objectUrls';
@@ -326,7 +326,8 @@ export class AlignStageRenderer implements IRenderer {
 
     const morph = resolveMorphWindow(activeTrack, frame, totalFramesForActive);
     const targetTrack = morph ? s.tracks.find((tr) => tr.id === morph.targetTrackId) : undefined;
-    if (morph && targetTrack && targetTrack.templateId?.startsWith('align:')) {
+    const targetAlignTpl = targetTrack ? byIdOrNull(alignTemplateIdFromKin(targetTrack.templateId)) : null;
+    if (morph && targetTrack && targetAlignTpl) {
       const { state: targetState, clipTime: targetClipTime } = this.buildProjectState(s, targetTrack, targetTrack.inFrame);
       const targetDesc = buildFrame(targetState, targetClipTime, rw, rh, { rate: 1, resBoost: this.captureScale });
       const cardCount = Math.min(desc.cards.length, targetDesc.cards.length);
