@@ -27,6 +27,7 @@ import { globeRefVariants } from './globeRef';
 import { coilVariants } from './spiralRef';
 import { ringRefVariants, carousel3dRefVariants } from './ring3dRef';
 import { k95HeroTemplates } from './k95Hero';
+import { martinHelixTemplate } from './martinHelix';
 import { spiralVariants } from './spiral';
 import { spiralImagesVariants } from './spiralImages';
 import { tourVariants } from './tour';
@@ -100,6 +101,7 @@ const rawTemplateList: Template[] = [
   ...carouselVariants,
   ...carousel3dCodropsVariants,
   ...k95HeroTemplates,
+  martinHelixTemplate,
   ...Object.values(unwovenVariants),
   ...carouselRefVariants,
   ...arcVariants,
