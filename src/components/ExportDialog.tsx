@@ -236,10 +236,12 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     const s = store.getState();
     s.setPlaying(false);
     const prevBg = s.background;
+    const wasSafeArea = s.safeArea;
     setPhase('capturing');
     setErr('');
     const useAlpha = imgAlpha && imgFmt !== 'jpeg';
     try {
+      if (wasSafeArea) s.toggleSafeArea();
       if (useAlpha && prevBg.source !== 'transparent') {
         s.setBackground({ source: 'transparent' });
       }
@@ -268,6 +270,9 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
       setErr(String(e?.message ?? e));
       setPhase('error');
     } finally {
+      if (wasSafeArea && !store.getState().safeArea) {
+        s.toggleSafeArea();
+      }
       if (useAlpha && prevBg.source !== 'transparent') {
         s.setBackground({ source: prevBg.source });
       }
@@ -309,9 +314,11 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
       const origFps = s.fps;
       const origFrame = s.frame;
       const prevBgSource = s.background.source;
+      const wasSafeArea = s.safeArea;
       setCaptured(0);
       setPhase('preparing');
       try {
+        if (wasSafeArea) s.toggleSafeArea();
         if (useAlpha && prevBgSource !== 'transparent') {
           s.setBackground({ source: 'transparent' });
         }
@@ -321,6 +328,9 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         s.setFps(targetFps);
         return await encode();
       } finally {
+        if (wasSafeArea && !store.getState().safeArea) {
+          s.toggleSafeArea();
+        }
         if (useAlpha && prevBgSource !== 'transparent') {
           s.setBackground({ source: prevBgSource });
         }

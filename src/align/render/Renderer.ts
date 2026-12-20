@@ -490,6 +490,7 @@ export class Renderer {
           gl.useProgram(prog.p);
           gl.bindVertexArray(this.full);
           this.bindTex(0, read.tex);
+          gl.generateMipmap(gl.TEXTURE_2D);
           this.u(prog, 'uScene', { i: 0 });
           this.u(prog, 'uInput', { i: 0 });
           this.u(prog, 'uTexture', { i: 0 });
@@ -596,6 +597,7 @@ export class Renderer {
         gl.useProgram(prog.p);
         gl.bindVertexArray(this.full);
         this.bindTex(0, read.tex);
+        gl.generateMipmap(gl.TEXTURE_2D);
         this.u(prog, 'uTexture', { i: 0 });
         this.u(prog, 'uResolution', [W, H]);
         this.u(prog, 'uTime', pass.time);

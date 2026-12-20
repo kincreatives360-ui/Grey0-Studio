@@ -151,9 +151,9 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
             key: '_letterSpacing',
             label: 'Tracking',
             type: 'slider',
-            min: -20,
-            max: 80,
-            step: 0.5,
+            min: -60,
+            max: 300,
+            step: 1,
             default: 0,
             unit: 'px',
           }}

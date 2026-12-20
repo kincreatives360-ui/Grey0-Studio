@@ -776,7 +776,7 @@ export class SceneRenderer {
       const def = getEffect(e.effectId);
       if (!def) continue;
       try {
-        applyPixiUniforms(pixiFiltersFor(def, e.instanceId), def, e.values, ctx);
+        applyPixiUniforms(pixiFiltersFor(def, e.instanceId), def, { ...effectDefaults(def.meta.id), ...e.values }, ctx);
       } catch { /* a bad uniform must not take the scene down either */ }
     }
   }
@@ -1816,10 +1816,19 @@ export class SceneRenderer {
           scaleX = sc;
           scaleY = sc;
         }
-        slot.sprite.position.set(0, 0);
-        slot.sprite.scale.set(scaleX, scaleY);
-        slot.sprite.rotation = 0;
-        slot.sprite.alpha = 1;
+        const imgTrackDurSec = time.localTotal / Math.max(1, s.fps);
+        const imgTrackLinSec = (time.linearFrame ?? 0) / Math.max(1, s.fps);
+        let imgT = { x: 0, y: 0, scale: 1, rotation: 0, alpha: 1, depth: 0 };
+        if (track.entrance && track.entrance.preset !== 'none') {
+          imgT = applyEntrance2D(imgT, track.entrance, 0, 1, imgTrackLinSec, imgTrackDurSec);
+        }
+        if (track.exit && track.exit.preset !== 'none') {
+          imgT = applyExit2D(imgT, track.exit, 0, 1, imgTrackLinSec, imgTrackDurSec);
+        }
+        slot.sprite.position.set(imgT.x, imgT.y);
+        slot.sprite.scale.set(scaleX * imgT.scale, scaleY * imgT.scale);
+        slot.sprite.rotation = imgT.rotation;
+        slot.sprite.alpha = imgT.alpha;
         this.applyMask(slot, kfState.cornerRadius ?? track.cornerRadius ?? 0, true, null);
         if (rt.container.alpha > 0.05) {
           const trackScale = kfState.transform.scale ?? 1;

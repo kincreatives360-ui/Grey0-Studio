@@ -1,8 +1,9 @@
 import type { CardSlotBounds, IRenderer } from '@/lib/rendererTypes';
+import type { LayerTransform3D } from '@/lib/types';
 import { getLivePreviewScale } from '@/lib/renderer3d/helpers';
 import { useSceneStore } from '@/store/useSceneStore';
 import type { SceneState } from '@/store/sceneTypes';
-import { DEFAULT_KINETIC_SETTINGS, applyEntrance2D, applyExit2D, resolveTrackKeyframeState, resolveTrackTime, type MotionTrack } from '@/lib/tracks';
+import { DEFAULT_KINETIC_SETTINGS, applyEntrance2D, applyEntrance3D, applyExit2D, applyExit3D, resolveTrackKeyframeState, resolveTrackTime, type MotionTrack } from '@/lib/tracks';
 import { resolveEasing } from '@/lib/easing';
 import { layoutKineticUnits } from '@/lib/textLayout';
 import { applyKineticModifiers, sampleTextCharacter } from '@/lib/textCharacterAnimations';
@@ -322,41 +323,99 @@ export class AlignStageRenderer implements IRenderer {
     ));
     const pxToWorld = (2 * camDist * Math.tan(desc.camera.fov * 0.5)) / Math.max(1, s.height);
 
-    for (let i = 0; i < desc.cards.length; i++) {
-      const card = desc.cards[i];
-      const asset = assetById.get(card.face.key);
-      if (!asset) continue;
+    const activeTime = resolveTrackTime(activeTrack, frame, Math.max(1, Math.round(s.duration * s.fps)));
+    const activeKf = resolveTrackKeyframeState(activeTrack, frame, Math.max(1, Math.round(s.duration * s.fps)));
+    if (!activeTime.active) {
+      desc.cards = [];
+    }
+    const trackDurSec = activeTime.localTotal / Math.max(1, s.fps);
+    const trackLinSec = (activeTime.linearFrame ?? 0) / Math.max(1, s.fps);
+    const hasCardEnt = Boolean(activeTrack.entrance && activeTrack.entrance.preset !== 'none');
+    const hasCardExit = Boolean(activeTrack.exit && activeTrack.exit.preset !== 'none');
+    const layerOpacity = Math.max(0, Math.min(1, activeKf.opacity * activeTime.envelope));
+    const layerScale = activeKf.transform.scale ?? 1;
+    const layerRotRad = ((-activeKf.transform.rotation || 0) * Math.PI) / 180;
+    const layerDx = (activeKf.transform.x ?? 0) * pxToWorld;
+    const layerDy = -(activeKf.transform.y ?? 0) * pxToWorld;
+    const totalCards = desc.cards.length;
 
-      if (asset.crop) {
-        card.face.crop = asset.crop;
-      }
-      if (asset.cardRatio && asset.cardRatio !== 'auto') {
-        const ratio = CARD_SHAPES[asset.cardRatio] ?? parseCardShape(asset.cardRatio);
-        if (ratio !== null && ratio > 0) {
-          const area = card.w * card.h;
-          card.h = Math.sqrt(area / ratio);
-          card.w = card.h * ratio;
-          card.face.aspect = ratio;
+    for (let i = 0; i < totalCards; i++) {
+      const card = desc.cards[i];
+      card.opacity *= layerOpacity;
+      const asset = assetById.get(card.face.key);
+      if (asset) {
+        if (asset.crop) {
+          card.face.crop = asset.crop;
+        }
+        if (asset.cardRatio && asset.cardRatio !== 'auto') {
+          const ratio = CARD_SHAPES[asset.cardRatio] ?? parseCardShape(asset.cardRatio);
+          if (ratio !== null && ratio > 0) {
+            const area = card.w * card.h;
+            card.h = Math.sqrt(area / ratio);
+            card.w = card.h * ratio;
+            card.face.aspect = ratio;
+          }
+        }
+        if (asset.cornerRadius !== undefined) {
+          card.radius = (asset.cornerRadius / 100) * Math.min(card.w, card.h);
+        }
+        if (asset.opacity !== undefined) {
+          card.opacity *= Math.max(0, Math.min(1, asset.opacity / 100));
+        }
+        const cardScale = (asset.scale ?? 100) / 100;
+        const cardRot = asset.rotation ?? 0;
+        const ox = (asset.offsetX ?? 0) * pxToWorld;
+        const oy = -(asset.offsetY ?? 0) * pxToWorld;
+        if (cardScale !== 1) {
+          card.m = mat4.mul(card.m, mat4.scaling(cardScale, cardScale, 1));
+        }
+        if (cardRot !== 0) {
+          card.m = mat4.mul(card.m, mat4.rotZ((-cardRot * Math.PI) / 180));
+        }
+        if (ox !== 0 || oy !== 0) {
+          card.m = mat4.mul(mat4.translation(ox, oy, 0), card.m);
         }
       }
-      if (asset.cornerRadius !== undefined) {
-        card.radius = (asset.cornerRadius / 100) * Math.min(card.w, card.h);
+
+      if (hasCardEnt || hasCardExit) {
+        let t3d: LayerTransform3D = {
+          x: 0,
+          y: 0,
+          z: 0,
+          scale: 1,
+          alpha: card.opacity,
+          rotationX: 0,
+          rotationY: 0,
+          rotationZ: 0,
+          bend: card.bend,
+        };
+        if (hasCardEnt) {
+          t3d = applyEntrance3D(t3d, activeTrack.entrance!, i, totalCards, trackLinSec, trackDurSec);
+        }
+        if (hasCardExit) {
+          t3d = applyExit3D(t3d, activeTrack.exit!, i, totalCards, trackLinSec, trackDurSec);
+        }
+        card.opacity = Math.max(0, Math.min(1, t3d.alpha));
+        if (t3d.bend !== undefined) card.bend = t3d.bend;
+        if (t3d.scale !== 1) {
+          card.m = mat4.mul(card.m, mat4.scaling(t3d.scale, t3d.scale, 1));
+        }
+        if (t3d.rotationX) card.m = mat4.mul(card.m, mat4.rotX(t3d.rotationX));
+        if (t3d.rotationY) card.m = mat4.mul(card.m, mat4.rotY(t3d.rotationY));
+        if (t3d.rotationZ) card.m = mat4.mul(card.m, mat4.rotZ(t3d.rotationZ));
+        if (t3d.x || t3d.y || t3d.z) {
+          card.m = mat4.mul(mat4.translation(t3d.x * pxToWorld, -t3d.y * pxToWorld, t3d.z * pxToWorld), card.m);
+        }
       }
-      if (asset.opacity !== undefined) {
-        card.opacity *= Math.max(0, Math.min(1, asset.opacity / 100));
+
+      if (layerScale !== 1) {
+        card.m = mat4.mul(mat4.scaling(layerScale, layerScale, 1), card.m);
       }
-      const cardScale = (asset.scale ?? 100) / 100;
-      const cardRot = asset.rotation ?? 0;
-      const ox = (asset.offsetX ?? 0) * pxToWorld;
-      const oy = -(asset.offsetY ?? 0) * pxToWorld;
-      if (cardScale !== 1) {
-        card.m = mat4.mul(card.m, mat4.scaling(cardScale, cardScale, 1));
+      if (layerRotRad !== 0) {
+        card.m = mat4.mul(mat4.rotZ(layerRotRad), card.m);
       }
-      if (cardRot !== 0) {
-        card.m = mat4.mul(card.m, mat4.rotZ((-cardRot * Math.PI) / 180));
-      }
-      if (ox !== 0 || oy !== 0) {
-        card.m = mat4.mul(mat4.translation(ox, oy, 0), card.m);
+      if (layerDx !== 0 || layerDy !== 0) {
+        card.m = mat4.mul(mat4.translation(layerDx, layerDy, 0), card.m);
       }
     }
 
@@ -407,13 +466,14 @@ export class AlignStageRenderer implements IRenderer {
       const def = getEffect(active.effectId);
       if (!def) continue;
       const passes = passesOf(def);
+      const mergedVals = { ...effectDefaults(def.meta.id), ...active.values };
       for (let i = 0; i < passes.length; i++) {
         const pass = passes[i];
         fxPasses.push({
           key: `${def.meta.id}#${i}`,
           fragment: webgl2Fragment(def, pass),
           time: fxCtx.time,
-          uniforms: pass.uniforms(active.values, fxCtx),
+          uniforms: pass.uniforms(mergedVals, fxCtx),
         });
       }
     }
@@ -567,11 +627,8 @@ export class AlignStageRenderer implements IRenderer {
     this.bgImageSig = sig;
     const gen = ++this.bgImageGen;
 
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = url;
-    img.decode().then(() => {
-      if (this.destroyed || !this.ready || !this.renderer || gen !== this.bgImageGen) return;
+    const paintBgImg = (img: HTMLImageElement) => {
+      if (this.destroyed || !this.ready || !this.renderer) return;
       if (!img.naturalWidth || !img.naturalHeight) return;
       if (!this.bgImageCanvas) this.bgImageCanvas = document.createElement('canvas');
       const canvas = this.bgImageCanvas;
@@ -609,6 +666,23 @@ export class AlignStageRenderer implements IRenderer {
       g.restore();
 
       this.renderer.setBgImage(canvas);
+    };
+
+    let cachedImg = this.imageLayerCache.get(url);
+    if (!cachedImg) {
+      cachedImg = new Image();
+      cachedImg.crossOrigin = 'anonymous';
+      cachedImg.src = url;
+      this.imageLayerCache.set(url, cachedImg);
+    }
+    if (cachedImg.complete && cachedImg.naturalWidth > 0) {
+      paintBgImg(cachedImg);
+      return;
+    }
+
+    cachedImg.decode().then(() => {
+      if (gen !== this.bgImageGen) return;
+      paintBgImg(cachedImg!);
       this.onDirty?.();
     }).catch(() => {});
   }

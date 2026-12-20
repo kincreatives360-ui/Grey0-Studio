@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getTemplate, layerCountFor } from '@/templates';
 import { useSceneStore } from '@/store/useSceneStore';
-import { getEffect } from '@/effects';
+import { getEffect, effectDefaults } from '@/effects';
 import { applyThreeUniforms, createThreeMaterialCache, disposeThreeMaterials, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
 import { resolveEasing } from '@/lib/easing';
 import { assetIndexForSlot, clamp, hash2, lerp } from '@/lib/motion';
@@ -2746,16 +2746,34 @@ export class SceneRenderer3D implements IRenderer {
       this.syncImageTrack({ ...track, cornerRadius: corner }, rt, s);
     }
     const layerAlpha = clamp(kfState.opacity, 0, 1) * time.envelope;
-    rt.opacity = layerAlpha;
+    const trackDurationSec = time.localTotal / Math.max(1, s.fps);
+    const trackLinearSec = (time.linearFrame ?? 0) / Math.max(1, s.fps);
+    let t3d: LayerTransform3D = {
+      x: kfState.transform.x,
+      y: kfState.transform.y,
+      z: 0,
+      scale: kfState.transform.scale,
+      alpha: layerAlpha,
+      rotationX: 0,
+      rotationY: 0,
+      rotationZ: -(kfState.transform.rotation * Math.PI) / 180,
+    };
+    if (track.entrance && track.entrance.preset !== 'none') {
+      t3d = applyEntrance3D(t3d, track.entrance, 0, 1, trackLinearSec, trackDurationSec);
+    }
+    if (track.exit && track.exit.preset !== 'none') {
+      t3d = applyExit3D(t3d, track.exit, 0, 1, trackLinearSec, trackDurationSec);
+    }
+    rt.opacity = t3d.alpha;
     rt.blend = track.blend;
-    rt.group.position.set(kfState.transform.x, -kfState.transform.y, 0);
-    rt.group.scale.setScalar(kfState.transform.scale);
-    rt.group.rotation.set(0, 0, -(kfState.transform.rotation * Math.PI) / 180);
+    rt.group.position.set(t3d.x, -t3d.y, t3d.z);
+    rt.group.scale.setScalar(t3d.scale);
+    rt.group.rotation.set(t3d.rotationX ?? 0, t3d.rotationY ?? 0, t3d.rotationZ ?? 0);
     const bounds = rt.textContentBounds ?? { width: 480, height: 480 };
     rt.textMesh.scale.set(bounds.width, bounds.height, 1);
     const mat = rt.textMesh.material as THREE.MeshBasicMaterial;
     mat.opacity = 1;
-    rt.textMesh.visible = layerAlpha > 0.001;
+    rt.textMesh.visible = t3d.alpha > 0.001;
   }
 
   private syncTextTrack(track: MotionTrack, rt: TrackRT3D, _s: SceneState) {
@@ -3470,7 +3488,7 @@ export class SceneRenderer3D implements IRenderer {
           const materiais = threeMaterialsFor(def, active.instanceId, this.fxMaterials);
           for (let i = 0; i < materiais.length; i++) {
             const material = materiais[i];
-            applyThreeUniforms(material, def, active.values, fxCtx, i);
+            applyThreeUniforms(material, def, { ...effectDefaults(def.meta.id), ...active.values }, fxCtx, i);
             material.uniforms.map.value = read.texture;
             this.fxQuad.material = material;
             this.renderer.setRenderTarget(write);
