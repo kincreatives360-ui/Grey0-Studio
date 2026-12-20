@@ -56,6 +56,8 @@ export class Renderer {
   label: WebGLTexture;
   labelOn: boolean;
   white: WebGLTexture;
+  private bgImageTex: WebGLTexture | null = null;
+  private bgImageOn = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -355,6 +357,16 @@ export class Renderer {
     if (mips) gl.generateMipmap(gl.TEXTURE_2D);
   }
 
+  setBgImage(src: TexImageSource | null): void {
+    if (!src) {
+      this.bgImageOn = false;
+      return;
+    }
+    if (!this.bgImageTex) this.bgImageTex = this.texture();
+    this.upload(this.bgImageTex, src, false);
+    this.bgImageOn = true;
+  }
+
   evict(): void {
     const list = [...this.faces.entries()].sort((a, b) => a[1].used - b[1].used);
     for (const [k, e] of list.slice(0, 40)) {
@@ -411,7 +423,7 @@ export class Renderer {
   }
 
   /** Main render entry point. */
-  render(desc: FrameDescriptor, out: FramebufferEntry | null = null, postEffects?: PostEffectPass[]): void {
+  render(desc: FrameDescriptor, out: FramebufferEntry | null = null, postEffects?: PostEffectPass[], bgPasses?: PostEffectPass[]): void {
     const gl = this.gl;
     if (gl.isContextLost()) return;
     const { W, H } = desc;
@@ -445,21 +457,74 @@ export class Renderer {
     // Background
     const b = desc.bg;
     if (b && !b.transparent) {
-      const P = this.progs.bg;
-      gl.useProgram(P.p);
-      gl.bindVertexArray(this.full);
-      this.u(P, 'uRes', [W, H]);
-      this.u(P, 'uMode', { i: b.mode });
-      this.u(P, 'uC0', b.c[0]);
-      this.u(P, 'uC1', b.c[1] || [0, 0, 0]);
-      this.u(P, 'uC2', b.c[2] || [0, 0, 0]);
-      this.u(P, 'uC3', b.c[3] || [0, 0, 0]);
-      this.u(P, 'uPhase', b.phase);
-      this.u(P, 'uCycles', b.cycles);
-      this.u(P, 'uScale', b.scale);
-      this.u(P, 'uAngle', b.angle);
-      this.u(P, 'uAmt', b.amt);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (bgPasses && bgPasses.length > 0) {
+        const bgSrc = this.target('bgSrc', W, H);
+        const bgDst = this.target('bgDst', W, H);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bgSrc.fbo);
+        gl.viewport(0, 0, W, H);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        let read = bgSrc;
+        let write = bgDst;
+        for (let i = 0; i < bgPasses.length; i++) {
+          const pass = bgPasses[i];
+          let prog = this.fxProgs.get(pass.key);
+          if (!prog) {
+            try {
+              prog = this.program(VS_FULL, pass.fragment);
+              const loc = gl.getAttribLocation(prog.p, 'aPos');
+              if (loc >= 0) {
+                gl.bindVertexArray(this.full);
+                gl.bindBuffer(gl.ARRAY_BUFFER, this.fullVbo);
+                gl.enableVertexAttribArray(loc);
+                gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+              }
+              this.fxProgs.set(pass.key, prog);
+            } catch {
+              continue;
+            }
+          }
+          const isLast = i === bgPasses.length - 1;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? scene.fbo : write.fbo);
+          gl.viewport(0, 0, W, H);
+          gl.useProgram(prog.p);
+          gl.bindVertexArray(this.full);
+          this.bindTex(0, read.tex);
+          this.u(prog, 'uScene', { i: 0 });
+          this.u(prog, 'uInput', { i: 0 });
+          this.u(prog, 'uTexture', { i: 0 });
+          this.u(prog, 'uRes', [W, H]);
+          this.u(prog, 'uResolution', [W, H]);
+          this.u(prog, 'uTime', pass.time);
+          for (const k in pass.uniforms) this.u(prog, k, pass.uniforms[k]);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          const tmp = read; read = write; write = tmp;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fbo);
+      } else {
+        const P = this.progs.bg;
+        gl.useProgram(P.p);
+        gl.bindVertexArray(this.full);
+        this.u(P, 'uRes', [W, H]);
+        this.u(P, 'uMode', { i: b.mode });
+        this.u(P, 'uC0', b.c[0]);
+        this.u(P, 'uC1', b.c[1] || [0, 0, 0]);
+        this.u(P, 'uC2', b.c[2] || [0, 0, 0]);
+        this.u(P, 'uC3', b.c[3] || [0, 0, 0]);
+        this.u(P, 'uPhase', b.phase);
+        this.u(P, 'uCycles', b.cycles);
+        this.u(P, 'uScale', b.scale);
+        this.u(P, 'uAngle', b.angle);
+        this.u(P, 'uAmt', b.amt);
+        if (this.bgImageOn && this.bgImageTex) {
+          this.bindTex(0, this.bgImageTex);
+          this.u(P, 'uBgTex', { i: 0 });
+          this.u(P, 'uBgTexOn', 1);
+        } else {
+          this.u(P, 'uBgTexOn', 0);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
     }
 
     gl.enable(gl.BLEND);
@@ -714,6 +779,10 @@ export class Renderer {
     this.targets.clear();
     gl.deleteTexture(this.label);
     gl.deleteTexture(this.white);
+    if (this.bgImageTex) {
+      gl.deleteTexture(this.bgImageTex);
+      this.bgImageTex = null;
+    }
     this.buffers.forEach(b => gl.deleteBuffer(b));
     this.buffers = [];
     gl.deleteVertexArray(this.full);

@@ -6,6 +6,8 @@ uniform vec2 uRes;
 uniform int uMode;
 uniform vec3 uC0, uC1, uC2, uC3;
 uniform float uPhase, uCycles, uScale, uAngle, uAmt;
+uniform sampler2D uBgTex;
+uniform int uBgTexOn;
 out vec4 o;
 ${COMMON}
 const float TAU = 6.2831853;
@@ -64,6 +66,10 @@ void main(){
     float v = wave(p * 3. * uScale, A) + wave(p.yx * 2.3 * uScale + 1.3, -A + 1.) + wave(p * 4.1 * uScale - 2., A * 2.);
     v /= 3.;
     c = mix(mix(uC0, uC1, smoothstep(.2, .55, v)), uC2, smoothstep(.55, .85, v));
+  }
+  if (uBgTexOn == 1) {
+    vec4 bgSample = texture(uBgTex, vec2(uv.x, 1.0 - uv.y));
+    c = mix(c, bgSample.rgb, bgSample.a);
   }
   c += (hash12(gl_FragCoord.xy) - .5) / 255.;
   o = vec4(c, 1.);

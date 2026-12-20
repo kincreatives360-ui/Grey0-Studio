@@ -3,8 +3,9 @@ import { getLivePreviewScale } from '@/lib/renderer3d/helpers';
 import { useSceneStore } from '@/store/useSceneStore';
 import type { SceneState } from '@/store/sceneTypes';
 import { resolveTrackKeyframeState, resolveTrackTime, type MotionTrack } from '@/lib/tracks';
-import { getEffect } from '@/effects';
+import { getEffect, effectDefaults } from '@/effects';
 import { passesOf, webgl2Fragment } from '@/effects/adapters/glsl';
+import { advancedRasterSize, gradientRasterMaxEdge, gradientSignature, normalizeGradientSpec, paintGradientCanvas } from '@/lib/gradient';
 import { Renderer, type PostEffectPass } from './render/Renderer';
 import { buildFrame } from './engine/buildFrame';
 import { durationRef } from './engine/timing';
@@ -65,6 +66,11 @@ export class AlignStageRenderer implements IRenderer {
   private lastTrackId = '';
   private lastAssetIds: string[] = [];
   private labelCanvas: HTMLCanvasElement | null = null;
+  private bgImageSig = '';
+  private bgImageGen = 0;
+  private bgImageCanvas: HTMLCanvasElement | null = null;
+  private logoUrl = '';
+  private logoImg: HTMLImageElement | null = null;
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
     if (this.destroyed) return;
@@ -129,15 +135,13 @@ export class AlignStageRenderer implements IRenderer {
     state.style = mergeStyle(state.style, tpl.style);
 
     // Apply scene background if template doesn't force its own
-    if (v.alignBgMode !== undefined) {
+    if (s.background.source === 'transparent') {
+      state.style.bg.transparent = true;
+    } else if (v.alignBgMode !== undefined) {
       state.style.bg.mode = v.alignBgMode;
-    } else if (!tpl.style?.bg) {
-      if (s.background.source === 'transparent') {
-        state.style.bg.transparent = true;
-      } else if (s.background.source === 'color' && s.background.color) {
-        state.style.bg.mode = 'solid';
-        state.style.bg.c = [s.background.color, s.background.color, s.background.color, s.background.color];
-      }
+    } else if (s.background.source === 'color' && s.background.color && (!tpl.style?.bg || s.background.color.toLowerCase() !== '#ffffff')) {
+      state.style.bg.mode = 'solid';
+      state.style.bg.c = [s.background.color, s.background.color, s.background.color, s.background.color];
     }
 
     // Apply Align style overrides from track values
@@ -357,8 +361,9 @@ export class AlignStageRenderer implements IRenderer {
     this.lastAssetIds = desc.cards.map((c) => c.face.key);
 
     const tpl = byId(state.templateId);
-    const hasTextOverlay = this.syncTextOverlay(s, frame, rw, rh);
-    if (hasTextOverlay && this.labelCanvas) {
+    this.syncBackgroundImage(s, frame, rw, rh);
+    const hasHudOverlay = this.syncTextOverlay(s, frame, rw, rh);
+    if (hasHudOverlay && this.labelCanvas) {
       this.renderer.setLabels(this.labelCanvas);
       desc.post.labels = true;
     } else if (!tpl.style?.labels?.on) {
@@ -367,6 +372,24 @@ export class AlignStageRenderer implements IRenderer {
 
     const totalFramesForFx = Math.max(1, Math.round(s.duration * s.fps));
     const fxCtx = { width: rw, height: rh, time: frame / Math.max(1, s.fps) };
+    const bgPasses: PostEffectPass[] = [];
+    if (s.background.source === 'shader') {
+      const shaderId = s.background.shaderId || 'rb-aurora';
+      const bgDef = getEffect(shaderId);
+      if (bgDef) {
+        const passes = passesOf(bgDef);
+        const vals = { ...effectDefaults(shaderId), ...(s.background.shaderValues ?? {}), mix: 100, blend: 'Mix', area: 'Full frame' };
+        for (let i = 0; i < passes.length; i++) {
+          const pass = passes[i];
+          bgPasses.push({
+            key: `__bg_shader__${bgDef.meta.id}#${i}`,
+            fragment: webgl2Fragment(bgDef, pass),
+            time: fxCtx.time,
+            uniforms: pass.uniforms(vals, fxCtx),
+          });
+        }
+      }
+    }
     const fxPasses: PostEffectPass[] = [];
     for (const active of s.effects) {
       if (!active.enabled) continue;
@@ -390,7 +413,7 @@ export class AlignStageRenderer implements IRenderer {
         });
       }
     }
-    this.renderer.render(desc, null, fxPasses);
+    this.renderer.render(desc, null, fxPasses, bgPasses);
   }
 
   hitTestCard(x: number, y: number): CardSlotBounds | null {
@@ -464,12 +487,153 @@ export class AlignStageRenderer implements IRenderer {
     };
   }
 
+  private syncBackgroundImage(s: SceneState, frame: number, rw: number, rh: number): void {
+    if (!this.renderer) return;
+    const bg = s.background;
+    const rawAlpha = bg.source === 'transparent' ? 0 : (bg.alpha ?? 100);
+    const alphaPct = (rawAlpha > 0 && rawAlpha <= 1) ? rawAlpha * 100 : rawAlpha;
+    const bgAlpha = Math.max(0, Math.min(1, alphaPct / 100));
+
+    if (bgAlpha === 0 || bg.source === 'transparent' || bg.source === 'shader') {
+      if (this.bgImageSig !== '') {
+        this.bgImageSig = '';
+        this.bgImageGen++;
+      }
+      this.renderer.setBgImage(null);
+      return;
+    }
+
+    // Color gradient or noise canvas
+    if (bg.source === 'color' && (bg.gradient || (bg.noise ?? 0) > 0)) {
+      const spec = bg.gradient
+        ? normalizeGradientSpec(bg.gradientSpec, bg.color, bg.color2)
+        : normalizeGradientSpec(
+            { mode: 'basic', shape: 'linear', noise: bg.noise ?? 0 },
+            bg.color,
+            bg.color,
+          );
+      const phase = ((frame / Math.max(1, s.duration * s.fps)) % 1 + 1) % 1;
+      const [gw, gh] = advancedRasterSize(rw, rh, gradientRasterMaxEdge(spec));
+      const sig = `grad|${gw}x${gh}|${gradientSignature(spec, phase)}|${bgAlpha.toFixed(3)}`;
+      if (sig === this.bgImageSig) return;
+      this.bgImageSig = sig;
+      this.bgImageGen++;
+      if (!this.bgImageCanvas) this.bgImageCanvas = document.createElement('canvas');
+      const canvas = this.bgImageCanvas;
+      canvas.width = gw;
+      canvas.height = gh;
+      paintGradientCanvas(canvas, spec, gw, gh, phase);
+      if (bgAlpha < 1) {
+        const g = canvas.getContext('2d');
+        if (g) {
+          g.globalCompositeOperation = 'destination-in';
+          g.fillStyle = `rgba(0,0,0,${bgAlpha})`;
+          g.fillRect(0, 0, gw, gh);
+          g.globalCompositeOperation = 'source-over';
+        }
+      }
+      this.renderer.setBgImage(canvas);
+      return;
+    }
+
+    let url: string | null = null;
+    if (bg.source === 'image' && bg.imageUrl) {
+      url = bg.imageUrl;
+    } else if (bg.source === 'card') {
+      const active = s.tracks.find((t) => t.id === s.activeTrackId) ?? s.tracks.find((t) => t.visible);
+      const candidate = active && active.assetIds.length > 0
+        ? active.assetIds.map((id) => s.assets.find((a) => a.id === id)).find((a) => a?.visible && a.url && !isVideoSource(a.url, a.kind))
+        : s.assets.find((a) => a.visible && a.url && !isVideoSource(a.url, a.kind));
+      url = candidate?.url ?? null;
+    }
+
+    if (!url) {
+      if (this.bgImageSig !== '') {
+        this.bgImageSig = '';
+        this.bgImageGen++;
+      }
+      this.renderer.setBgImage(null);
+      return;
+    }
+
+    const blur = Math.max(0, bg.blur ?? 0);
+    const fitMode = bg.imageFit ?? 'fit';
+    const sig = `${url}|${rw}x${rh}|${blur}|${fitMode}|${bgAlpha.toFixed(3)}`;
+    if (sig === this.bgImageSig) return;
+    this.bgImageSig = sig;
+    const gen = ++this.bgImageGen;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = url;
+    img.decode().then(() => {
+      if (this.destroyed || !this.ready || !this.renderer || gen !== this.bgImageGen) return;
+      if (!img.naturalWidth || !img.naturalHeight) return;
+      if (!this.bgImageCanvas) this.bgImageCanvas = document.createElement('canvas');
+      const canvas = this.bgImageCanvas;
+      canvas.width = Math.max(2, rw);
+      canvas.height = Math.max(2, rh);
+      const g = canvas.getContext('2d');
+      if (!g) return;
+
+      let w = canvas.width;
+      let h = canvas.height;
+      let x = 0;
+      let y = 0;
+      if (fitMode === 'fill') {
+        w = canvas.width;
+        h = canvas.height;
+      } else if (fitMode === 'contain') {
+        const scale = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
+        w = img.naturalWidth * scale;
+        h = img.naturalHeight * scale;
+        x = (canvas.width - w) / 2;
+        y = (canvas.height - h) / 2;
+      } else {
+        const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight) * 1.05;
+        w = img.naturalWidth * scale;
+        h = img.naturalHeight * scale;
+        x = (canvas.width - w) / 2;
+        y = (canvas.height - h) / 2;
+      }
+
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      g.save();
+      g.globalAlpha = bgAlpha;
+      g.filter = blur > 0 ? `blur(${blur}px)` : 'none';
+      g.drawImage(img, x, y, w, h);
+      g.restore();
+
+      this.renderer.setBgImage(canvas);
+      this.onDirty?.();
+    }).catch(() => {});
+  }
+
   private syncTextOverlay(s: SceneState, frame: number, rw: number, rh: number): boolean {
     const totalFrames = Math.max(1, Math.round(s.duration * s.fps));
     const activeTexts = s.tracks.filter(
       (t) => t.visible && t.kind === 'text' && resolveTrackTime(t, frame, totalFrames).active,
     );
-    if (activeTexts.length === 0) return false;
+    const hasLogo = Boolean(s.logo?.url);
+    if (s.logo?.url && s.logo.url !== this.logoUrl) {
+      const reqUrl = s.logo.url;
+      this.logoUrl = reqUrl;
+      this.logoImg = null;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.src = reqUrl;
+      img.decode().then(() => {
+        if (!this.destroyed && this.logoUrl === reqUrl && img.naturalWidth > 0) {
+          this.logoImg = img;
+          this.onDirty?.();
+        }
+      }).catch(() => {});
+    } else if (!s.logo?.url && this.logoUrl) {
+      this.logoUrl = '';
+      this.logoImg = null;
+    }
+
+    if (activeTexts.length === 0 && !s.safeArea && !(hasLogo && this.logoImg)) return false;
 
     if (!this.labelCanvas) this.labelCanvas = document.createElement('canvas');
     if (this.labelCanvas.width !== rw || this.labelCanvas.height !== rh) {
@@ -482,6 +646,28 @@ export class AlignStageRenderer implements IRenderer {
 
     const sx = rw / Math.max(1, s.width);
     const sy = rh / Math.max(1, s.height);
+
+    if (s.safeArea) {
+      const mx = rw * 0.05;
+      const my = rh * 0.05;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.6)';
+      ctx.lineWidth = Math.max(1.5, 2 * sx);
+      ctx.strokeRect(mx, my, rw - mx * 2, rh - my * 2);
+      ctx.restore();
+    }
+
+    if (hasLogo && this.logoImg) {
+      const maxDim = Math.max(1, this.logoImg.naturalWidth, this.logoImg.naturalHeight);
+      const targetSize = (s.logo.size || 96) * Math.min(sx, sy);
+      const lw = (this.logoImg.naturalWidth / maxDim) * targetSize;
+      const lh = (this.logoImg.naturalHeight / maxDim) * targetSize;
+      const pad = 32 * Math.min(sx, sy);
+      const half = targetSize * 0.5;
+      const lx = s.logo.position.includes('r') ? rw - pad - half - lw * 0.5 : pad + half - lw * 0.5;
+      const ly = s.logo.position.startsWith('t') ? pad + half - lh * 0.5 : rh - pad - half - lh * 0.5;
+      ctx.drawImage(this.logoImg, lx, ly, lw, lh);
+    }
 
     for (const tr of activeTexts) {
       const kf = resolveTrackKeyframeState(tr, frame, totalFrames);
