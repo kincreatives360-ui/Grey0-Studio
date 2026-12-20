@@ -45,8 +45,10 @@ export function XYPadControl({ def, value, onChange, noKeyframe, studioKeyframeT
     const rect = el.getBoundingClientRect();
     const nx = clampControlValue((x - rect.left) / (rect.width || 1), 0, 1);
     const ny = clampControlValue((y - rect.top) / (rect.height || 1), 0, 1);
-    onChange({ x: clamp(Math.round((min + nx * (max - min)) / step) * step),
-      y: clamp(Math.round((min + ny * (max - min)) / step) * step) });
+    onChange({
+      x: clamp(min + Math.round((nx * (max - min)) / step) * step),
+      y: clamp(min + Math.round((ny * (max - min)) / step) * step),
+    });
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const delta = step * (e.shiftKey ? 10 : 1);
@@ -64,8 +66,20 @@ export function XYPadControl({ def, value, onChange, noKeyframe, studioKeyframeT
     <div className="xypad" tabIndex={0} role="group"
       aria-label={def.label + ' position. Use arrow keys to adjust.'}
       onKeyDown={onKey}
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setFromPointer(e.currentTarget, e.clientX, e.clientY); }}
-      onPointerMove={(e) => { if (e.buttons === 1) setFromPointer(e.currentTarget, e.clientX, e.clientY); }}>
+      onPointerDown={(e) => {
+        e.currentTarget.dataset.dragging = '1';
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+        setFromPointer(e.currentTarget, e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => { if (e.currentTarget.dataset.dragging === '1') setFromPointer(e.currentTarget, e.clientX, e.clientY); }}
+      onPointerUp={(e) => {
+        delete e.currentTarget.dataset.dragging;
+        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+      }}
+      onPointerCancel={(e) => {
+        delete e.currentTarget.dataset.dragging;
+        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+      }}>
       <div className="xypad-cross-h" /><div className="xypad-cross-v" />
       <div className="xypad-dot" style={{ left: percent(v.x) + '%', top: percent(v.y) + '%' }} />
     </div>

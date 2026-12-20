@@ -185,11 +185,31 @@ export default function DockedPanel({
       {!isCollapsed && resizeDirection !== 'none' && (
         <div
           className={`docked-resizer resizer-${resizeDirection}`}
+          role="separator"
+          tabIndex={0}
+          aria-label={`Resize ${id} panel`}
+          aria-orientation={isVertical ? 'vertical' : 'horizontal'}
+          aria-valuenow={size}
+          aria-valuemin={minSize}
+          aria-valuemax={maxSize}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          title="Drag to resize panel"
+          onKeyDown={(e) => {
+            const step = e.shiftKey ? 32 : 12;
+            const dec = isVertical
+              ? (resizeDirection === 'right' ? e.key === 'ArrowLeft' : e.key === 'ArrowRight')
+              : e.key === 'ArrowDown';
+            const inc = isVertical
+              ? (resizeDirection === 'right' ? e.key === 'ArrowRight' : e.key === 'ArrowLeft')
+              : e.key === 'ArrowUp';
+            if (dec || inc) {
+              e.preventDefault();
+              setSize((prev) => Math.max(minSize, Math.min(maxSize, prev + (inc ? step : -step))));
+            }
+          }}
+          title="Drag or use arrow keys to resize panel"
         >
           <div className="docked-resizer-line" />
         </div>

@@ -155,6 +155,8 @@ export function isMediaReferencedInHistory(assetId?: string | null, blobUrl?: st
     if (blobUrl) {
       if (sc.audioUrl === blobUrl || sc.background?.imageUrl === blobUrl || sc.logo?.url === blobUrl) return true;
       if (sc.assets.some((a) => a.url === blobUrl)) return true;
+      if (snap.three3d.sunMask === blobUrl) return true;
+      if (Object.values(snap.three3d.models).some((m) => m?.url === blobUrl)) return true;
     }
     if (assetId && sc.assets.some((a) => a.id === assetId)) return true;
     return false;
@@ -171,23 +173,32 @@ function collectSnapBlobUrls(snap: Snapshot): string[] {
   if (sc.background?.imageUrl?.startsWith('blob:')) urls.push(sc.background.imageUrl);
   if (sc.logo?.url?.startsWith('blob:')) urls.push(sc.logo.url);
   if (sc.audioUrl?.startsWith('blob:')) urls.push(sc.audioUrl);
+  for (const m of Object.values(snap.three3d.models)) {
+    if (m?.url?.startsWith('blob:')) urls.push(m.url);
+  }
+  if (snap.three3d.sunMask?.startsWith('blob:')) urls.push(snap.three3d.sunMask);
   return urls;
 }
 
 function isBlobInSnapshot(snap: Snapshot, url: string): boolean {
   const sc = snap.scene;
   if (sc.audioUrl === url || sc.background?.imageUrl === url || sc.logo?.url === url) return true;
-  return sc.assets.some((a) => a.url === url);
+  if (sc.assets.some((a) => a.url === url)) return true;
+  if (snap.three3d.sunMask === url) return true;
+  return Object.values(snap.three3d.models).some((m) => m?.url === url);
 }
 
 function cleanupDroppedSnapshots(dropped: Snapshot[], kept: Snapshot[]): void {
   if (dropped.length === 0) return;
   const live = useSceneStore.getState();
+  const live3d = use3DStore.getState();
   const isLive = (url: string) =>
     live.audioUrl === url ||
     live.background?.imageUrl === url ||
     live.logo?.url === url ||
-    live.assets.some((a) => a.url === url);
+    live.assets.some((a) => a.url === url) ||
+    live3d.sunMask === url ||
+    Object.values(live3d.models).some((m) => m?.url === url);
   const seen = new Set<string>();
   for (const snap of dropped) {
     for (const url of collectSnapBlobUrls(snap)) {
@@ -256,6 +267,8 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
   // Set while apply() runs, so restoring a snapshot can't be recorded as a new
   // edit and trap the user in a loop.
   let applying = false;
+  let activeRefs = 0;
+  let activeUnsub: (() => void) | null = null;
 
   const commit = () => {
     timer = null;
@@ -291,21 +304,23 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
       if (past.length === 0 || !baseline) return;
       const prev = past[past.length - 1];
       const restored = baseline;
-      applying = true;
-      try {
-        apply(prev, restored);
-      } finally {
-        applying = false;
-      }
-      baseline = prev;
       const nextPast = past.slice(0, -1);
       const nextFuture = [restored, ...future];
+      // Publish nextPast/nextFuture BEFORE apply() so hydrate() sees `restored`
+      // in history and does not revoke its blob: URLs needed for redo().
+      baseline = prev;
       set({
         past: nextPast,
         future: nextFuture,
         canUndo: nextPast.length > 0,
         canRedo: true,
       });
+      applying = true;
+      try {
+        apply(prev, restored);
+      } finally {
+        applying = false;
+      }
     },
 
     redo: () => {
@@ -314,21 +329,23 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
       if (future.length === 0 || !baseline) return;
       const next = future[0];
       const left = baseline;
-      applying = true;
-      try {
-        apply(next, left);
-      } finally {
-        applying = false;
-      }
-      baseline = next;
       const nextPast = [...past, left];
       const nextFuture = future.slice(1);
+      // Publish nextPast/nextFuture BEFORE apply() so hydrate() sees `left`
+      // in history and does not revoke its blob: URLs needed for undo().
+      baseline = next;
       set({
         past: nextPast,
         future: nextFuture,
         canUndo: true,
         canRedo: nextFuture.length > 0,
       });
+      applying = true;
+      try {
+        apply(next, left);
+      } finally {
+        applying = false;
+      }
     },
 
     // Switching projects must clear history: undoing across the switch would
@@ -344,45 +361,56 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
     },
 
     start: () => {
-      baseline = captureAll();
-      const schedule = () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(commit, COALESCE_MS);
-      };
-      const unsubScene = useSceneStore.subscribe((state) => {
-        if (applying) return;
-        if (baseline && sameSceneAsState(baseline.scene, state)) return;
-        schedule();
-      });
-      const unsubStudio = useStudioStore.subscribe((state, prev) => {
-        if (applying || state.composition === prev.composition) return;
-        schedule();
-      });
-      const unsub3D = use3DStore.subscribe((state) => {
-        if (applying) return;
-        if (baseline && shallowEqualObj(baseline.three3d, snap3D(state))) return;
-        schedule();
-      });
-      const unsubWeb = useWebStore.subscribe((state) => {
-        if (applying) return;
-        if (baseline && shallowEqualObj(baseline.web, snapWeb(state))) return;
-        schedule();
-      });
-      const unsubBoard = useBoardStore.subscribe((state) => {
-        if (applying) return;
-        if (baseline && shallowEqualObj(baseline.board, snapBoard(state))) return;
-        schedule();
-      });
+      activeRefs += 1;
+      if (!activeUnsub) {
+        baseline = captureAll();
+        const schedule = () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(commit, COALESCE_MS);
+        };
+        const unsubScene = useSceneStore.subscribe((state) => {
+          if (applying) return;
+          if (baseline && sameSceneAsState(baseline.scene, state)) return;
+          schedule();
+        });
+        const unsubStudio = useStudioStore.subscribe((state, prev) => {
+          if (applying || state.composition === prev.composition) return;
+          schedule();
+        });
+        const unsub3D = use3DStore.subscribe((state) => {
+          if (applying) return;
+          if (baseline && shallowEqualObj(baseline.three3d, snap3D(state))) return;
+          schedule();
+        });
+        const unsubWeb = useWebStore.subscribe((state) => {
+          if (applying) return;
+          if (baseline && shallowEqualObj(baseline.web, snapWeb(state))) return;
+          schedule();
+        });
+        const unsubBoard = useBoardStore.subscribe((state) => {
+          if (applying) return;
+          if (baseline && shallowEqualObj(baseline.board, snapBoard(state))) return;
+          schedule();
+        });
+        activeUnsub = () => {
+          unsubScene();
+          unsubStudio();
+          unsub3D();
+          unsubWeb();
+          unsubBoard();
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          activeUnsub = null;
+        };
+      }
+      let released = false;
       return () => {
-        unsubScene();
-        unsubStudio();
-        unsub3D();
-        unsubWeb();
-        unsubBoard();
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
+        if (released) return;
+        released = true;
+        activeRefs = Math.max(0, activeRefs - 1);
+        if (activeRefs === 0) activeUnsub?.();
       };
     },
   };

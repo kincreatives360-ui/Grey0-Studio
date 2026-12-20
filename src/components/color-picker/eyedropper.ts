@@ -14,17 +14,23 @@ export async function pickColorWithEyedropper(onPick: (hex: string) => void): Pr
     }
   }
   // Fallback canvas pixel sampler when window.EyeDropper is unavailable
+  document.querySelectorAll('[data-cp-eyedropper-overlay="true"]').forEach((el) => el.remove());
   const overlay = document.createElement('div');
   overlay.setAttribute('data-cp-ignore', 'true');
+  overlay.setAttribute('data-cp-eyedropper-overlay', 'true');
   overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;cursor:crosshair;background:transparent;';
   const cleanup = () => {
     overlay.remove();
     window.removeEventListener('keydown', onEsc);
+    window.removeEventListener('pagehide', cleanup);
+    window.removeEventListener('blur', cleanup);
   };
   const onEsc = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') cleanup();
   };
   window.addEventListener('keydown', onEsc);
+  window.addEventListener('pagehide', cleanup);
+  window.addEventListener('blur', cleanup);
   overlay.addEventListener('click', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();

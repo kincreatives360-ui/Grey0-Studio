@@ -11,7 +11,7 @@
 // ============================================================
 
 import { buildBoardProject, type BoardProject } from './boardProject';
-import { SCENE_SOURCES, TEMPLATE_MANIFEST } from './exportSources';
+import type { TEMPLATE_MANIFEST as TemplateManifestType } from './exportSources';
 
 // Core modules always shipped (small, pure). Template files are added on demand.
 const CORE_FILES = ['types.ts', 'easing.ts', 'motion.ts', 'boardPose.ts', 'boardCompose.ts', 'sceneEngine.ts'];
@@ -19,20 +19,20 @@ const CORE_FILES = ['types.ts', 'easing.ts', 'motion.ts', 'boardPose.ts', 'board
 // Which template FILE provides an id — exact match first (ids like stories-03
 // live in storiesFocus.ts, so prefix alone is ambiguous), then a family
 // fallback for ids assembled elsewhere (e.g. carousel-03 → carousel.ts).
-function fileForId(id: string): string | null {
-  const exact = Object.keys(TEMPLATE_MANIFEST).find((f) => TEMPLATE_MANIFEST[f].ids.includes(id));
+function fileForId(id: string, manifest: typeof TemplateManifestType): string | null {
+  const exact = Object.keys(manifest).find((f) => manifest[f].ids.includes(id));
   if (exact) return exact;
   const fam = id.replace(/-\d+$/, '');
-  return Object.keys(TEMPLATE_MANIFEST).find((f) =>
-    TEMPLATE_MANIFEST[f].ids.some((x) => x === fam || x.replace(/-\d+$/, '') === fam)) ?? null;
+  return Object.keys(manifest).find((f) =>
+    manifest[f].ids.some((x) => x === fam || x.replace(/-\d+$/, '') === fam)) ?? null;
 }
 
 // A minimal registry over only the included template files.
-function registryTs(tmplFiles: string[]): string {
+function registryTs(tmplFiles: string[], manifest: typeof TemplateManifestType): string {
   const imports: string[] = [];
   const names: string[] = [];
   for (const f of tmplFiles) {
-    const exps = TEMPLATE_MANIFEST[f].exports;
+    const exps = manifest[f].exports;
     imports.push(`import { ${exps.join(', ')} } from './${f.replace('.ts', '')}';`);
     names.push(...exps);
   }
@@ -244,6 +244,7 @@ compose only by summing.
 }
 
 export async function buildSceneZip(project: BoardProject): Promise<Blob> {
+  const { SCENE_SOURCES, TEMPLATE_MANIFEST } = await import('./exportSources');
   const pretty = JSON.stringify(project, null, 2);
   const bc = project.board;
   const cardScope = !!(bc.motionOn && bc.hoverPlay && bc.hoverScope === 'card');
@@ -253,7 +254,7 @@ export async function buildSceneZip(project: BoardProject): Promise<Blob> {
   const neededIds = [project.scene.activeTemplateId];
   if (cardScope && bc.liftOn !== false) neededIds.push('stack-01');
   const tmplFiles = Array.from(new Set(
-    neededIds.map(fileForId).filter((f): f is string => !!f),
+    neededIds.map((id) => fileForId(id, TEMPLATE_MANIFEST)).filter((f): f is string => !!f),
   ));
 
   // Ship core + only the needed template files (+ their small deps).
@@ -269,7 +270,7 @@ export async function buildSceneZip(project: BoardProject): Promise<Blob> {
   const JSZip = (await import('jszip')).default;
   const zip = new JSZip();
   for (const name of include) if (SCENE_SOURCES[name]) zip.file('scene/' + name, SCENE_SOURCES[name]);
-  zip.file('scene/registry.ts', registryTs(tmplFiles));
+  zip.file('scene/registry.ts', registryTs(tmplFiles, TEMPLATE_MANIFEST));
   zip.file('scene/MotionExport.jsx', BOOKSCENE_JSX);
   zip.file('scene/config.ts', 'export const CONFIG = ' + pretty + ';\n');
   zip.file('scene/styles.css', STYLES);

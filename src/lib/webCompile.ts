@@ -63,10 +63,10 @@ function wrapExpression(src: string): string {
 // sensitive origin storage, cookies, or parent-window escape hatches.
 const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /\b(localStorage|sessionStorage|indexedDB)\b/, label: 'browser storage' },
-  { pattern: /\bdocument\s*\.\s*cookie\b/, label: 'document.cookie' },
+  { pattern: /\bdocument\s*(\.\s*cookie|\[\s*['"]cookie['"]\s*\])/, label: 'document.cookie' },
   { pattern: /\b(window|self|globalThis)\s*\.\s*(parent|top|opener)\b/, label: 'parent window' },
   { pattern: /\bconstructor\s*\.\s*constructor\b|\[\s*['"]constructor['"]\s*\]/, label: 'Function constructor escape' },
-  { pattern: /\bnew\s+Function\b|\beval\s*\(/, label: 'dynamic code evaluation' },
+  { pattern: /\b(Reflect|Proxy|eval)\b|\bnew\s+Function\b|\bimport\s*\(/, label: 'dynamic code evaluation' },
   { pattern: /\b(fetch|XMLHttpRequest|WebSocket|EventSource|navigator\s*\.\s*sendBeacon)\b/, label: 'network requests' },
 ];
 
@@ -83,10 +83,14 @@ const SHADOWED_GLOBALS = [
   'WebSocket',
   'EventSource',
   'navigator',
+  'location',
+  'history',
   'parent',
   'top',
   'opener',
   'Function',
+  'Reflect',
+  'Proxy',
   'importScripts',
 ] as const;
 

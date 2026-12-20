@@ -39,6 +39,7 @@ export {
 } from './templateDeconstructor';
 
 export {
+  effectiveShotDuration,
   resolveCompositionTimeline,
   resolveCompositionFrame,
   interpolateMorphPose,

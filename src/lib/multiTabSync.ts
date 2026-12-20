@@ -15,11 +15,10 @@ export function useMultiTabSync(): void {
   useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
       const key = event.key;
-      if (!key) return;
       const state = useProjectStore.getState();
       const active = state.activeId;
       if (!active) return;
-      if (key === 'motion-projects-v1') {
+      if (key === null || key === 'motion-projects-v1') {
         if (!listProjects().some((p) => p.id === active)) {
           if (hasLocalProjectChanges()) {
             useProjectConflict.getState().setConflict(active);

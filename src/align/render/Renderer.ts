@@ -28,13 +28,22 @@ interface FramebufferEntry {
   h: number;
 }
 
+export interface PostEffectPass {
+  key: string;
+  fragment: string;
+  time: number;
+  uniforms: Record<string, number | number[]>;
+}
+
 export class Renderer {
   canvas: HTMLCanvasElement;
   gl: WebGL2RenderingContext;
   aniso: [number, number] | null;
   progs: Record<string, Program>;
+  fxProgs: Map<string, Program>;
   maxTex: number;
   buffers: WebGLBuffer[];
+  fullVbo: WebGLBuffer;
   full: WebGLVertexArrayObject;
   mesh: WebGLVertexArrayObject;
   meshCount: number;
@@ -76,11 +85,13 @@ export class Renderer {
       post: this.program(VS_FULL, FS_POST),
       side: this.program(VS_SIDE, FS_SIDE),
     };
+    this.fxProgs = new Map();
 
     // Fullscreen triangle
     this.full = gl.createVertexArray()!;
     gl.bindVertexArray(this.full);
     const fb = gl.createBuffer()!;
+    this.fullVbo = fb;
     this.buffers.push(fb);
     gl.bindBuffer(gl.ARRAY_BUFFER, fb);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -158,16 +169,31 @@ export class Renderer {
       gl.shaderSource(s, src);
       gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-        throw new Error(gl.getShaderInfoLog(s) + '\n' + src.split('\n').slice(0, 3).join('\n'));
+        const log = gl.getShaderInfoLog(s);
+        gl.deleteShader(s);
+        throw new Error(log + '\n' + src.split('\n').slice(0, 3).join('\n'));
       }
       return s;
     };
     const p = gl.createProgram()!;
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
-    gl.bindAttribLocation(p, 0, vs.includes('aUV') ? 'aUV' : 'aPos');
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)!);
+    let vsObj: WebGLShader | null = null;
+    let fsObj: WebGLShader | null = null;
+    try {
+      vsObj = sh(gl.VERTEX_SHADER, vs);
+      fsObj = sh(gl.FRAGMENT_SHADER, fs);
+      gl.attachShader(p, vsObj);
+      gl.attachShader(p, fsObj);
+      gl.bindAttribLocation(p, 0, vs.includes('aUV') ? 'aUV' : 'aPos');
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(p)!;
+        gl.deleteProgram(p);
+        throw new Error(log);
+      }
+    } finally {
+      if (vsObj) gl.deleteShader(vsObj);
+      if (fsObj) gl.deleteShader(fsObj);
+    }
 
     const ty: Record<string, number> = {};
     const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
@@ -383,7 +409,7 @@ export class Renderer {
   }
 
   /** Main render entry point. */
-  render(desc: FrameDescriptor, out: FramebufferEntry | null = null): void {
+  render(desc: FrameDescriptor, out: FramebufferEntry | null = null, postEffects?: PostEffectPass[]): void {
     const gl = this.gl;
     if (gl.isContextLost()) return;
     const { W, H } = desc;
@@ -405,7 +431,7 @@ export class Renderer {
     if (flareEntries && desc.flare.u.uBlurN > 0.002) blurred.add(flareEntries[1]);
     this.syncVideos(blurred);
 
-    const scene = this.target(out ? 'scene-' + W + 'x' + H : 'scene', W, H);
+    const scene = this.target(out ? 'scene-out' : 'scene', W, H);
     gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fbo);
     gl.viewport(0, 0, W, H);
     gl.disable(gl.DEPTH_TEST);
@@ -447,9 +473,35 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, scene.tex);
     gl.generateMipmap(gl.TEXTURE_2D);
 
+    const compiledPasses: { pass: PostEffectPass; prog: Program }[] = [];
+    if (postEffects && postEffects.length > 0) {
+      for (const pass of postEffects) {
+        let prog = this.fxProgs.get(pass.key);
+        if (!prog) {
+          try {
+            prog = this.program(VS_FULL, pass.fragment);
+            const loc = gl.getAttribLocation(prog.p, 'aPos');
+            if (loc >= 0) {
+              gl.bindVertexArray(this.full);
+              gl.bindBuffer(gl.ARRAY_BUFFER, this.fullVbo);
+              gl.enableVertexAttribArray(loc);
+              gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+            }
+            this.fxProgs.set(pass.key, prog);
+          } catch {
+            continue;
+          }
+        }
+        compiledPasses.push({ pass, prog });
+      }
+    }
+
     // Post-processing
+    const hasFx = compiledPasses.length > 0;
+    const fxA = hasFx ? this.target('fxA', W, H) : null;
+    const fxB = hasFx ? this.target('fxB', W, H) : null;
     gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, out ? out.fbo : null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fxA ? fxA.fbo : (out ? out.fbo : null));
     gl.viewport(0, 0, W, H);
     const P = this.progs.post;
     const p = desc.post;
@@ -465,6 +517,28 @@ export class Renderer {
     this.u(P, 'uAlphaOut', b && b.transparent ? 1 : 0);
     for (const k in p.u) this.u(P, k, p.u[k]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    if (hasFx && fxA && fxB) {
+      let read = fxA;
+      let write = fxB;
+      for (let i = 0; i < compiledPasses.length; i++) {
+        const { pass, prog } = compiledPasses[i];
+        const isLast = i === compiledPasses.length - 1;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? (out ? out.fbo : null) : write.fbo);
+        gl.viewport(0, 0, W, H);
+        gl.useProgram(prog.p);
+        gl.bindVertexArray(this.full);
+        this.bindTex(0, read.tex);
+        this.u(prog, 'uTexture', { i: 0 });
+        this.u(prog, 'uResolution', [W, H]);
+        this.u(prog, 'uTime', pass.time);
+        for (const [k, val] of Object.entries(pass.uniforms)) {
+          this.u(prog, k, val);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        [read, write] = [write, read];
+      }
+    }
     gl.bindVertexArray(null);
   }
 
@@ -596,7 +670,7 @@ export class Renderer {
   snapshot(desc: FrameDescriptor, ctx2d?: CanvasRenderingContext2D | null): ImageData {
     const gl = this.gl;
     const { W, H } = desc;
-    const t = this.target('snap-' + W + 'x' + H, W, H);
+    const t = this.target('snap', W, H);
     this.render(desc, t);
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
     const px = new Uint8Array(W * H * 4);
@@ -644,6 +718,8 @@ export class Renderer {
     gl.deleteVertexArray(this.mesh);
     gl.deleteVertexArray(this.side);
     Object.values(this.progs).forEach(p => gl.deleteProgram(p.p));
+    this.fxProgs.forEach(p => gl.deleteProgram(p.p));
+    this.fxProgs.clear();
   }
 
   /**
@@ -654,6 +730,7 @@ export class Renderer {
     this.faces.clear();
     this.live.clear();
     this.targets.clear();
+    this.fxProgs.clear();
     this.buffers = [];
   }
 }

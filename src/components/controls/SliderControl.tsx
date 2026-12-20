@@ -37,7 +37,7 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
     const rect = el.getBoundingClientRect();
     const t = Math.max(0, Math.min(1, (clientX - rect.left) / (rect.width || 1)));
     const effectiveStep = fine ? step * 0.1 : step;
-    const snapped = Math.round((min + t * (max - min)) / effectiveStep) * effectiveStep;
+    const snapped = min + Math.round((t * (max - min)) / effectiveStep) * effectiveStep;
     onChange(clampValue(snapped));
   };
 
@@ -79,7 +79,7 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
               studioTarget={studioKeyframeTarget}
               currentValue={
                 studioKeyframeTarget?.prop === 'opacity' || resolvedProp === 'opacity'
-                  ? (num > 1 ? num / 100 : num)
+                  ? (max > 1 ? num / 100 : num)
                   : num
               }
             />
@@ -111,14 +111,14 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                window.setTimeout(() => exactButtonRef.current?.focus(), 0);
                 e.currentTarget.blur();
+                requestAnimationFrame(() => exactButtonRef.current?.focus());
               } else if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
                 cancelledEdit.current = true;
-                window.setTimeout(() => exactButtonRef.current?.focus(), 0);
                 setEditing(false);
+                requestAnimationFrame(() => exactButtonRef.current?.focus());
               }
             }}
           />
@@ -162,9 +162,15 @@ export function SliderControl({ def, value, onChange, propertyKey, noKeyframe, s
             setDragging(true);
             setFromX(e.clientX, e.shiftKey);
           }}
-          onPointerMove={(e) => { if (!editing && e.buttons === 1) setFromX(e.clientX, e.shiftKey); }}
-          onPointerUp={() => setDragging(false)}
-          onPointerCancel={() => setDragging(false)}
+          onPointerMove={(e) => { if (!editing && dragging) setFromX(e.clientX, e.shiftKey); }}
+          onPointerUp={(e) => {
+            setDragging(false);
+            try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); } catch {}
+          }}
+          onPointerCancel={(e) => {
+            setDragging(false);
+            try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); } catch {}
+          }}
           onKeyDown={(e) => {
             if (editing) return;
             if (e.key === 'Home' || e.key === 'End') {

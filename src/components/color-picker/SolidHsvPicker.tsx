@@ -18,10 +18,12 @@ export function SolidHsvPicker({
 }: SolidHsvPickerProps) {
   const svRef = useRef<HTMLDivElement>(null);
   const hueRef = useRef<HTMLDivElement>(null);
+  const svDraggingRef = useRef(false);
+  const hueDraggingRef = useRef(false);
 
   const handleSvPointer = (clientX: number, clientY: number) => {
     const box = svRef.current?.getBoundingClientRect();
-    if (!box) return;
+    if (!box || box.width <= 0 || box.height <= 0) return;
     const s = clamp((clientX - box.left) / box.width, 0, 1);
     const v = clamp(1 - (clientY - box.top) / box.height, 0, 1);
     const next: [number, number, number] = [hsv[0], s, v];
@@ -31,7 +33,7 @@ export function SolidHsvPicker({
 
   const handleHuePointer = (clientX: number) => {
     const box = hueRef.current?.getBoundingClientRect();
-    if (!box) return;
+    if (!box || box.width <= 0) return;
     const h = clamp(((clientX - box.left) / box.width) * 360, 0, 359.9);
     const next: [number, number, number] = [h, hsv[1], hsv[2]];
     onHsvChange(next);
@@ -54,12 +56,21 @@ export function SolidHsvPicker({
         aria-valuetext={`Saturation ${Math.round(hsv[1] * 100)}%, Brightness ${Math.round(hsv[2] * 100)}%`}
         style={{ backgroundColor: pureHueHex }}
         onPointerDown={(e) => {
+          svDraggingRef.current = true;
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
           handleSvPointer(e.clientX, e.clientY);
         }}
         onPointerMove={(e) => {
-          if (e.buttons !== 1) return;
+          if (!svDraggingRef.current) return;
           handleSvPointer(e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          svDraggingRef.current = false;
+          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+        }}
+        onPointerCancel={(e) => {
+          svDraggingRef.current = false;
+          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
         }}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 0.1 : 0.02;
@@ -97,12 +108,21 @@ export function SolidHsvPicker({
         aria-valuemax={360}
         aria-valuenow={Math.round(hsv[0])}
         onPointerDown={(e) => {
+          hueDraggingRef.current = true;
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
           handleHuePointer(e.clientX);
         }}
         onPointerMove={(e) => {
-          if (e.buttons !== 1) return;
+          if (!hueDraggingRef.current) return;
           handleHuePointer(e.clientX);
+        }}
+        onPointerUp={(e) => {
+          hueDraggingRef.current = false;
+          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+        }}
+        onPointerCancel={(e) => {
+          hueDraggingRef.current = false;
+          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
         }}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 15 : 3;

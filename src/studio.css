@@ -2925,3 +2925,441 @@
   line-height: 1.35;
   color: #8d8d95;
 }
+
+/* ---- Premotio-Inspired Studio Shots Timeline (Grey0 Native Styling) ---- */
+.st-shots-tl-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+.st-shots-tl-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.st-shots-tl-left,
+.st-shots-tl-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-shots-tl-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.st-shots-scope-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.st-shots-scope-group button {
+  width: auto !important;
+  min-width: 0;
+  padding: 0 10px !important;
+  white-space: nowrap;
+}
+
+.st-tl-layers-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.st-tl-layers-btn:hover,
+.st-tl-layers-btn.is-active {
+  background: var(--card-inset);
+  color: var(--fg);
+  border-color: var(--line-strong, rgba(255, 255, 255, 0.2));
+}
+
+.st-trim-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.st-trim-vals {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+
+.st-shots-strip {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--card-inset);
+  border: 1px solid var(--line);
+  overflow: visible;
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.st-shot-clip {
+  position: relative;
+  height: 100%;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  color: var(--fg);
+  cursor: pointer;
+  transition: background 120ms ease, box-shadow 120ms ease;
+}
+
+.st-shot-clip:first-child {
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+}
+
+.st-shot-clip:last-of-type {
+  border-right: none;
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
+}
+
+.st-shot-clip.is-joined {
+  padding-left: 18px;
+}
+
+.st-shot-clip.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  box-shadow: inset 0 0 0 1.5px var(--fg);
+  z-index: 2;
+}
+
+.st-shot-pill {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-shot-pill.is-name {
+  font-weight: 600;
+}
+
+.st-shot-pill.is-dur {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+
+.st-shot-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 4;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.st-shot-clip:hover .st-shot-remove {
+  opacity: 1;
+}
+
+.st-shot-fade,
+.st-shot-seam {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.14) 0 3px,
+    transparent 3px 7px
+  );
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+}
+
+.st-shot-fade {
+  left: 0;
+}
+
+.st-shot-seam {
+  right: 0;
+  width: 18px;
+}
+
+.st-join-btn {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.st-join-btn:hover,
+.st-join-btn.is-selected {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg, #000000);
+  transform: translate(-50%, -50%) scale(1.08);
+}
+
+.st-join-cut {
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.st-shots-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--fg);
+  opacity: 0.7;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.st-shot-resize-edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  z-index: 4;
+}
+
+.st-shot-resize-edge::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  right: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--fg-muted);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.st-shot-clip:hover .st-shot-resize-edge::after {
+  opacity: 0.75;
+}
+
+.st-layers-view-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.st-layers-view-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 0;
+}
+
+/* Inline Trim Mode */
+.st-trim-strip {
+  position: relative;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--card-inset);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  user-select: none;
+}
+
+.st-trim-bg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+
+.st-trim-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.52);
+  pointer-events: none;
+}
+
+.st-trim-cut.is-left { left: 0; }
+.st-trim-cut.is-right { right: 0; }
+
+.st-trim-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2.5px solid var(--fg);
+  border-radius: 7px;
+  box-sizing: border-box;
+}
+
+.st-trim-handle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 12px;
+  background: var(--fg);
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+}
+
+.st-trim-handle.is-in {
+  left: -3px;
+  border-radius: 7px 0 0 7px;
+}
+
+.st-trim-handle.is-out {
+  right: -3px;
+  border-radius: 0 7px 7px 0;
+}
+
+.st-trim-grip {
+  width: 2px;
+  height: 16px;
+  border-radius: 1px;
+  background: var(--bg);
+}
+
+/* Transition Popover */
+.st-join-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  width: 300px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.st-join-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.st-join-pop-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.st-join-kind-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.st-join-kind-btn {
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card-inset);
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.st-join-kind-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--card));
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.st-join-pop-params {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.st-join-slider-row,
+.st-join-dir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.st-join-slider-row input {
+  flex: 1;
+}
+
+.st-join-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}

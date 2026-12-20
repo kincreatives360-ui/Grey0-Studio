@@ -238,7 +238,7 @@ function makeEdgeSlider(id: string, name: string, hasPrism: boolean): Template {
         scaleY: Math.max(0.25, 1 - rimAmt * 0.42),
         rotation: 0,
         alpha: clamp(1 - Math.max(0, absN - 0.98) * 2.5, 0, 1),
-        taper: { edge: norm >= 0 ? 'bottom' : 'top', ratio: clamp(1 + rimAmt * 0.18, 0.85, 1.25) },
+        taper: { edge: norm >= 0 ? 'bottom' : 'top', ratio: clamp(1 - rimAmt * 0.15, 0.72, 1) },
         depth: 100 - absN * 30,
       };
     },

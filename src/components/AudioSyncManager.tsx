@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { useUIStore } from '@/store/useUIStore';
+import { preanalyzeAudioUrl } from '@/lib/audioFft';
 import { registerAudioAnalyser } from '@/lib/audioFft';
 
 /**
@@ -93,10 +94,12 @@ export default function AudioSyncManager() {
         if (audioUrl) {
           audio.src = audioUrl;
           audio.load();
+          void preanalyzeAudioUrl(audioUrl);
         } else {
           audio.pause();
           audio.removeAttribute('src');
           audio.load();
+          void preanalyzeAudioUrl(null);
         }
       }
 
@@ -113,6 +116,9 @@ export default function AudioSyncManager() {
       if (playing !== lastPlaying || (urlChanged && playing)) {
         lastPlaying = playing;
         if (playing) {
+          if (audioCtx && audioCtx.state === 'suspended') {
+            void audioCtx.resume().catch(() => {});
+          }
           safeSeek(currentTimeSec);
           audio.play().catch((err: unknown) => {
             if (

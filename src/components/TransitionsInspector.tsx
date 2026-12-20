@@ -12,7 +12,6 @@ import { ControlRow } from './Controls';
 import CollapsibleSection from './CollapsibleSection';
 
 export default function TransitionsInspector() {
-  const activeTrackId = useSceneStore((s) => s.activeTrackId);
   const track = useSceneStore((s) => s.tracks.find((t) => t.id === s.activeTrackId));
   const patchTrack = useSceneStore((s) => s.patchTrack);
 

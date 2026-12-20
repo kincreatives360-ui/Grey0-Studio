@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getTemplate } from '@/templates';
 import { getEffect } from '@/effects';
 import { applyThreeUniforms, createThreeMaterialCache, disposeThreeMaterials, dropThreeMaterials, threeMaterialsFor } from '@/effects/adapters/three';
@@ -18,6 +19,7 @@ import {
   getCardMaterialDef,
   getSubdividedCardGeometry,
   updateCardShaderUniforms,
+  updateLiquidGlassUniforms,
   type CardMaterialId,
   type CustomMaterialPreset,
 } from '@/lib/materials';
@@ -36,6 +38,9 @@ import {
   evaluateStudioProp,
 } from './studioKeyframes';
 import { makePlaceholderTex, renderShapeCanvas, renderTextCanvas } from './studioCanvasTextures';
+import { AtmosphericParticles3D, DynamicSceneEnvironment } from '@/lib/renderer3d/environmentAndParticles';
+import { applyColorPipeline, DEFAULT_COLOR_PIPELINE } from '@/lib/color/colorPipeline';
+import { DEFAULT_PARTICLE_CONFIG, StudioParticleSystem } from '@/lib/studio/particleSystem';
 import type {
 StudioComposition,
 StudioLayer,
@@ -98,6 +103,21 @@ export class StudioRenderer3D {
   private maskTexCache = new Map<string, { sig: string; tex: THREE.CanvasTexture | null }>();
   private gizmo: TransformControls | null = null;
   private gizmoHelper: THREE.Object3D | null = null;
+  private dynamicEnv = new DynamicSceneEnvironment();
+  private particles3d = new AtmosphericParticles3D();
+  private studioParticles = new StudioParticleSystem(DEFAULT_PARTICLE_CONFIG.count);
+  private directorGuides = new THREE.Group();
+  private shotCamProxy = new THREE.PerspectiveCamera(45, 4 / 5, 40, 2200);
+  private shotCamHelper: THREE.CameraHelper | null = null;
+  private lightGuideLine: THREE.Line | null = null;
+  private lightGuideOrb: THREE.Mesh | null = null;
+  private gltfLoader = new GLTFLoader();
+  private propCache = new Map<string, THREE.Group>();
+  private loadingProps = new Set<string>();
+  private activePropNodes = new Map<string, THREE.Group>();
+  private depthOverrideMat = new THREE.MeshDepthMaterial();
+  private alphaOverrideMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  renderPass: 'beauty' | 'alpha' | 'depth' = 'beauty';
   private gizmoProxy = new THREE.Object3D();
   private gizmoDragging = false;
   private gizmoCallback: ((t: { x: number; y: number; z: number; rx: number; ry: number; rz: number; scale: number }) => void) | null = null;
@@ -166,10 +186,24 @@ export class StudioRenderer3D {
     }
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(width, height, false);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    applyColorPipeline(this.renderer, DEFAULT_COLOR_PIPELINE);
     this.renderer.localClippingEnabled = true;
 
     this.scene.add(this.worldGroup);
+    this.scene.add(this.particles3d.points);
+    this.studioParticles.mesh.visible = false;
+    this.scene.add(this.studioParticles.mesh);
+    this.scene.add(this.directorGuides);
+    this.shotCamHelper = new THREE.CameraHelper(this.shotCamProxy);
+    this.directorGuides.add(this.shotCamHelper);
+    const orbGeo = new THREE.SphereGeometry(22, 16, 12);
+    const orbMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    this.lightGuideOrb = new THREE.Mesh(orbGeo, orbMat);
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.7 });
+    this.lightGuideLine = new THREE.Line(lineGeo, lineMat);
+    this.directorGuides.add(this.lightGuideOrb, this.lightGuideLine);
+    this.directorGuides.visible = false;
     this.scene.add(this.gizmoProxy);
     this.keyLight.position.set(420, 620, 900);
     this.fillLight.position.set(-500, -240, 600);
@@ -294,7 +328,7 @@ export class StudioRenderer3D {
     }
 
     let signalGraph = this.signalGraphCache.get(graph);
-    if (!signalGraph) {
+    if (!signalGraph || signalGraph.edges !== graph.edges || signalGraph.nodes.length !== graph.nodes.length) {
       signalGraph = {
         id: graph.id,
         nodes: graph.nodes.map((n) => {
@@ -500,8 +534,33 @@ export class StudioRenderer3D {
         pz + Math.cos(az) * Math.cos(el) * r,
       );
       this.camera.lookAt(px, py, pz);
+
+      this.directorGuides.visible = true;
+      const sDist = baseDist * clamp(cam.distance || 1, 0.25, 4);
+      const sPan = cam.pan * DEG;
+      const sTilt = cam.tilt * DEG;
+      const sx = cam.x + Math.sin(sPan) * Math.cos(sTilt) * sDist;
+      const sy = -cam.y + Math.sin(sTilt) * sDist;
+      const sz = cam.z + Math.cos(sPan) * Math.cos(sTilt) * sDist;
+      this.shotCamProxy.fov = fov;
+      this.shotCamProxy.aspect = aspect;
+      this.shotCamProxy.far = Math.max(800, sDist * 1.45);
+      this.shotCamProxy.updateProjectionMatrix();
+      this.shotCamProxy.position.set(sx, sy, sz);
+      this.shotCamProxy.lookAt(cam.x, -cam.y, cam.z);
+      this.shotCamProxy.updateMatrixWorld(true);
+      this.shotCamHelper?.update();
+
+      if (this.lightGuideOrb && this.lightGuideLine) {
+        this.lightGuideOrb.position.copy(this.keyLight.position);
+        const posAttr = this.lightGuideLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+        posAttr.setXYZ(0, this.keyLight.position.x, this.keyLight.position.y, this.keyLight.position.z);
+        posAttr.setXYZ(1, 0, 0, 0);
+        posAttr.needsUpdate = true;
+      }
       return;
     }
+    this.directorGuides.visible = false;
 
     let dist = baseDist * clamp(cam.distance || 1, 0.25, 4);
     let pan = cam.pan * DEG;
@@ -554,7 +613,7 @@ export class StudioRenderer3D {
       shaderMat.depthTest = !keep2DOverlay;
       shaderMat.clippingPlanes = maskEffect?.clippingPlanes ?? [];
       this.tmpColor.set(customMat?.tint || matCfg?.tint || '#d8dde6');
-      updateCardShaderUniforms(shaderMat, {
+      const baseCtx = {
         map: tex,
         useMap: true,
         time: timeSec,
@@ -566,7 +625,23 @@ export class StudioRenderer3D {
         cornerRadius: 0.04,
         aspect: w / Math.max(1, h),
         isBackface: false,
-      });
+      };
+      if (!customMat && entry.matId === 'liquid-glass') {
+        updateLiquidGlassUniforms(shaderMat, {
+          ...baseCtx,
+          glassWidth: clamp(matCfg?.intensity ?? 0.8, 0, 1) * 0.25,
+          glassRefraction: 0.55,
+          glassDispersion: 0.35,
+          glassBulge: 0.25,
+          glassSoft: 0.2,
+          glassFeather: 0.4,
+          glassHighlight: 0.65,
+          glassEdges: { top: 1, bottom: 1, left: 1, right: 1 },
+          glassCurve: clamp(matCfg?.scale ?? 0.5, 0, 1),
+        });
+      } else {
+        updateCardShaderUniforms(shaderMat, baseCtx);
+      }
       if (customMat && shaderMat.uniforms.uRoughness) {
         shaderMat.uniforms.uRoughness.value = customMat.roughness;
         shaderMat.uniforms.uMetalness.value = customMat.metalness;
@@ -705,6 +780,9 @@ export class StudioRenderer3D {
     if (!this.renderer || this.destroyed) return;
     this.resize(comp.width, comp.height);
     this.applyBackground(bgColor, background);
+    if (background) {
+      this.dynamicEnv.update(this.renderer, this.scene, background);
+    }
 
     const fps = Math.max(1, comp.fps);
     const totalFrames = Math.max(1, Math.round(shot.durationSec * fps));
@@ -712,6 +790,18 @@ export class StudioRenderer3D {
     const timeSec = localFrame / fps;
 
     this.syncLighting(shot);
+    const particlePreset = shot.lighting.particles ?? 'none';
+    const particleColor = shot.lighting.preset === 'neon' ? '#7dd3fc' : shot.lighting.preset === 'warm' ? '#fde68a' : '#ffffff';
+    this.particles3d.update(
+      particlePreset,
+      timeSec,
+      particleColor,
+      shot.lighting.particleOpacity ?? 0.45,
+    );
+    this.studioParticles.mesh.visible = particlePreset === 'bokeh' || particlePreset === 'streaks';
+    if (this.studioParticles.mesh.visible) {
+      this.studioParticles.update(timeSec, { ...DEFAULT_PARTICLE_CONFIG, color: particleColor });
+    }
     this.syncCamera(shot, timeSec, cameraView, localFrame);
 
     const usedKeys = new Set<string>();
@@ -980,6 +1070,27 @@ export class StudioRenderer3D {
         const matId: CardMaterialId = layer.material?.id ?? 'none';
         const entry = this.ensureEntry(key, matId, layer.customMaterial);
         entry.mesh.userData = { layerId: layer.id, cardIndex: null };
+        if (layer.kind === 'adjustment') {
+          entry.mesh.visible = false;
+          continue;
+        }
+        if (layer.kind === 'model3d') {
+          entry.mesh.visible = false;
+          const url = layer.propUrl || '/3d/saturn.glb';
+          this.syncProp3d(layer.id, url, lt, layerBehaviors, {
+            timeSec,
+            durationSec: shot.durationSec,
+            frame: localFrame,
+            fps,
+            index: 0,
+            count: 1,
+            width: comp.width,
+            height: comp.height,
+            cameraPanRad: shot.camera.pan * DEG,
+            cameraTiltRad: shot.camera.tilt * DEG,
+          });
+          continue;
+        }
 
         const startF = typeof layer.inFrame === 'number' && Number.isFinite(layer.inFrame) ? Math.max(0, layer.inFrame) : 0;
         const endF = typeof layer.outFrame === 'number' && Number.isFinite(layer.outFrame) ? Math.min(totalFrames, layer.outFrame) : totalFrames;
@@ -1095,6 +1206,12 @@ export class StudioRenderer3D {
         this.entries.delete(key);
       }
     }
+    for (const [lid, grp] of this.activePropNodes) {
+      if (!activeLayerIds.has(lid)) {
+        this.worldGroup.remove(grp);
+        this.activePropNodes.delete(lid);
+      }
+    }
     for (const [layerId, entry] of this.maskTexCache) {
       if (!activeLayerIds.has(layerId)) {
         entry.tex?.dispose();
@@ -1110,6 +1227,16 @@ export class StudioRenderer3D {
       }
     }
 
+    this.presentFrame(shot, cameraView, timeSec, effects);
+  }
+
+  private presentFrame(
+    shot: StudioShot,
+    cameraView: 'active' | 'director',
+    timeSec: number,
+    effects?: ActiveEffect[],
+  ): void {
+    if (!this.renderer || this.destroyed) return;
     const activeEffects = !this.fxBypass && Array.isArray(effects)
       ? effects.filter((e) => e.enabled && getEffect(e.effectId))
       : [];
@@ -1187,10 +1314,21 @@ export class StudioRenderer3D {
       );
       if (this.gizmoHelper) this.gizmoHelper.visible = prevGizmoVis;
     } else {
+      const prevBg = this.scene.background;
+      const prevOverride = this.scene.overrideMaterial;
+      if (this.renderPass === 'depth') {
+        this.scene.background = new THREE.Color(0x000000);
+        this.scene.overrideMaterial = this.depthOverrideMat;
+      } else if (this.renderPass === 'alpha') {
+        this.scene.background = new THREE.Color(0x000000);
+        this.scene.overrideMaterial = this.alphaOverrideMat;
+      }
       this.renderer.setScissorTest(false);
       this.renderer.setRenderTarget(null);
       this.renderer.setViewport(0, 0, this.width, this.height);
       this.renderer.render(this.scene, this.camera);
+      this.scene.background = prevBg;
+      this.scene.overrideMaterial = prevOverride;
     }
   }
 
@@ -1313,10 +1451,15 @@ export class StudioRenderer3D {
     assets: StudioAssetRef[],
     cameraView: 'active' | 'director',
     bgColor = '#0c0c0f',
+    effects?: ActiveEffect[],
+    background?: BackgroundSettings,
   ): void {
     if (!this.renderer || this.destroyed) return;
     this.resize(comp.width, comp.height);
-    this.renderer.setClearColor(new THREE.Color(bgColor), 1);
+    this.applyBackground(bgColor, background);
+    if (background) {
+      this.dynamicEnv.update(this.renderer, this.scene, background);
+    }
 
     const interpCam = interpolateMorphCamera(fromShot.camera, toShot.camera, progress, bridge.easing);
     const virtualShot: StudioShot = { ...fromShot, camera: interpCam };
@@ -1327,7 +1470,7 @@ export class StudioRenderer3D {
     const toArr = toShot.layers.find((l) => l.visible && l.kind === 'card-array');
 
     if (!fromArr || !toArr) {
-      this.render(comp, progress < 0.5 ? fromShot : toShot, progress < 0.5 ? fromFrame : toFrame, assets, cameraView, bgColor);
+      this.render(comp, progress < 0.5 ? fromShot : toShot, progress < 0.5 ? fromFrame : toFrame, assets, cameraView, bgColor, effects, background);
       return;
     }
 
@@ -1345,6 +1488,41 @@ export class StudioRenderer3D {
       const fromPose = this.sampleCardPose(comp, fromShot, fromArr, i % fromCount, fromCount, fromFrame);
       const toPose = this.sampleCardPose(comp, toShot, toArr, i % toCount, toCount, toFrame);
       const morphed = interpolateMorphPose(fromPose, toPose, progress, i, count, bridge);
+      const env = Math.sin(progress * Math.PI);
+      const dir = bridge.direction ?? 'left';
+      const dirX = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+      const dirY = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
+
+      if (bridge.style === 'dip') {
+        morphed.alpha *= Math.abs(progress * 2 - 1);
+      } else if (bridge.style === 'crossfade') {
+        morphed.alpha *= 1 - env * 0.35;
+      } else if (bridge.style === 'slide' || bridge.style === 'push') {
+        morphed.x += dirX * env * comp.width * 0.55;
+        morphed.y += dirY * env * comp.height * 0.55;
+      } else if (bridge.style === 'whip') {
+        morphed.x += (dirX || -1) * env * comp.width * 0.85;
+        morphed.y += dirY * env * comp.height * 0.85;
+        morphed.rz += env * 0.25;
+      } else if (bridge.style === 'zoom') {
+        morphed.scale *= 1 + env * 0.9;
+      } else if (bridge.style === 'iris') {
+        morphed.scale *= Math.max(0.05, Math.abs(progress * 2 - 1));
+      } else if (bridge.style === 'blur') {
+        morphed.z -= env * 320;
+        morphed.alpha *= 1 - env * 0.45;
+      } else if (bridge.style === 'wipe') {
+        const edge = progress * 1.2 - (i / Math.max(1, count)) * 0.2;
+        morphed.alpha *= Math.max(0.15, Math.min(1, 1 - Math.sin(Math.max(0, Math.min(1, edge)) * Math.PI) * 0.5));
+      }
+
+      if (bridge.trajectory === 'arc') {
+        morphed.y += env * 140;
+      } else if (bridge.trajectory === 'spiral') {
+        const ang = progress * Math.PI * 2 + i * 0.4;
+        morphed.x += Math.cos(ang) * 110 * env;
+        morphed.z += Math.sin(ang) * 110 * env;
+      }
 
       const matCfg = progress < 0.5 ? fromArr.material : toArr.material;
       const matId: CardMaterialId = matCfg?.id ?? 'none';
@@ -1366,7 +1544,7 @@ export class StudioRenderer3D {
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.presentFrame(virtualShot, cameraView, progress * bridge.durationSec, effects);
   }
 
   hitTest(ndcX: number, ndcY: number): StudioHitResult | null {
@@ -1434,7 +1612,124 @@ export class StudioRenderer3D {
       this.floorMesh = null;
     }
     this.planeGeo.dispose();
+    this.dynamicEnv.dispose();
+    this.particles3d.dispose();
+    this.studioParticles.dispose();
+    this.depthOverrideMat.dispose();
+    this.alphaOverrideMat.dispose();
+    this.shotCamHelper?.dispose();
+    this.shotCamHelper = null;
+    if (this.lightGuideOrb) {
+      this.lightGuideOrb.geometry.dispose();
+      (this.lightGuideOrb.material as THREE.Material).dispose();
+      this.lightGuideOrb = null;
+    }
+    if (this.lightGuideLine) {
+      this.lightGuideLine.geometry.dispose();
+      (this.lightGuideLine.material as THREE.Material).dispose();
+      this.lightGuideLine = null;
+    }
+    const disposeObjectTree = (obj: THREE.Object3D) => {
+      obj.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry?.dispose();
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const m of mats) {
+            if (!m) continue;
+            for (const v of Object.values(m as unknown as Record<string, unknown>)) {
+              if (v instanceof THREE.Texture) v.dispose();
+            }
+            m.dispose();
+          }
+        }
+      });
+    };
+    for (const grp of this.activePropNodes.values()) {
+      this.worldGroup.remove(grp);
+      disposeObjectTree(grp);
+    }
+    this.activePropNodes.clear();
+    for (const grp of this.propCache.values()) {
+      disposeObjectTree(grp);
+    }
+    this.propCache.clear();
     this.renderer?.dispose();
     this.renderer = null;
+  }
+
+  private syncProp3d(
+    layerId: string,
+    url: string,
+    lt: { x: number; y: number; z: number; rx: number; ry: number; rz: number; scale: number; opacity: number },
+    behaviors: StudioLayer['behaviors'],
+    evalCtx: BehaviorEvalContext,
+  ): void {
+    let grp = this.activePropNodes.get(layerId);
+    if (grp && grp.userData.propUrl !== url) {
+      this.worldGroup.remove(grp);
+      this.activePropNodes.delete(layerId);
+      grp = undefined;
+    }
+    if (!grp) {
+      const cached = this.propCache.get(url);
+      if (cached) {
+        grp = cached.clone();
+        grp.userData.propUrl = url;
+        this.activePropNodes.set(layerId, grp);
+        this.worldGroup.add(grp);
+      } else if (!this.loadingProps.has(url)) {
+        this.loadingProps.add(url);
+        this.gltfLoader.load(
+          url,
+          (gltf) => {
+            this.loadingProps.delete(url);
+            if (this.destroyed) return;
+            const root = gltf.scene;
+            const box = new THREE.Box3().setFromObject(root);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(0.001, size.x, size.y, size.z);
+            const norm = 320 / maxDim;
+            const center = box.getCenter(new THREE.Vector3());
+            root.scale.setScalar(norm);
+            root.position.set(-center.x * norm, -center.y * norm, -center.z * norm);
+            const holder = new THREE.Group();
+            holder.add(root);
+            this.propCache.set(url, holder);
+            this.onDirty?.();
+          },
+          undefined,
+          () => {
+            this.loadingProps.delete(url);
+          },
+        );
+        return;
+      } else {
+        return;
+      }
+    }
+
+    const pose = applyBehaviorStack(
+      {
+        x: lt.x,
+        y: lt.y,
+        z: lt.z,
+        rx: lt.rx * DEG,
+        ry: lt.ry * DEG,
+        rz: lt.rz * DEG,
+        scale: lt.scale,
+        scaleX: 1,
+        scaleY: 1,
+        alpha: lt.opacity,
+        dim: 0,
+        bend: 0,
+        curl: 0,
+      },
+      behaviors,
+      evalCtx,
+    );
+    grp.visible = pose.alpha > 0.01;
+    grp.position.set(pose.x, -pose.y, pose.z);
+    grp.rotation.set(pose.rx, pose.ry, pose.rz);
+    grp.scale.setScalar(Math.max(0.01, pose.scale));
   }
 }

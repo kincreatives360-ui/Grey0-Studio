@@ -1,28 +1,19 @@
 import type { Template } from '@/lib/types';
 import { TAU, clamp, frac, lerp, loopCycles, smooth } from '@/lib/motion';
 import { quaternionFromEuler, wrapEnvelope } from '@/lib/tilt3d';
+import { buildCenterpieceControls } from './centerpieceControls';
 
 const BASE = 340;
 
-const centerpieceControls = [
-  { key: 'centerpiece', label: 'Centerpiece', type: 'pills' as const, options: ['logo-crystal', 'glass-gem', 'none'], default: 'logo-crystal', section: 'Finish' as const,
-    description: 'Central 3D physical glass crystal that refracts orbiting cards.' },
-  { key: 'logoFile', label: 'Logo (PNG/SVG)', type: 'upload' as const, default: '', section: 'Finish' as const,
-    visibleWhen: { key: 'centerpiece', equals: 'logo-crystal' },
-    description: 'Upload a PNG or SVG logo to transform it into a 3D glass crystal.' },
-  { key: 'crystalShape', label: 'Crystal Style', type: 'pills' as const, options: ['auto', 'extruded', 'faceted-gem', 'crystal-slab'], default: 'auto', section: 'Finish' as const,
-    visibleWhen: { key: 'centerpiece', equals: 'logo-crystal' },
-    description: 'Extruded 3D vector shape or faceted refractive crystal prism.' },
-  { key: 'crystalSize', label: 'Crystal Size', type: 'slider' as const, min: 50, max: 250, step: 5, default: 130, section: 'Finish' as const, unit: 'px' as const, advanced: true },
-  { key: 'crystalThickness', label: 'Glass Depth', type: 'slider' as const, min: 6, max: 64, step: 2, default: 26, section: 'Finish' as const, unit: 'px' as const, advanced: true },
-  { key: 'crystalIor', label: 'Refraction (IOR)', type: 'slider' as const, min: 1.0, max: 2.4, step: 0.05, default: 1.68, section: 'Finish' as const, precision: 2, advanced: true,
-    description: 'Index of refraction: higher values create stronger lens distortion.' },
-  { key: 'crystalDispersion', label: 'Dispersion', type: 'slider' as const, min: 0, max: 2.0, step: 0.05, default: 0.9, section: 'Finish' as const, precision: 2, advanced: true,
-    description: 'Chromatic dispersion splitting light into rainbow facets.' },
-  { key: 'crystalRoughness', label: 'Glass Polish', type: 'slider' as const, min: 0, max: 0.3, step: 0.01, default: 0.03, section: 'Finish' as const, precision: 2, advanced: true },
-  { key: 'crystalTint', label: 'Crystal Tint', type: 'color' as const, default: '#ffffff', section: 'Finish' as const, advanced: true },
-  { key: 'crystalSpinSpeed', label: 'Crystal Spin', type: 'slider' as const, min: -2, max: 2, step: 0.1, default: 0.35, section: 'Finish' as const, unit: '×' as const, precision: 1, advanced: true },
-];
+const centerpieceControls = buildCenterpieceControls({
+  centerpiece: 'logo-crystal',
+  size: 130,
+  thickness: 26,
+  spinSpeed: 0.35,
+  tiltZ: 0,
+  wobble: 1,
+  tint: '#ffffff',
+});
 
 export const imageTube01: Template = {
   meta: {
@@ -196,7 +187,14 @@ export const imageTube02: Template = {
     const speedMult = 1 + (row % 2 === 0 ? 0.25 : -0.2);
     return imageTube01.transform3d!(frame, index, count, { ...v, spinSpeed: (v.spinSpeed ?? 0.55) * speedMult }, ctx);
   },
-  transform: imageTube01.transform,
+  transform: (frame, index, count, v, ctx) => {
+    const rows = Math.max(2, Math.round(v.rows ?? 4));
+    const cols = Math.max(4, Math.round(v.cols ?? 8));
+    const slotIdx = index % (rows * cols);
+    const row = Math.floor(slotIdx / cols);
+    const speedMult = 1 + (row % 2 === 0 ? 0.25 : -0.2);
+    return imageTube01.transform(frame, index, count, { ...v, spinSpeed: (v.spinSpeed ?? 0.55) * speedMult }, ctx);
+  },
 };
 
 export const fibonacciSphere01: Template = {
@@ -308,5 +306,3 @@ export const fibonacciSphere01: Template = {
     };
   },
 };
-
-export const tubeVariants = [imageTube01, imageTube02, fibonacciSphere01];

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createGradientSpec, fillPatchForGradient, normalizeGradientSpec, type GradientSpec } from '@/lib/gradient';
+import { isMediaReferencedInHistory } from './useHistoryStore';
 
 // Model transform — cross-effect (applies to the 3D object itself, not the
 // ASCII look). The effect reads this live and drives a pivot around the model.
@@ -194,7 +195,10 @@ export const use3DStore = create<ThreeDState>((set) => ({
   setModelUrl: (url, name) => set((s) => {
     const prev = modelOf(s).url;
     if (prev?.startsWith('blob:') && prev !== url) {
-      try { URL.revokeObjectURL(prev); } catch {}
+      const shared = Object.entries(s.models).some(([k, m]) => k !== s.effectId && m?.url === prev);
+      if (!shared && !isMediaReferencedInHistory(null, prev)) {
+        try { URL.revokeObjectURL(prev); } catch {}
+      }
     }
     return patchModel(s, { url, name });
   }),
@@ -207,12 +211,12 @@ export const use3DStore = create<ThreeDState>((set) => ({
     if (partial.models) {
       const nextUrls = new Set(Object.values(partial.models).map((m) => m?.url).filter(Boolean));
       for (const m of Object.values(s.models)) {
-        if (m?.url?.startsWith('blob:') && !nextUrls.has(m.url)) {
+        if (m?.url?.startsWith('blob:') && !nextUrls.has(m.url) && !isMediaReferencedInHistory(null, m.url)) {
           try { URL.revokeObjectURL(m.url); } catch {}
         }
       }
     }
-    if ('sunMask' in partial && s.sunMask?.startsWith('blob:') && s.sunMask !== partial.sunMask) {
+    if ('sunMask' in partial && s.sunMask?.startsWith('blob:') && s.sunMask !== partial.sunMask && !isMediaReferencedInHistory(null, s.sunMask)) {
       try { URL.revokeObjectURL(s.sunMask); } catch {}
     }
     const rawBg = partial.bgFill ?? s.bgFill;
@@ -227,14 +231,11 @@ export const use3DStore = create<ThreeDState>((set) => ({
     };
   }),
 
-  reset3D: () => {
-    revoke3DBlobUrls(use3DStore.getState());
-    set(() => initial3DState());
-  },
+  reset3D: () => reset3DMemory(),
 
   setParts: (keys) => set((s) => {
     const same = keys.length === s.parts.length && keys.every((k, i) => k === s.parts[i]);
-    if (same) return {};                 // same model re-init → keep fills
+    if (same) return s;                   // same model re-init → keep fills
     const preserveHydrated = s.parts.length === 0;
     const fills: Record<string, FillSpec> = {};
     for (const k of keys) {
@@ -245,7 +246,7 @@ export const use3DStore = create<ThreeDState>((set) => ({
   }),
   setPartFill: (key, patch) => set((s) => {
     const next = { ...DEF_FILL, ...s.partFills[key], ...patch } as FillSpec;
-    return { partFills: { ...s.partFills, [key]: patch.gradient ? migrateFill(next) : next } };
+    return { partFills: { ...s.partFills, [key]: migrateFill(next) } };
   }),
   clearPartFill: (key) => set((s) => {
     const pf = { ...s.partFills };
@@ -255,14 +256,14 @@ export const use3DStore = create<ThreeDState>((set) => ({
   selectPart: (key) => set({ selectedPart: key }),
   setBgFill: (patch) => set((s) => {
     const next = { ...s.bgFill, ...patch } as FillSpec;
-    return { bgFill: patch.gradient ? migrateFill(next) : next };
+    return { bgFill: migrateFill(next) };
   }),
   setBgTexAmount: (v) => set({ bgTexAmount: v }),
   setBgTexScale: (v) => set({ bgTexScale: v }),
   setSunIntensity: (v) => set({ sunIntensity: v }),
   setSunShadow: (v) => set({ sunShadow: v }),
   setSunMask: (url) => set((s) => {
-    if (s.sunMask?.startsWith('blob:') && s.sunMask !== url) {
+    if (s.sunMask?.startsWith('blob:') && s.sunMask !== url && !isMediaReferencedInHistory(null, s.sunMask)) {
       try { URL.revokeObjectURL(s.sunMask); } catch {}
     }
     return { sunMask: url };

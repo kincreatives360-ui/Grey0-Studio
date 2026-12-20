@@ -34,6 +34,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   const composition = useStudioStore((s) => s.composition);
   const loadComposition = useStudioStore((s) => s.loadComposition);
   const assets = useSceneStore((s) => s.assets);
+  const sceneFps = useSceneStore((s) => s.fps);
   const background = useSceneStore((s) => s.background);
   const effects = useSceneStore((s) => s.effects);
   const audioUrl = useSceneStore((s) => s.audioUrl);
@@ -42,6 +43,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   const [selectedAspects, setSelectedAspects] = useState<StudioExportAspectId[]>(['4:5', '9:16']);
   const [format, setFormat] = useState<StudioExportFormat>('webm');
   const [scope, setScope] = useState<StudioExportScope>('sequence');
+  const [renderPass, setRenderPass] = useState<'beauty' | 'alpha' | 'depth' | 'transparent'>('beauty');
   const [jobs, setJobs] = useState<RenderQueueJob[]>([]);
   const [running, setRunning] = useState(false);
   const [archiveMsg, setArchiveMsg] = useState<string | null>(null);
@@ -79,7 +81,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
       selectedAspects,
       format,
       scope,
-      composition.fps || 30,
+      sceneFps || composition.fps || 30,
     );
     const frame = posterFrameIndex(composition, scope, useSceneStore.getState().frame, composition.activeShotId);
     setJobs((prev) => [...prev, ...next.map((job) => ({
@@ -88,7 +90,12 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
   };
 
   const updateJob = (jobId: string, patch: Partial<RenderQueueJob>) => {
-    if (!mountedRef.current) return;
+    if (!mountedRef.current) {
+      if (patch.outputUrl) {
+        try { URL.revokeObjectURL(patch.outputUrl); } catch {}
+      }
+      return;
+    }
     setJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, ...patch } : j)));
   };
 
@@ -119,6 +126,8 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
 
       try {
         renderer.init(canvas, job.width, job.height);
+        renderer.renderPass = renderPass === 'alpha' || renderPass === 'depth' ? renderPass : 'beauty';
+        const passBg = renderPass === 'transparent' ? { ...background, source: 'transparent' as const } : background;
         const scaledComp = { ...composition, width: job.width, height: job.height };
 
         const renderJobFrame = (f: number) => {
@@ -136,12 +145,14 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
                 assetRefs,
                 'active',
                 bgColor,
+                effects,
+                passBg,
               );
             } else {
-              renderer.render(scaledComp, res.shot, res.localFrame, assetRefs, 'active', bgColor, effects, background);
+              renderer.render(scaledComp, res.shot, res.localFrame, assetRefs, 'active', bgColor, effects, passBg);
             }
           } else if (activeShot) {
-            renderer.render(scaledComp, activeShot, f, assetRefs, 'active', bgColor, effects, background);
+            renderer.render(scaledComp, activeShot, f, assetRefs, 'active', bgColor, effects, passBg);
           }
         };
 
@@ -296,8 +307,10 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
                   const name = state.projects.find((p) => p.id === state.activeId)?.name ?? composition.name;
                   void createProjectBundle(captureProjectDocument(name)).then((bundle) => {
                     downloadProjectBundle(bundle);
-                    setArchiveMsg('Exported .grey0 archive.');
-                  }).catch((error: Error) => setArchiveMsg(error.message));
+                    if (mountedRef.current) setArchiveMsg('Exported .grey0 archive.');
+                  }).catch((error: Error) => {
+                    if (mountedRef.current) setArchiveMsg(error.message);
+                  });
                 }}
               >
                 <Download size={13} /> Export .grey0
@@ -333,6 +346,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
                   <button
                     key={p.id}
                     type="button"
+                    disabled={running}
                     className={`st-exp-aspect-btn ${active ? 'is-active' : ''}`}
                     onClick={() => toggleAspect(p.id)}
                   >
@@ -347,6 +361,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
               <div style={{ flex: 1 }}>
                 <AppDropdown
                   ariaLabel="Export format"
+                  disabled={running}
                   value={format}
                   options={[
                     { value: 'webm', label: 'WebM Video (VP9)' },
@@ -358,12 +373,27 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
               <div style={{ flex: 1 }}>
                 <AppDropdown
                   ariaLabel="Export scope"
+                  disabled={running}
                   value={scope}
                   options={[
                     { value: 'sequence', label: 'Full Sequence + Morphs' },
                     { value: 'shot', label: 'Active Shot Only' },
                   ]}
                   onChange={(v) => setScope(v as StudioExportScope)}
+                />
+              </div>
+              <div style={{ flex: 1 }}>
+                <AppDropdown
+                  ariaLabel="Render pass"
+                  disabled={running}
+                  value={renderPass}
+                  options={[
+                    { value: 'beauty', label: 'Beauty Pass' },
+                    { value: 'transparent', label: 'Transparent BG' },
+                    { value: 'alpha', label: 'Alpha Matte' },
+                    { value: 'depth', label: 'Z-Depth Pass' },
+                  ]}
+                  onChange={(v) => setRenderPass(v as any)}
                 />
               </div>
               <button type="button" className="btn" onClick={enqueueBatch} disabled={running}>

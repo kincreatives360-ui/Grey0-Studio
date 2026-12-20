@@ -140,7 +140,7 @@ export function CompactTimeline({
                 <span
                   key={i}
                   className="tl-beat-tick"
-                  style={{ left: `${(b / duration) * 100}%` }}
+                  style={{ left: `${(b / Math.max(0.1, duration)) * 100}%` }}
                   title={`Beat: ${b.toFixed(2)}s`}
                 />
               ))}

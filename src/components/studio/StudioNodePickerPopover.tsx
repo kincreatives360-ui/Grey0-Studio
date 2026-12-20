@@ -57,7 +57,6 @@ const INSPECTOR_ENTRIES: PaletteEntry[] = [
 ];
 
 interface StudioNodePickerPopoverProps {
-  anchorEl: HTMLElement | null;
   onSelect: (action: NodePaletteAction) => void;
   onClose: () => void;
 }

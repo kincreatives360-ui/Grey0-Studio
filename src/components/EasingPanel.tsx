@@ -60,6 +60,10 @@ export default function EasingPanel() {
   // Live motion simulation
   const [previewT, setPreviewT] = useState(0);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -314,9 +318,17 @@ export default function EasingPanel() {
                     ? `cubic-bezier(${bezier.map((v) => v.toFixed(2)).join(', ')})`
                     : `/* ${easing.id} */`;
                   try {
-                    navigator.clipboard?.writeText(text);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1600);
+                    const p = navigator.clipboard?.writeText(text);
+                    if (p) {
+                      void p.then(() => {
+                        setCopied(true);
+                        if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+                        copiedTimerRef.current = window.setTimeout(() => {
+                          copiedTimerRef.current = null;
+                          setCopied(false);
+                        }, 1600);
+                      }).catch(() => {});
+                    }
                   } catch {}
                 }}
               >

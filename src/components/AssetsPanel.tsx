@@ -404,20 +404,22 @@ export default function AssetsPanel() {
                 <button type="button" className="icon-btn" title="Edit card" aria-label={`Edit ${a.name}`} onClick={() => setSelectedCardId(a.id)}>Edit</button>
                 <span className="asset-mobile-order" aria-label={`Reorder ${a.name}`}>
                   <button
+                    type="button"
                     className="icon-btn"
                     title="Move up"
                     aria-label={`Move ${a.name} up`}
-                    disabled={i === 0}
-                    onClick={() => i > 0 && reorderAssets(i, i - 1)}
+                    disabled={i === 0 || assetFilter !== 'all'}
+                    onClick={() => i > 0 && assetFilter === 'all' && reorderAssets(i, i - 1)}
                   >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 10l4-4 4 4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
                   </button>
                   <button
+                    type="button"
                     className="icon-btn"
                     title="Move down"
                     aria-label={`Move ${a.name} down`}
-                    disabled={i >= filled - 1}
-                    onClick={() => i < filled - 1 && reorderAssets(i, i + 1)}
+                    disabled={i >= filled - 1 || assetFilter !== 'all'}
+                    onClick={() => i < filled - 1 && assetFilter === 'all' && reorderAssets(i, i + 1)}
                   >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
                   </button>
@@ -446,8 +448,26 @@ export default function AssetsPanel() {
                 </button>
                 {cropOpenId === a.id && <CropPopover asset={a} onClose={() => setCropOpenId(null)} />}
                 {infoAssetId === a.id && (
-                  <div className="crop-pop" style={{ minWidth: 190, padding: '8px 10px' }} onClick={(e) => e.stopPropagation()}>
-                    <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 'var(--fs-ui)' }}>{a.name}</div>
+                  <div
+                    className="crop-pop"
+                    role="dialog"
+                    aria-label={`${a.name} details`}
+                    style={{ minWidth: 190, padding: '8px 10px' }}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setInfoAssetId(null); }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span style={{ fontWeight: 600, fontSize: 'var(--fs-ui)' }}>{a.name}</span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Close asset info"
+                        onClick={() => setInfoAssetId(null)}
+                        style={{ width: 20, height: 20, fontSize: 11 }}
+                      >
+                        ✕
+                      </button>
+                    </div>
                     <div style={{ fontSize: 'var(--fs-meta)', color: 'var(--fg-muted)', display: 'grid', gap: 2 }}>
                       <span>Type: {isVideoSource(a.url, a.kind) ? 'Video' : 'Image'}</span>
                       <span>Source: {a.origin === 'upload' ? 'Uploaded' : a.origin === 'demo' ? 'Demo' : 'Remote'}</span>

@@ -1,5 +1,4 @@
 import { EXPERIMENTS_ENABLED } from './deployment';
-import type { ProjectMode } from './projects';
 
 // The editor's sections in one place: the IconRail renders its buttons from
 // this list, the route folders under app/(editor) are named after the slugs,
@@ -74,14 +73,4 @@ export function sectionFromPathname(pathname: string | null | undefined): NavSec
   const segment = (pathname ?? '').split('?')[0].split('/').filter(Boolean)[0];
   if (!segment || !SECTION_IDS.has(segment)) return DEFAULT_SECTION;
   return isSectionAvailable(segment) ? (segment as NavSectionId) : DEFAULT_SECTION;
-}
-
-/** Convert the current editor tab into the type of document it creates. */
-export function modeForSection(section: string | null | undefined): ProjectMode {
-  return '2d';
-}
-
-/** A project's mode is fixed, so its route no longer depends on navigation history. */
-export function sectionForProject(_mode: ProjectMode): NavSection {
-  return NAV_SECTIONS.find((section) => section.id === 'studio')!;
 }

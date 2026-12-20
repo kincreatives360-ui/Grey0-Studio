@@ -124,12 +124,21 @@ export function GradientEditor({
               aria-label={`Gradient stop at ${Math.round(stop.position * 100)}%`}
               onPointerDown={(e) => {
                 e.stopPropagation();
+                e.currentTarget.dataset.dragging = '1';
                 onSelectStop(stop.id);
                 try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
               }}
               onPointerMove={(e) => {
-                if (e.buttons !== 1) return;
+                if (e.currentTarget.dataset.dragging !== '1') return;
                 updateStopPos(stop.id, posFromClientX(e.clientX));
+              }}
+              onPointerUp={(e) => {
+                delete e.currentTarget.dataset.dragging;
+                try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+              }}
+              onPointerCancel={(e) => {
+                delete e.currentTarget.dataset.dragging;
+                try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
               }}
             />
           );

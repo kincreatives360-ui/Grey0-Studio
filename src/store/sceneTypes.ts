@@ -102,6 +102,7 @@ export interface CustomPreset {
   templateId: string;
   values: Record<string, any>;
   easing: EasingSpec;
+  thumbnail?: string;
 }
 
 export interface KeyframeClipboard {
@@ -112,6 +113,7 @@ export interface KeyframeClipboard {
   sourceTrackId?: string;
   sourceTrackName?: string;
   sourceFrame?: number;
+  sourceLabel?: string;
 }
 
 export interface SceneState {
@@ -180,8 +182,8 @@ export interface SceneState {
   setLogo: (patch: Partial<LogoSettings>) => void;
   setAudioUrl: (url: string | null) => void;
   setCaptions: (patch: Partial<CaptionStyle>) => void;
-  addAssets: (items: AssetInput[]) => void;
-  replaceAssetAt: (index: number, item: AssetInput) => void;
+  addAssets: (items: AssetInput[]) => Promise<void>;
+  replaceAssetAt: (index: number, item: AssetInput) => Promise<void>;
   removeAsset: (id: string) => void;
   toggleAsset: (id: string) => void;
   reorderAssets: (from: number, to: number) => void;
@@ -228,5 +230,5 @@ export interface SceneState {
   setKeyframeValue: (trackId: string, property: string, keyframeId: string, value: any) => void;
   togglePropertyKeyframing: (trackId: string, property: string, currentValue?: any) => void;
   jumpToKeyframe: (direction: 'prev' | 'next') => void;
-  get totalFrames(): number;
+  totalFrames: number;
 }

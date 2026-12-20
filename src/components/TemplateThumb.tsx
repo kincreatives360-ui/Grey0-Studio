@@ -160,7 +160,12 @@ export default function TemplateThumb({
     };
     const out: CardPose[] = [];
     for (let i = 0; i < count; i++) {
-      const t = template.transform(frame, i, count, v, ctx);
+      let t;
+      try {
+        t = template.transform(frame, i, count, v, ctx);
+      } catch {
+        continue;
+      }
       const w = texW * norm * t.scale;
       const h = texH * norm * t.scale;
       // A pose is rotation + skew + a scale per axis, and the renderer that

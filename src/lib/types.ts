@@ -29,6 +29,7 @@ export interface ControlDef {
   precision?: number;
   visibleWhen?: { key: string; equals?: any; not?: any };
   advanced?: boolean;
+  accept?: string;
 }
 
 // ----- What a template's transform returns for ONE layer at ONE frame -----

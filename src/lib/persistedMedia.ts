@@ -1,9 +1,15 @@
-import { idbGet,idbPut } from './assetDb';
+import { idbDelete, idbGet, idbPut } from './assetDb';
 import { markSaveError } from './saveStatus';
 
 const PREFIX = 'local-media:';
 const mediaIds = new Map<string, string>();
 export const isStoredMedia = (url: string) => mediaIds.has(url);
+export function deleteStoredMediaByUrl(url: string): void {
+  const id = mediaIds.get(url);
+  if (!id) return;
+  mediaIds.delete(url);
+  void idbDelete(id).catch(() => {});
+}
 export const newMediaId = () => `media-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
 /** Store bytes before exposing a replacement URL to the editor. */
@@ -15,7 +21,7 @@ export async function storeMedia(file: Blob): Promise<string | null> {
     mediaIds.set(url, id);
     return url;
   } catch {
-    markSaveError('Could not store the uploaded file. Check available browser storage and try again.');
+    markSaveError('Could not store the uploaded file. Check available browser storage and try again.', false);
     return null;
   }
 }
@@ -56,7 +62,7 @@ export async function resolveMedia<T>(snapshot: T): Promise<(current: T) => T> {
       mediaIds.set(url, ref.slice(PREFIX.length));
       urls.set(ref, url);
     } catch {
-      markSaveError('An uploaded file could not be restored from browser storage.');
+      markSaveError('An uploaded file could not be restored from browser storage.', false);
     }
   }));
   return (current) => {
@@ -66,7 +72,12 @@ export async function resolveMedia<T>(snapshot: T): Promise<(current: T) => T> {
       if (url) { used.add(s); return url; }
       return s;
     });
-    for (const [ref, url] of urls) if (!used.has(ref)) URL.revokeObjectURL(url);
+    for (const [ref, url] of urls) {
+      if (!used.has(ref)) {
+        mediaIds.delete(url);
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+    }
     return next;
   };
 }

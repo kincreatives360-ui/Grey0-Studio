@@ -51,6 +51,12 @@ export function evalMorphEasing(t: number, easing: StudioMorphBridge['easing']):
   return x < 0.5 ? 16 * Math.pow(x, 5) : 1 - Math.pow(-2 * x + 2, 5) / 2;
 }
 
+export function effectiveShotDuration(shot: StudioShot): number {
+  const inS = Math.max(0, shot.inSec ?? 0);
+  const outS = Math.min(shot.durationSec, shot.outSec ?? shot.durationSec);
+  return Math.max(0.25, outS - inS);
+}
+
 export function resolveCompositionTimeline(comp: StudioComposition): CompositionTimeline {
   const fps = Math.max(1, comp.fps);
   const segments: SequenceSegment[] = [];
@@ -58,7 +64,7 @@ export function resolveCompositionTimeline(comp: StudioComposition): Composition
 
   for (let i = 0; i < comp.shots.length; i++) {
     const shot = comp.shots[i];
-    const shotFrames = Math.max(1, Math.round(shot.durationSec * fps));
+    const shotFrames = Math.max(1, Math.round(effectiveShotDuration(shot) * fps));
     segments.push({
       kind: 'shot',
       id: shot.id,
@@ -72,7 +78,7 @@ export function resolveCompositionTimeline(comp: StudioComposition): Composition
     const nextShot = comp.shots[i + 1];
     if (nextShot) {
       const bridge = comp.morphs.find((m) => m.fromShotId === shot.id && m.toShotId === nextShot.id);
-      if (bridge && bridge.durationSec > 0.02) {
+      if (bridge && bridge.style !== 'cut' && bridge.durationSec > 0.02) {
         const morphFrames = Math.max(1, Math.round(bridge.durationSec * fps));
         segments.push({
           kind: 'morph',
@@ -106,14 +112,16 @@ export function resolveCompositionFrame(
     if (f >= seg.startFrame && f < seg.endFrame) {
       if (seg.kind === 'shot' && seg.shotId) {
         const shot = comp.shots.find((s) => s.id === seg.shotId) ?? comp.shots[0];
-        return { kind: 'shot', shot, localFrame: f - seg.startFrame };
+        const inFrames = Math.max(0, Math.round((shot.inSec ?? 0) * fps));
+        return { kind: 'shot', shot, localFrame: (f - seg.startFrame) + inFrames };
       }
       if (seg.kind === 'morph' && seg.bridge && seg.fromShotId && seg.toShotId) {
         const fromShot = comp.shots.find((s) => s.id === seg.fromShotId) ?? comp.shots[0];
         const toShot = comp.shots.find((s) => s.id === seg.toShotId) ?? comp.shots[0];
         const span = Math.max(1, seg.endFrame - seg.startFrame);
         const progress = span > 1 ? clamp((f - seg.startFrame) / (span - 1), 0, 1) : 1;
-        const fromEnd = Math.max(0, Math.round(fromShot.durationSec * fps) - 1);
+        const fromEnd = Math.max(0, Math.round((fromShot.outSec ?? fromShot.durationSec) * fps) - 1);
+        const toStart = Math.max(0, Math.round((toShot.inSec ?? 0) * fps));
         return {
           kind: 'morph',
           fromShot,
@@ -121,7 +129,7 @@ export function resolveCompositionFrame(
           bridge: seg.bridge,
           progress,
           fromFrame: fromEnd,
-          toFrame: 0,
+          toFrame: toStart,
         };
       }
     }

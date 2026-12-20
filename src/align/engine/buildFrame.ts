@@ -378,7 +378,7 @@ function cardAspectForState(state: ProjectState, template: { aspect: number }): 
   const a = state.style.card.aspect;
   if (!a || a === 'auto') return template.aspect;
   const [x, y] = a.split(':').map(Number);
-  return x / y;
+  return x > 0 && y > 0 ? x / y : template.aspect;
 }
 
 /** Post-processing descriptor. */

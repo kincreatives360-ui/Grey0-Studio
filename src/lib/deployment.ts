@@ -6,10 +6,6 @@ export type DeploymentMode = 'hosted' | 'self-hosted';
 export const DEPLOYMENT_MODE: DeploymentMode =
   (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_DEPLOYMENT_MODE === 'hosted') ? 'hosted' : 'self-hosted';
 
-export const IS_HOSTED_DEPLOYMENT = DEPLOYMENT_MODE === 'hosted';
-
-export const RELEASE_NOTES_URL = '';
-
 // Two sections live in the repository without being finished: the 3D stage and
 // the Web stage. A built app closes them, because an unfinished section is not
 // a preview of anything a person can use — and Web in particular evaluates

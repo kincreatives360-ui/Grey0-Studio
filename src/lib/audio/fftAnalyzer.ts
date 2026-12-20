@@ -72,7 +72,6 @@ export class LiveAudioFFTAnalyzer {
   private analyser: AnalyserNode | null = null;
   private bins: Uint8Array<ArrayBuffer> | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
-  private ownedContext = false;
   private smoothing = 0.78;
   private lastFrame: AudioFFTFrame = SILENT_FFT_FRAME;
 
@@ -91,7 +90,6 @@ export class LiveAudioFFTAnalyzer {
       }
       this.ctx = cached.ctx;
       this.sourceNode = cached.sourceNode;
-      this.ownedContext = false;
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = fftSize;
       this.analyser.smoothingTimeConstant = this.smoothing;
@@ -125,14 +123,10 @@ export class LiveAudioFFTAnalyzer {
       }
     } catch { /* noop */ }
     try { this.analyser?.disconnect(); } catch { /* noop */ }
-    if (this.ownedContext && this.ctx && this.ctx.state !== 'closed') {
-      void this.ctx.close().catch(() => {});
-    }
     this.sourceNode = null;
     this.analyser = null;
     this.ctx = null;
     this.bins = null;
-    this.ownedContext = false;
     this.lastFrame = SILENT_FFT_FRAME;
   }
 }

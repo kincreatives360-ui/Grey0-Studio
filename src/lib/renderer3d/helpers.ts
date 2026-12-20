@@ -68,6 +68,8 @@ export interface TrackRT3D {
   centerpieceGlassMat?: THREE.MeshPhysicalMaterial;
   centerpieceSig?: string;
   centerpieceDisposer?: () => void;
+  gridMesh?: THREE.LineSegments;
+  gridSig?: string;
   paperShadow?: PaperShadowConfig;
 }
 

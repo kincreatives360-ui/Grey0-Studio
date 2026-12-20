@@ -68,6 +68,8 @@ export default function AudioWaveform({ audioUrl, progress, duration, onBeatsDet
 
     const controller = new AbortController();
     let active = true;
+    setPeaks(null);
+    onBeatsRef.current?.([]);
     setLoading(true);
 
     async function extractPeaks() {

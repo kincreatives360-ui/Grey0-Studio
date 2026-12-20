@@ -55,7 +55,7 @@ export function markPending(): void {
 /** A write landed. */
 export function markSaved(at = Date.now(), decrementQueue = true): void {
   if (decrementQueue) queued = Math.max(0, queued - 1);
-  set({ pending: queued > 0, savedAt: at, error: null });
+  set({ pending: queued > 0, savedAt: at, error: queued > 0 ? status.error : null });
 }
 
 /** A write failed (e.g., localStorage quota exceeded). */

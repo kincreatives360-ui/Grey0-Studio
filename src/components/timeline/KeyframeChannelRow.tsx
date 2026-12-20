@@ -9,11 +9,11 @@ interface KeyframeChannelRowProps {
   prop: string;
   label: string;
   keyframes: Keyframe[];
-  currentValue: number;
+  currentValue: number | string;
   frame: number;
   totalFrames: number;
   selectedKeyframe: { trackId: string; property: string; keyframeId: string } | null;
-  onAddKeyframe: (trackId: string, prop: string, frame: number, value: number) => void;
+  onAddKeyframe: (trackId: string, prop: string, frame: number, value: number | string) => void;
   onTrackClick: (e: React.MouseEvent<HTMLDivElement>) => void;
   onKfPointerDown: (prop: string, kf: Keyframe) => (e: React.PointerEvent) => void;
   onKfPointerMove: (e: React.PointerEvent) => void;
@@ -64,7 +64,7 @@ export function KeyframeChannelRow({
         <div className="tl-sublane-line pointer-events-none" />
 
         {keyframes.map((kf) => {
-          const pct = (kf.frame / Math.max(1, totalFrames - 1)) * 100;
+          const pct = Math.max(0, Math.min(100, (kf.frame / Math.max(1, totalFrames - 1)) * 100));
           const isCurrent = Math.abs(kf.frame - frame) < 0.5;
           const isSelected =
             selectedKeyframe?.trackId === trackId &&

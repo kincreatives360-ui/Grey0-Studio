@@ -62,11 +62,7 @@ export type ThreeDPartial = ReturnType<typeof buildThreeDPartial>;
 export function migrateThreeDPartial(raw: unknown): ThreeDPartial | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, any>;
-  const version = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
   const migrated: Record<string, any> = { ...obj };
-  if (version < 1) {
-    // Future migration logic here
-  }
   migrated.schemaVersion = CURRENT_3D_SCHEMA_VERSION;
   return migrated as ThreeDPartial;
 }
@@ -109,7 +105,13 @@ export function setThreeDSaveTarget(projectId: string | null, seed?: ThreeDParti
   target = projectId;
   // Seed with what was just loaded so `isThreeDDirty` starts out false: opening
   // a project is not an edit.
-  if (projectId) lastSaved = JSON.stringify(seed ?? buildThreeDPartial(use3DStore.getState()));
+  if (projectId) {
+    try {
+      lastSaved = JSON.stringify(seed ?? buildThreeDPartial(use3DStore.getState()));
+    } catch {
+      lastSaved = '';
+    }
+  }
 }
 
 /** Write the current 3D state into the open project. Returns false if it could not. */

@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { useUIStore, type TimeFormat, type TimelineDensity } from '@/store/useUIStore';
 import { useStudioStore } from '@/store/useStudioStore';
+import { resolveCompositionTimeline } from '@/lib/studio';
 import TrackLane from './TrackLane';
 import { CompactTimeline } from './timeline/CompactTimeline';
 import { StudioTimelineLanes } from './timeline/StudioTimelineLanes';
+import { StudioShotsTimeline } from './timeline/StudioShotsTimeline';
 import StudioShotBar from './studio/StudioShotBar';
 import StudioViewSelect from './timeline/StudioViewSelect';
 import { ExportIcon, PauseIcon, PlayIcon } from './EditorIcons';
@@ -89,7 +91,7 @@ export default function Timeline({
   const setTimelineDensity = useUIStore((s) => s.setTimelineDensity);
   const isStudio = useUIStore((s) => s.nav === 'studio');
   const studioViewMode = useStudioStore((s) => s.viewMode);
-  const setStudioViewMode = useStudioStore((s) => s.setViewMode);
+  const studioPlaybackScope = useStudioStore((s) => s.playbackScope);
   const studioComposition = useStudioStore((s) => s.composition);
   const activeStudioShot =
     studioComposition.shots.find((s) => s.id === studioComposition.activeShotId) ?? studioComposition.shots[0];
@@ -126,7 +128,7 @@ export default function Timeline({
   const deleteSelectedKeyframe = useSceneStore((s) => s.deleteSelectedKeyframe);
 
   const [showExportDialog, setShowExportDialog] = useState(false);
-  const [lanesOpen, setLanesOpen] = useState(true);
+  const [studioLayersOpen, setStudioLayersOpen] = useState(false);
   const [beats, setBeats] = useState<number[]>([]);
   const [snapToBeats, setSnapToBeats] = useState(true);
 
@@ -163,9 +165,10 @@ export default function Timeline({
   };
 
   const onTimelineResizerPointerUp = (e: React.PointerEvent) => {
-    if (startDragRef.current) {
+    if (startDragRef.current && e.type !== 'pointercancel') {
       const deltaY = startDragRef.current.startY - e.clientY;
       const finalHeight = Math.max(120, Math.min(600, startDragRef.current.startHeight + deltaY));
+      setTimelineHeight(finalHeight);
       if (typeof window !== 'undefined') {
         localStorage.setItem('kinetic_timeline_height', String(finalHeight));
       }
@@ -200,8 +203,9 @@ export default function Timeline({
     const el = scrubberRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const totalF = Math.max(1, Math.round(duration * fps));
+    const totalF = Math.max(1, Math.round(effectiveDuration * fps));
     const targetF = Math.round(ratio * (totalF - 1));
 
     setPlaying(false);
@@ -263,7 +267,7 @@ export default function Timeline({
     const ro = new ResizeObserver(sync);
     ro.observe(scrubber);
     return () => ro.disconnect();
-  }, [lanesOpen, timelineMode]);
+  }, [timelineMode]);
 
   // Global keyboard shortcuts: Space (play/pause), Ctrl+C/V/X/D (keyframes), Del/Backspace (delete keyframe)
   useEffect(() => {
@@ -365,10 +369,17 @@ export default function Timeline({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const totalFrames = Math.max(1, Math.round(duration * fps));
-  const curTime = frame / fps;
-  const progress = (frame / (totalFrames - 1 || 1)) * 100;
-  const { labels, dashes } = buildRuler(duration);
+  const studioTotalFrames = isStudio
+    ? (studioPlaybackScope === 'sequence'
+        ? resolveCompositionTimeline({ ...studioComposition, fps: Math.max(1, fps) }).totalFrames
+        : Math.max(1, Math.round((activeStudioShot?.durationSec ?? 6) * Math.max(1, fps))))
+    : 0;
+  const effectiveDuration = isStudio ? studioTotalFrames / Math.max(1, fps) : duration;
+  const totalFrames = isStudio ? studioTotalFrames : Math.max(1, Math.round(duration * fps));
+  const clampedFrame = Math.min(Math.max(0, frame), Math.max(0, totalFrames - 1));
+  const curTime = clampedFrame / Math.max(1, fps);
+  const progress = (clampedFrame / (totalFrames - 1 || 1)) * 100;
+  const { labels, dashes } = buildRuler(effectiveDuration);
 
   // Count total keyframes across all tracks
   const studioKeyframeFrames = isStudio && activeStudioShot
@@ -426,9 +437,9 @@ export default function Timeline({
         keyframeNotification={keyframeNotification}
         totalKeyframesCount={totalKeyframesCount}
         playing={playing}
-        frame={frame}
+        frame={clampedFrame}
         totalFrames={totalFrames}
-        duration={duration}
+        duration={effectiveDuration}
         curTime={curTime}
         progress={progress}
         audioUrl={audioUrl}
@@ -461,7 +472,7 @@ export default function Timeline({
      ------------------------------------------------------------- */
   return (
     <div
-      className={`timeline-shell fullwidth-timeline-shell ${lanesOpen ? 'lanes-open' : ''} ${
+      className={`timeline-shell fullwidth-timeline-shell lanes-open ${
         isResizingTimeline ? 'is-resizing' : ''
       }`}
       style={{ '--tl-lane-h': DENSITY_HEIGHT[timelineDensity] } as React.CSSProperties}
@@ -493,7 +504,7 @@ export default function Timeline({
         <div className="tl-toolbar-group tl-transport" aria-label="Playback">
           <button type="button" className="tl-rewind-btn" onClick={handleRewind} aria-label="Jump to start" title="Jump to start"><SkipBack size={14} /></button>
           <button type="button" className="play-btn" onClick={() => setPlaying(!playing)} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}</button>
-          <span className="time-readout font-mono"><b>{formatDisplayTime(frame, fps, timeFormat)}</b> / {duration.toFixed(0)}s</span>
+          <span className="time-readout font-mono"><b>{formatDisplayTime(clampedFrame, fps, timeFormat)}</b> / {effectiveDuration.toFixed(isStudio ? 1 : 0)}s</span>
         </div>
         <div className="tl-toolbar-group tl-workspace-tools">
           <button type="button" className="compact-tl-pill-btn active" onClick={() => setTimelineMode('compact')} title="Collapse keyframes"><span>Keyframes</span><ChevronDown size={13} /></button>
@@ -544,8 +555,8 @@ export default function Timeline({
             aria-label="Timeline playhead"
             aria-valuemin={0}
             aria-valuemax={Math.max(0, totalFrames - 1)}
-            aria-valuenow={Math.round(frame)}
-            aria-valuetext={`${curTime.toFixed(1)} seconds, frame ${Math.round(frame)}`}
+            aria-valuenow={Math.round(clampedFrame)}
+            aria-valuetext={`${curTime.toFixed(1)} seconds, frame ${Math.round(clampedFrame)}`}
             onPointerDown={onRulerPointerDown}
             onPointerMove={onRulerPointerMove}
             onPointerUp={onRulerPointerUp}
@@ -555,11 +566,11 @@ export default function Timeline({
               if (e.key === 'ArrowRight') {
                 e.preventDefault();
                 setPlaying(false);
-                setFrame(Math.min(totalFrames - 1, frame + step));
+                setFrame(Math.min(totalFrames - 1, clampedFrame + step));
               } else if (e.key === 'ArrowLeft') {
                 e.preventDefault();
                 setPlaying(false);
-                setFrame(Math.max(0, frame - step));
+                setFrame(Math.max(0, clampedFrame - step));
               } else if (e.key === 'Home') {
                 e.preventDefault();
                 setPlaying(false);
@@ -592,15 +603,44 @@ export default function Timeline({
         {/* Tracks List / Empty Keyframes State */}
         <div className="fullwidth-tl-tracks-stack">
           {isStudio ? (
-            <StudioTimelineLanes
-              shot={activeStudioShot}
-              totalFrames={totalFrames}
-              currentFrame={frame}
-              onSeek={(nextF) => {
-                setPlaying(false);
-                setFrame(nextF);
-              }}
-            />
+            studioLayersOpen ? (
+              <div className="st-layers-view-wrap">
+                <div className="st-layers-view-head">
+                  <button
+                    type="button"
+                    className="st-tl-layers-btn is-active"
+                    onClick={() => setStudioLayersOpen(false)}
+                    title="Back to Shots Timeline"
+                  >
+                    <span>← Shots</span>
+                  </button>
+                  <span className="st-trim-vals">
+                    {activeStudioShot?.name ?? 'Shot'} · Layers
+                  </span>
+                </div>
+                <StudioTimelineLanes
+                  shot={activeStudioShot}
+                  totalFrames={totalFrames}
+                  currentFrame={clampedFrame}
+                  onSeek={(nextF) => {
+                    setPlaying(false);
+                    setFrame(nextF);
+                  }}
+                />
+              </div>
+            ) : (
+              <StudioShotsTimeline
+                totalFrames={totalFrames}
+                currentFrame={clampedFrame}
+                showLayers={studioLayersOpen}
+                onToggleLayers={() => setStudioLayersOpen((v) => !v)}
+                onOpenLayers={() => setStudioLayersOpen(true)}
+                onSeek={(nextF) => {
+                  setPlaying(false);
+                  setFrame(nextF);
+                }}
+              />
+            )
           ) : tracks.length === 0 ? (
             <div className="tl-empty-keyframes">
               <span>No keyframes yet — click the ◇ next to a slider or colour to animate it.</span>

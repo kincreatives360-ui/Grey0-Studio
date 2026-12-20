@@ -205,6 +205,10 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
     };
   }, [renderNow]);
 
+  useEffect(() => {
+    rendererRef.current?.resize(effectiveComp.width, effectiveComp.height);
+  }, [effectiveComp.width, effectiveComp.height]);
+
   // Effect 1: Sync 3D TransformControls gizmo ONLY on selection/composition/mode changes
   useEffect(() => {
     const r = rendererRef.current;
@@ -240,6 +244,8 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
           assets,
           cameraView,
           background.color || '#0c0c0f',
+          effects,
+          background,
         );
         return;
       }
@@ -279,20 +285,27 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
     if (!playing) return;
     let raf = 0;
     let lastTs = 0;
-    let floatFrame = frameRef.current;
+    let lastTickedFrame = frameRef.current;
+    let floatFrame = lastTickedFrame;
     const tick = (now: number) => {
       const dt = lastTs ? Math.max(0, Math.min(0.1, (now - lastTs) / 1000)) : 0;
       lastTs = now;
+      if (frameRef.current !== lastTickedFrame) {
+        floatFrame = frameRef.current;
+        lastTickedFrame = frameRef.current;
+      }
       const st = useStudioStore.getState();
       const sc = useSceneStore.getState();
       const comp = effectiveCompRef.current;
+      const activeShot = comp.shots.find((sh) => sh.id === comp.activeShotId) ?? comp.shots[0];
       const total =
         st.playbackScope === 'sequence'
           ? resolveCompositionTimeline(comp).totalFrames
-          : Math.max(1, Math.round(sc.duration * Math.max(1, sc.fps)));
+          : Math.max(1, Math.round((activeShot?.durationSec ?? 6) * Math.max(1, sc.fps)));
       floatFrame = (floatFrame + dt * Math.max(1, sc.fps)) % total;
       const intFrame = Math.floor(floatFrame);
       if (intFrame !== frameRef.current) {
+        lastTickedFrame = intFrame;
         onTickFrame(intFrame);
       }
       raf = requestAnimationFrame(tick);
@@ -349,7 +362,7 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
     d.x = e.clientX;
     d.y = e.clientY;
     if (cameraView !== 'director') return;
-    setActiveBookmark(null);
+    if (activeBookmark !== null) setActiveBookmark(null);
     if (d.pan || e.shiftKey) {
       r.panDirector(dx, dy);
     } else {
@@ -377,7 +390,7 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
 
     if (pickFocus) {
       if (hit) {
-        updateShotCamera(composition.activeShotId, { dofEnabled: true, focusDistance: hit.distance });
+        updateShotCamera(composition.activeShotId, { dofEnabled: true, focusDistance: hit.distance, focusLayerId: hit.layerId });
       }
       setPickFocus(false);
       return;

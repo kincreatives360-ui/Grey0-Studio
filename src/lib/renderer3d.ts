@@ -19,8 +19,9 @@ import { advancedRasterSize, gradientRasterMaxEdge, gradientSignature, normalize
 import { parseHexColor, layoutKineticUnits } from '@/lib/textLayout';
 import { applyKineticModifiers, sampleTextCharacter } from '@/lib/textCharacterAnimations';
 import { getRibbonGeometry } from '@/lib/ribbonGeometry';
+import { DynamicSceneEnvironment } from '@/lib/renderer3d/environmentAndParticles';
 import { UNWOVEN_VERTEX_SHADER, UNWOVEN_FRAGMENT_SHADER } from '@/lib/unwovenShader';
-import { buildCrystalCenterpiece } from '@/lib/crystalGeometry';
+import { disposeCenterpieceTrack, syncCenterpieceTrack } from '@/lib/renderer3d/centerpiece';
 import { resolveCardOverrides } from '@/lib/cardOverrides';
 import { CLOTH_VERTEX_SHADER, CLOTH_FRAGMENT_SHADER, getClothPlaneGeometry } from '@/lib/clothShader';
 import {
@@ -116,6 +117,7 @@ export class SceneRenderer3D implements IRenderer {
   private height = 1080;
   private pmrem: THREE.PMREMGenerator | null = null;
   private envMapCache = new Map<string, THREE.WebGLRenderTarget>();
+  private dynamicEnv = new DynamicSceneEnvironment();
   private contextCanvas: HTMLCanvasElement | null = null;
   private onContextLost: ((e: Event) => void) | null = null;
   private onContextRestored: (() => void) | null = null;
@@ -996,6 +998,9 @@ export class SceneRenderer3D implements IRenderer {
       } else {
         this.disposeTextTrack(rt);
         this.applyStudioLighting(rt, s.studioLighting || 'softbox');
+        if (s.background && (s.background.source === 'color' || s.background.gradient)) {
+          this.dynamicEnv.update(this.renderer, rt.scene, s.background);
+        }
         this.syncTrackSlots(track, rt, s);
       }
     });
@@ -2523,6 +2528,9 @@ export class SceneRenderer3D implements IRenderer {
         if (slot.unwovenMesh) slot.unwovenMesh.visible = false;
         if (slot.frontMatMesh) slot.frontMatMesh.visible = false;
         if (slot.backMatMesh) slot.backMatMesh.visible = false;
+        if (slot.clothMesh) slot.clothMesh.visible = false;
+        if (slot.paperMesh) slot.paperMesh.visible = false;
+        slot.front.material.side = THREE.DoubleSide;
         const raw2dT = template.transform(time.localFrame, i, count, kfState.values, ctx);
         let t3d: LayerTransform3D = {
           x: raw2dT.x + cardOverrides.offsetX,
@@ -2586,18 +2594,7 @@ export class SceneRenderer3D implements IRenderer {
   }
 
   private disposeCenterpiece(rt: TrackRT3D) {
-    if (rt.centerpieceDisposer) {
-      try { rt.centerpieceDisposer(); } catch {}
-      rt.centerpieceDisposer = undefined;
-    }
-    if (rt.centerpieceGroup) {
-      rt.group.remove(rt.centerpieceGroup);
-      rt.centerpieceGroup = undefined;
-    }
-    rt.centerpieceGlassMesh = undefined;
-    rt.centerpieceInnerMesh = undefined;
-    rt.centerpieceGlassMat = undefined;
-    rt.centerpieceSig = undefined;
+    disposeCenterpieceTrack(rt);
   }
 
   private syncCenterpiece(
@@ -2607,71 +2604,7 @@ export class SceneRenderer3D implements IRenderer {
     s: SceneState,
     time: { active: boolean; localFrame: number; localTotal: number }
   ) {
-    const cp = values.centerpiece;
-    if (!cp || cp === 'none' || !time.active) {
-      if (rt.centerpieceGroup) this.disposeCenterpiece(rt);
-      return;
-    }
-
-    const logoUrl = values.logoFile || (cp === 'logo-crystal' ? s.logo.url : null);
-    const shape = values.crystalShape ?? 'auto';
-    const size = Number(values.crystalSize ?? 130);
-    const thickness = Number(values.crystalThickness ?? 26);
-    const ior = Number(values.crystalIor ?? 1.68);
-    const dispersion = Number(values.crystalDispersion ?? 0.9);
-    const roughness = Number(values.crystalRoughness ?? 0.03);
-    const tint = typeof values.crystalTint === 'string' ? values.crystalTint : '#ffffff';
-
-    const sig = `${cp}|${shape}|${size}|${thickness}|${ior}|${dispersion}|${roughness}|${tint}|${logoUrl ?? ''}`;
-
-    if (rt.centerpieceSig !== sig) {
-      rt.centerpieceSig = sig;
-      buildCrystalCenterpiece({
-        logoUrl,
-        shape,
-        size,
-        thickness,
-        ior,
-        dispersion,
-        roughness,
-        tint,
-      }).then((result) => {
-        if (this.destroyed || !this.ready || rt.centerpieceSig !== sig) {
-          result.dispose();
-          return;
-        }
-        if (rt.centerpieceGroup) {
-          rt.group.remove(rt.centerpieceGroup);
-          rt.centerpieceDisposer?.();
-        }
-        rt.centerpieceGroup = result.group;
-        rt.centerpieceGlassMesh = result.glassMesh;
-        rt.centerpieceInnerMesh = result.innerMesh;
-        rt.centerpieceGlassMat = result.material;
-        rt.centerpieceDisposer = result.dispose;
-
-        result.group.position.set(0, 0, 0);
-        result.group.renderOrder = 100;
-        rt.group.add(result.group);
-        this.onDirty?.();
-      }).catch((err) => {
-        console.warn('[Renderer3D] Error building centerpiece:', err);
-      });
-    }
-
-    if (rt.centerpieceGroup) {
-      const spinSpeed = Number(values.crystalSpinSpeed ?? 0.35);
-      const spinAngle = (time.localFrame / Math.max(1, time.localTotal)) * (spinSpeed * Math.PI * 2);
-      rt.centerpieceGroup.rotation.y = spinAngle;
-      rt.centerpieceGroup.rotation.x = Math.sin(spinAngle * 0.7) * 0.12;
-      rt.centerpieceGroup.rotation.z = Math.cos(spinAngle * 0.5) * 0.08;
-
-      if (rt.centerpieceGlassMat) {
-        if (rt.centerpieceGlassMat.ior !== ior) rt.centerpieceGlassMat.ior = ior;
-        if (rt.centerpieceGlassMat.roughness !== roughness) rt.centerpieceGlassMat.roughness = roughness;
-        if (rt.centerpieceGlassMat.dispersion !== dispersion) rt.centerpieceGlassMat.dispersion = dispersion;
-      }
-    }
+    syncCenterpieceTrack(rt, values, s, time, () => !this.destroyed && this.ready, this.onDirty);
   }
 
   private disposeTextTrack(rt: TrackRT3D) {
@@ -3606,11 +3539,6 @@ export class SceneRenderer3D implements IRenderer {
     this.r3f?.destroy();
     this.r3f = null;
     this.trackRTs.forEach((rt) => {
-      rt.slots.forEach((slot) => {
-        this.disposeSlotCaption(slot);
-        this.disposeSlotUnwoven(slot);
-        this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
-      });
       this.destroyTrack(rt);
     });
     this.trackRTs.clear();
@@ -3660,6 +3588,7 @@ export class SceneRenderer3D implements IRenderer {
     this.bentCardGeometries.clear();
     this.envMapCache.forEach((t) => t.dispose());
     this.envMapCache.clear();
+    this.dynamicEnv.dispose();
     this.pmrem?.dispose();
     this.pmrem = null;
     if (this.logoMesh) { this.logoMesh.geometry.dispose(); this.logoMesh.material.map?.dispose(); this.logoMesh.material.dispose(); this.logoMesh = null; }

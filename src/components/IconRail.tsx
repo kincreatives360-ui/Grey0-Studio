@@ -17,7 +17,13 @@ const ICONS: Record<NavSectionId, React.ReactNode> = {
 
 const NAV = NAV_SECTIONS.filter((section) => !section.experimental);
 
-export default function IconRail({ variant = 'rail' }: { variant?: 'rail' | 'topbar' }) {
+export default function IconRail({
+  variant = 'rail',
+  topbarSection = 'all',
+}: {
+  variant?: 'rail' | 'topbar';
+  topbarSection?: 'nav' | 'theme' | 'all';
+}) {
   const active = useUIStore((s) => s.nav);
   const theme = useUIStore((s) => s.theme);
   const setNav = useUIStore((s) => s.setNav);
@@ -48,34 +54,42 @@ export default function IconRail({ variant = 'rail' }: { variant?: 'rail' | 'top
   if (variant === 'topbar') {
     // Classic ('library') and Studio ('studio') are shown as centered mode tabs in the top bar
     const topbarNav = NAV.filter((n) => n.id !== 'studio' && n.id !== 'library');
+    const showNav = topbarSection === 'all' || topbarSection === 'nav';
+    const showTheme = topbarSection === 'all' || topbarSection === 'theme';
     return (
-      <nav className="topbar-nav-actions" aria-label="Workspace navigation">
-        <button type="button" className="floating-dock-item" onClick={newProject} title="Create a new project">
-          <AddIcon size={13} />
-          <span>New</span>
-        </button>
-        {topbarNav.map((n) => (
-          <a
-            key={n.id}
-            href={n.href}
-            onClick={(e) => handleNavClick(n.id, n.href, e)}
-            aria-current={active === n.id ? 'page' : undefined}
-            className={`floating-dock-item ${active === n.id ? 'active' : ''}`}
+      <nav className="topbar-nav-actions" aria-label={showNav ? 'Workspace navigation' : 'Appearance'}>
+        {showNav && (
+          <>
+            {topbarNav.map((n) => (
+              <a
+                key={n.id}
+                href={n.href}
+                onClick={(e) => handleNavClick(n.id, n.href, e)}
+                aria-current={active === n.id ? 'page' : undefined}
+                className={`floating-dock-item ${active === n.id ? 'active' : ''}`}
+              >
+                {ICONS[n.id]}
+                <span>{n.label}</span>
+              </a>
+            ))}
+            <button type="button" className="floating-dock-item" onClick={newProject} title="Create a new project">
+              <AddIcon size={13} />
+              <span>New</span>
+            </button>
+          </>
+        )}
+        {showTheme && (
+          <button
+            type="button"
+            className="floating-dock-item"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
+            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
           >
-            {ICONS[n.id]}
-            <span>{n.label}</span>
-          </a>
-        ))}
-        <button
-          type="button"
-          className="floating-dock-item"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
-          title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-        >
-          {theme === 'dark' ? <SunIcon size={13} /> : <MoonIcon size={13} />}
-          <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-        </button>
+            {theme === 'dark' ? <SunIcon size={13} /> : <MoonIcon size={13} />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+        )}
       </nav>
     );
   }

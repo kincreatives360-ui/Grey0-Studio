@@ -17,6 +17,11 @@ import { lensDistortion } from './lensDistortion';
 import { gradientMap } from './gradientMap';
 import { liquidLensLogo } from './liquidLensLogo';
 import { liquidLensAscii } from './liquidLensAscii';
+import { asciiFx } from './asciiFx';
+import { cartoonFx } from './cartoonFx';
+import { halation } from './halation';
+import { anamorphicFlare } from './anamorphicFlare';
+import { filmGateWeave } from './filmGateWeave';
 import { reactBitsEffects } from './reactbits';
 
 export const effects: Record<string, Effect> = {
@@ -38,6 +43,11 @@ export const effects: Record<string, Effect> = {
   [pixelate.meta.id]: pixelate,
   [rgbSplit.meta.id]: rgbSplit,
   [wave.meta.id]: wave,
+  [asciiFx.meta.id]: asciiFx,
+  [cartoonFx.meta.id]: cartoonFx,
+  [halation.meta.id]: halation,
+  [anamorphicFlare.meta.id]: anamorphicFlare,
+  [filmGateWeave.meta.id]: filmGateWeave,
   ...reactBitsEffects,
 };
 

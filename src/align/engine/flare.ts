@@ -84,7 +84,7 @@ function motionAt(P: Record<string, any>, tt: number) {
   const Tr = numOr(P.settle, 0);
   const ease = CURVES[String(P.curve)] || refCurve;
   const ant0 = Ta > 0 ? sstep(0, Ta, tt) : 1;
-  const p = tt < Ta ? ease(0) * ant0 : ease(clamp01((tt - Ta) / Ts));
+  const p = tt < Ta ? ease(0) * ant0 : ease(Ts > 0 ? clamp01((tt - Ta) / Ts) : 1);
   const pc = clamp01(p);
   const ant = sstep(0, Ta + Ts * 0.25, tt);
   const since = tt - (Ta + Ts * landFrac(String(P.curve), ease));
@@ -112,15 +112,16 @@ function flareState(P: Record<string, any>, n: number, T: number) {
   const seg = segLen(P);
   const total = seg * n;
   T = wrap(T, total);
-  const idx = Math.min(n - 1, Math.floor(T / seg));
+  const idx = seg > 0 ? Math.min(n - 1, Math.floor(T / seg)) : 0;
   const lt = T - idx * seg;
   if (n < 2 || lt < numOr(P.hold, 0)) return { a: idx, b: idx, m: STILL };
   return { a: idx, b: (idx + 1) % n, m: motionAt(P, lt - numOr(P.hold, 0)) };
 }
 
 function flareRect(P: Record<string, any>, W: number, H: number, aspect: number) {
-  const cw = Math.min(numOr(P.width, 0.9) * W, numOr(P.width, 0.9) / 0.9 * 0.7 * H * aspect);
-  const ch = cw / aspect;
+  const safeAspect = Math.max(1e-4, aspect);
+  const cw = Math.min(numOr(P.width, 0.9) * W, numOr(P.width, 0.9) / 0.9 * 0.7 * H * safeAspect);
+  const ch = cw / safeAspect;
   return { cw, ch };
 }
 

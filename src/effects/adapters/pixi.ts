@@ -62,11 +62,6 @@ export function pixiFiltersFor(effect: Effect, instanceId = effect.meta.id): Fil
   return filtros;
 }
 
-/** Atalho para quem so precisa do primeiro passe (efeitos de passe unico). */
-export function pixiFilterFor(effect: Effect, instanceId = effect.meta.id): Filter {
-  return pixiFiltersFor(effect, instanceId)[0];
-}
-
 /** Solta os filtros de instancias que sairam da cena. */
 export function dropPixiFilters(vivas: Set<string>): void {
   for (const key of [...cache.keys()]) {

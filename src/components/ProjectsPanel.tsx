@@ -108,9 +108,11 @@ export default function ProjectsPanel({ onProjectOpen }: { onProjectOpen?: () =>
 
   const commitNew = () => {
     create(newName.trim() || `Project ${projects.length + 1}`);
-    setNaming(false);
-    setNewName('');
-    onProjectOpen?.();
+    if (!useProjectStore.getState().lastError) {
+      setNaming(false);
+      setNewName('');
+      onProjectOpen?.();
+    }
   };
 
   const commitRename = (id: string) => {

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useRef } from 'react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 export default function MobileSheet({
   title,
@@ -11,20 +12,14 @@ export default function MobileSheet({
   children: React.ReactNode;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  const sheetRef = useRef<HTMLElement>(null);
+  useFocusTrap(sheetRef, { onEscape: onClose });
 
   return (
     <div className="mobile-sheet-backdrop" onPointerDown={(event) => { event.stopPropagation(); onClose(); }}>
       <section
+        ref={sheetRef}
+        tabIndex={-1}
         className="mobile-sheet"
         role="dialog"
         aria-modal="true"
@@ -34,7 +29,7 @@ export default function MobileSheet({
         <div className="mobile-sheet-grip" aria-hidden="true" />
         <header className="mobile-sheet-head">
           <strong>{title}</strong>
-          <button className="mobile-sheet-close" onClick={onClose} aria-label="Close">×</button>
+          <button type="button" className="mobile-sheet-close" onClick={onClose} aria-label="Close">×</button>
         </header>
         <div className="mobile-sheet-body">{children}</div>
       </section>

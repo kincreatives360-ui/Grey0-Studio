@@ -131,7 +131,15 @@ export default function PreviewStage() {
     // Render only when there's something new to show: while playing (frame
     // advancing), or once after any state/texture change while paused. An idle
     // paused preview draws nothing — no wasted GPU/CPU at 60fps on a still image.
+    let scheduled = false;
+    const scheduleLoop = () => {
+      if (!mounted || scheduled) return;
+      scheduled = true;
+      rafRef.current = requestAnimationFrame(loop);
+    };
+
     const loop = () => {
+      scheduled = false;
       const st = useSceneStore.getState();
 
       // freeze/resume card video decoding together with the timeline
@@ -152,16 +160,13 @@ export default function PreviewStage() {
         const total = Math.max(1, Math.round(st.duration * st.fps));
         const floatFrame = (anchorFrameRef.current + elapsed * st.fps) % total;
         const frame = Math.floor(floatFrame) % total;
-        // Compare against the frame we actually rendered, rather than the
-        // store value. Store updates are batched and can lag behind the clock;
-        // using st.frame here can reset videos more than once per loop and
-        // makes them appear to jump backwards/forwards.
         if (lastRenderedFrameRef.current !== null && frame < lastRenderedFrameRef.current) {
-          rendererRef.current?.restartVideos?.(); // clip wrapped — 'hold' videos restart with it
+          rendererRef.current?.restartVideos?.();
         }
         lastRenderedFrameRef.current = frame;
         if (frame !== st.frame) st.setFrame(frame);
         rendererRef.current?.renderFrame(floatFrame);
+        scheduleLoop();
       } else {
         anchorTimeRef.current = 0;
         lastRenderedFrameRef.current = null;
@@ -170,7 +175,6 @@ export default function PreviewStage() {
           rendererRef.current?.renderFrame(st.frame);
         }
       }
-      rafRef.current = requestAnimationFrame(loop);
     };
 
     // Respect OS prefers-reduced-motion on initial mount (user can still press Play manually)
@@ -183,6 +187,7 @@ export default function PreviewStage() {
     // Only redraw paused preview when a render-relevant slice actually changed
     const unsub = useSceneStore.subscribe((state, prev) => {
       if (
+        state.playing !== prev.playing ||
         state.frame !== prev.frame ||
         state.tracks !== prev.tracks ||
         state.activeTrackId !== prev.activeTrackId ||
@@ -206,6 +211,7 @@ export default function PreviewStage() {
         state.videoEnd !== prev.videoEnd
       ) {
         dirtyRef.current = true;
+        scheduleLoop();
       }
     });
 
@@ -222,9 +228,15 @@ export default function PreviewStage() {
         } else {
           localRenderer = new SceneRenderer();
         }
-        if (!mounted || initGeneration !== initGenerationRef.current) return;
+        if (!mounted || initGeneration !== initGenerationRef.current) {
+          localRenderer.destroy();
+          return;
+        }
         // async texture loads (images/videos) also need a redraw when they arrive
-        localRenderer.onDirty = () => { dirtyRef.current = true; };
+        localRenderer.onDirty = () => {
+          dirtyRef.current = true;
+          scheduleLoop();
+        };
         await localRenderer.init(canvas);
         if (!mounted || initGeneration !== initGenerationRef.current) {
           localRenderer.destroy();
@@ -236,8 +248,9 @@ export default function PreviewStage() {
         setIsInitializing(false);
         dirtyRef.current = true;
         lastPlayingRef.current = useSceneStore.getState().playing;
-        rafRef.current = requestAnimationFrame(loop);
+        scheduleLoop();
       } catch (err) {
+        try { localRenderer?.destroy(); } catch {}
         console.error('Failed to initialize stage renderer:', err);
         if (mounted) {
           setIsInitializing(false);
@@ -322,9 +335,20 @@ export default function PreviewStage() {
       const currentTrack = st.tracks.find((t) => t.id === st.activeTrackId) || st.tracks[0];
       if (!currentTrack) return;
 
+      const isAlign = getTemplate(currentTrack.templateId).meta.engine === 'align';
       const isCustomCam = isControlTruthy(currentTrack.values?.cameraCustom);
 
-      if (isCustomCam) {
+      if (isAlign) {
+        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+          const curFov = Number(currentTrack.values?.camFov ?? 30);
+          const nextFov = Math.max(12, Math.min(90, Math.round(curFov + e.deltaY * 0.04)));
+          st.setValue('camFov', nextFov);
+        } else {
+          const curZoom = Number(currentTrack.values?.camZoom ?? 1);
+          const nextZoom = Math.max(0.3, Math.min(3, Number((curZoom - e.deltaY * 0.0012).toFixed(2))));
+          st.setValue('camZoom', nextZoom);
+        }
+      } else if (isCustomCam) {
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
           // Adjust FOV (zoom angle)
           const curFov = Number(currentTrack.values?.fov ?? 50);
@@ -401,10 +425,13 @@ export default function PreviewStage() {
       st.setSelectedCardId(null);
     }
 
+    const isAlignTrack = getTemplate(interactionTrack.templateId).meta.engine === 'align';
     const isCustomCam = isControlTruthy(interactionTrack.values?.cameraCustom);
-    if (!isCustomCam && e.button === 2) return;
+    if (!isCustomCam && !isAlignTrack && e.button === 2) return;
     let mode: DragMode = 'transform';
-    if (isCustomCam) {
+    if (isAlignTrack) {
+      mode = e.altKey ? 'transform_scale' : 'camera_orbit';
+    } else if (isCustomCam) {
       if (e.shiftKey || e.button === 1 || e.button === 2) {
         mode = 'camera_dolly';
       } else {
@@ -431,8 +458,8 @@ export default function PreviewStage() {
       startClientY: e.clientY,
       startCanvasX: canvasX,
       startCanvasY: canvasY,
-      initPan: Number(interactionTrack.values?.cameraPan ?? 0),
-      initTilt: Number(interactionTrack.values?.cameraTilt ?? 0),
+      initPan: isAlignTrack ? Number(interactionTrack.values?.camOrbit ?? 0) : Number(interactionTrack.values?.cameraPan ?? 0),
+      initTilt: isAlignTrack ? Number(interactionTrack.values?.camTilt ?? 0) : Number(interactionTrack.values?.cameraTilt ?? 0),
       initDollyX: Number(interactionTrack.values?.dollyX ?? 0),
       initDollyY: Number(interactionTrack.values?.dollyY ?? 0),
       initOffsetX: Number(curOffset.x ?? 0),
@@ -481,13 +508,20 @@ export default function PreviewStage() {
       const trk = st.tracks.find((t) => t.id === d.trackId) || st.tracks[0];
       if (trk) {
         if (d.mode === 'camera_orbit') {
-          // Orbit: Left/Right changes cameraPan, Up/Down changes cameraTilt
-          const nextPan = Math.max(-90, Math.min(90, Math.round((d.initPan + dx * 0.35) * 10) / 10));
-          const nextTilt = Math.max(-90, Math.min(90, Math.round((d.initTilt - dy * 0.35) * 10) / 10));
-          st.setValue('cameraPan', nextPan);
-          st.setValue('cameraTilt', nextTilt);
-          if (trk.values?.viewPreset && trk.values.viewPreset !== 'custom') {
-            st.setValue('viewPreset', 'custom');
+          if (getTemplate(trk.templateId).meta.engine === 'align') {
+            const nextOrbit = Math.max(-180, Math.min(180, Math.round((d.initPan + dx * 0.35) * 10) / 10));
+            const nextTilt = Math.max(-85, Math.min(85, Math.round((d.initTilt - dy * 0.35) * 10) / 10));
+            st.setValue('camOrbit', nextOrbit);
+            st.setValue('camTilt', nextTilt);
+          } else {
+            // Orbit: Left/Right changes cameraPan, Up/Down changes cameraTilt
+            const nextPan = Math.max(-90, Math.min(90, Math.round((d.initPan + dx * 0.35) * 10) / 10));
+            const nextTilt = Math.max(-90, Math.min(90, Math.round((d.initTilt - dy * 0.35) * 10) / 10));
+            st.setValue('cameraPan', nextPan);
+            st.setValue('cameraTilt', nextTilt);
+            if (trk.values?.viewPreset && trk.values.viewPreset !== 'custom') {
+              st.setValue('viewPreset', 'custom');
+            }
           }
         } else if (d.mode === 'camera_dolly') {
           // Dolly / Pan in 3D: Shift+Drag changes dollyX and dollyY

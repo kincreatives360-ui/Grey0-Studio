@@ -1,19 +1,23 @@
-import type { IRenderer } from '@/lib/rendererTypes';
+import type { CardSlotBounds, IRenderer } from '@/lib/rendererTypes';
 import { getLivePreviewScale } from '@/lib/renderer3d/helpers';
 import { useSceneStore } from '@/store/useSceneStore';
 import type { SceneState } from '@/store/sceneTypes';
-import { resolveTrackKeyframeState, type MotionTrack } from '@/lib/tracks';
-import { Renderer } from './render/Renderer';
+import { resolveTrackKeyframeState, resolveTrackTime, type MotionTrack } from '@/lib/tracks';
+import { getEffect } from '@/effects';
+import { passesOf, webgl2Fragment } from '@/effects/adapters/glsl';
+import { Renderer, type PostEffectPass } from './render/Renderer';
 import { buildFrame } from './engine/buildFrame';
 import { durationRef } from './engine/timing';
 import { animationLoopDuration } from './engine/animation';
 import { flareDuration } from './engine/flare';
 import { defaults as alignDefaults } from './templates/params';
 import { newProject } from './state/defaults';
-import type { Aspect, MediaItem, ProjectState, StyleTree } from './state/types';
+import type { Aspect, FrameDescriptor, MediaItem, ProjectState, StyleTree } from './state/types';
 import { byId } from './templates/registry';
+import { applyEffectsTabToAlignStyle, isTemplateSeededEffect } from './alignEffectsSync';
 import { setMediaChangeListener, setVideosPlaying, seekVideoForExport } from './media/mediaSource';
 import { setUrl } from './media/objectUrls';
+import { mat4 } from './engine/math';
 
 function mergeStyle(base: StyleTree, patch?: any): StyleTree {
   const out = structuredClone(base);
@@ -55,6 +59,10 @@ export class AlignStageRenderer implements IRenderer {
   private captureScale = 1;
   private ready = false;
   private destroyed = false;
+  private lastDesc: FrameDescriptor | null = null;
+  private lastTrackId = '';
+  private lastAssetIds: string[] = [];
+  private labelCanvas: HTMLCanvasElement | null = null;
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
     if (this.destroyed) return;
@@ -208,6 +216,7 @@ export class AlignStageRenderer implements IRenderer {
 
     if (v.cardTint !== undefined) state.style.card.tint = String(v.cardTint);
     if (v.cardTintA !== undefined) state.style.card.tintA = Number(v.cardTintA);
+    applyEffectsTabToAlignStyle(state.style, s.effects, tpl, v);
 
     state.frame.aspect = mapFrameAspect(s.width, s.height);
     // Keep animation.duration = 0 so Align templates run at their native durationRef(template, P) speed
@@ -273,7 +282,7 @@ export class AlignStageRenderer implements IRenderer {
     }
 
     const { state, clipTime } = this.buildProjectState(s, activeTrack, frame);
-    const seamless = state.params.seamless !== false;
+    const seamless = state.params.seamless === true || state.params.seamless === 'on';
     state.export.seamless = seamless;
     state.export.duration = s.duration;
 
@@ -292,7 +301,160 @@ export class AlignStageRenderer implements IRenderer {
     }
 
     const desc = buildFrame(state, clipTime, rw, rh, { rate, resBoost: this.captureScale });
-    this.renderer.render(desc);
+    this.lastDesc = desc;
+    this.lastTrackId = activeTrack.id;
+    this.lastAssetIds = state.media.images.map((im) => im.id);
+
+    const tpl = byId(state.templateId);
+    const hasTextOverlay = this.syncTextOverlay(s, frame, rw, rh);
+    if (hasTextOverlay && this.labelCanvas) {
+      this.renderer.setLabels(this.labelCanvas);
+      desc.post.labels = true;
+    } else if (!tpl.style?.labels?.on) {
+      this.renderer.setLabels(null);
+    }
+
+    const totalFramesForFx = Math.max(1, Math.round(s.duration * s.fps));
+    const fxCtx = { width: rw, height: rh, time: frame / Math.max(1, s.fps) };
+    const fxPasses: PostEffectPass[] = [];
+    for (const active of s.effects) {
+      if (!active.enabled) continue;
+      if (isTemplateSeededEffect(active.instanceId)) continue;
+      if (active.scope?.startsWith('track:')) {
+        const tid = active.scope.slice(6);
+        const tr = s.tracks.find((t) => t.id === tid);
+        if (!tr || !tr.visible) continue;
+        if (!resolveTrackTime(tr, frame, totalFramesForFx).active) continue;
+      }
+      const def = getEffect(active.effectId);
+      if (!def) continue;
+      const passes = passesOf(def);
+      for (let i = 0; i < passes.length; i++) {
+        const pass = passes[i];
+        fxPasses.push({
+          key: `${def.meta.id}#${i}`,
+          fragment: webgl2Fragment(def, pass),
+          time: fxCtx.time,
+          uniforms: pass.uniforms(active.values, fxCtx),
+        });
+      }
+    }
+    this.renderer.render(desc, null, fxPasses);
+  }
+
+  hitTestCard(x: number, y: number): CardSlotBounds | null {
+    const desc = this.lastDesc;
+    if (!desc || desc.cards.length === 0) return null;
+    const cam = desc.camera;
+    const proj = mat4.perspective(cam.fov, desc.W / Math.max(1, desc.H), 0.1, 100);
+    const view = mat4.lookAt(cam.eye, cam.target, cam.up ?? [0, 1, 0]);
+    const vp = mat4.mul(proj, view);
+
+    // Normalize incoming stage coordinates (0..this.width, 0..this.height) to [-1..1] NDC
+    const nx = (x / Math.max(1, this.width)) * 2 - 1;
+    const ny = 1 - (y / Math.max(1, this.height)) * 2;
+
+    const projectCorner = (m: Float32Array, lx: number, ly: number): [number, number, number] | null => {
+      const wx = m[0] * lx + m[4] * ly + m[12];
+      const wy = m[1] * lx + m[5] * ly + m[13];
+      const wz = m[2] * lx + m[6] * ly + m[14];
+      const ww = m[3] * lx + m[7] * ly + m[15];
+      const cx = vp[0] * wx + vp[4] * wy + vp[8] * wz + vp[12] * ww;
+      const cy = vp[1] * wx + vp[5] * wy + vp[9] * wz + vp[13] * ww;
+      const cz = vp[2] * wx + vp[6] * wy + vp[10] * wz + vp[14] * ww;
+      const cw = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15] * ww;
+      if (cw <= 1e-4) return null;
+      return [cx / cw, cy / cw, cz / cw];
+    };
+
+    const pointInTri = (px: number, py: number, a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
+      const s1 = (px - c[0]) * (a[1] - c[1]) - (a[0] - c[0]) * (py - c[1]);
+      const s2 = (px - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (py - a[1]);
+      const s3 = (px - b[0]) * (c[1] - b[1]) - (c[0] - b[1]) * (py - b[1]);
+      return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
+    };
+
+    let best: { idx: number; depth: number; bounds: [number, number, number, number] } | null = null;
+    for (let i = 0; i < desc.cards.length; i++) {
+      const card = desc.cards[i];
+      if (card.opacity <= 0.02) continue;
+      const hw = card.w * 0.5;
+      const hh = card.h * 0.5;
+      const p0 = projectCorner(card.m, -hw, -hh);
+      const p1 = projectCorner(card.m, hw, -hh);
+      const p2 = projectCorner(card.m, hw, hh);
+      const p3 = projectCorner(card.m, -hw, hh);
+      if (!p0 || !p1 || !p2 || !p3) continue;
+      if (pointInTri(nx, ny, p0, p1, p2) || pointInTri(nx, ny, p0, p2, p3)) {
+        const depth = (p0[2] + p1[2] + p2[2] + p3[2]) * 0.25;
+        if (!best || depth < best.depth) {
+          const minX = ((Math.min(p0[0], p1[0], p2[0], p3[0]) + 1) * 0.5) * this.width;
+          const maxX = ((Math.max(p0[0], p1[0], p2[0], p3[0]) + 1) * 0.5) * this.width;
+          const minY = ((1 - Math.max(p0[1], p1[1], p2[1], p3[1])) * 0.5) * this.height;
+          const maxY = ((1 - Math.min(p0[1], p1[1], p2[1], p3[1])) * 0.5) * this.height;
+          best = { idx: i, depth, bounds: [minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY)] };
+        }
+      }
+    }
+
+    if (!best) return null;
+    const assetId = this.lastAssetIds[best.idx % Math.max(1, this.lastAssetIds.length)] ?? `card_${best.idx}`;
+    return {
+      trackId: this.lastTrackId,
+      slotIndex: best.idx,
+      assetId,
+      cx: best.bounds[0] + best.bounds[2] * 0.5,
+      cy: best.bounds[1] + best.bounds[3] * 0.5,
+      width: best.bounds[2],
+      height: best.bounds[3],
+      rotation: 0,
+      depth: best.depth,
+    };
+  }
+
+  private syncTextOverlay(s: SceneState, frame: number, rw: number, rh: number): boolean {
+    const totalFrames = Math.max(1, Math.round(s.duration * s.fps));
+    const activeTexts = s.tracks.filter(
+      (t) => t.visible && t.kind === 'text' && resolveTrackTime(t, frame, totalFrames).active,
+    );
+    if (activeTexts.length === 0) return false;
+
+    if (!this.labelCanvas) this.labelCanvas = document.createElement('canvas');
+    if (this.labelCanvas.width !== rw || this.labelCanvas.height !== rh) {
+      this.labelCanvas.width = rw;
+      this.labelCanvas.height = rh;
+    }
+    const ctx = this.labelCanvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.clearRect(0, 0, rw, rh);
+
+    const sx = rw / Math.max(1, s.width);
+    const sy = rh / Math.max(1, s.height);
+
+    for (const tr of activeTexts) {
+      const kf = resolveTrackKeyframeState(tr, frame, totalFrames);
+      const content = tr.text ?? '';
+      if (!content.trim()) continue;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, kf.opacity));
+      ctx.translate(rw * 0.5 + kf.transform.x * sx, rh * 0.5 + kf.transform.y * sy);
+      ctx.rotate((kf.transform.rotation * Math.PI) / 180);
+      ctx.scale(kf.transform.scale, kf.transform.scale);
+      const fontSize = Math.max(12, Math.round((tr.fontSize || 56) * sy));
+      const weight = tr.style === 'Bold' ? 700 : tr.style === 'Medium' ? 500 : tr.style === 'Light' ? 300 : 400;
+      ctx.font = `${weight} ${fontSize}px ${tr.font || 'Inter, sans-serif'}`;
+      ctx.fillStyle = tr.color || '#ffffff';
+      ctx.textAlign = (tr.align || 'center') as CanvasTextAlign;
+      ctx.textBaseline = 'middle';
+      const lines = content.split('\n');
+      const lh = fontSize * ((tr.lineHeight || 120) / 100);
+      const startY = -((lines.length - 1) * lh) * 0.5;
+      for (let li = 0; li < lines.length; li++) {
+        ctx.fillText(lines[li], 0, startY + li * lh);
+      }
+      ctx.restore();
+    }
+    return true;
   }
 
   captureFrame(frame: number, format: 'png' | 'jpeg' = 'png'): string {

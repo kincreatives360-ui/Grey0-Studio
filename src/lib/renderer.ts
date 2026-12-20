@@ -234,9 +234,12 @@ export class SceneRenderer {
       if (this.videoEls.has(url)) this.markVideoAccessed(url);
       return cached;
     }
+    let createdVideo: HTMLVideoElement | null = null;
     try {
       if (isVideoSource(url, kind)) {
-        const video = this.videoEls.get(url) ?? createCardVideo(url);
+        const existing = this.videoEls.get(url);
+        const video = existing ?? createCardVideo(url);
+        if (!existing) createdVideo = video;
         this.videoEls.set(url, video);
         this.markVideoAccessed(url);
         await whenVideoReady(video); // videoWidth/height valid past here
@@ -261,6 +264,10 @@ export class SceneRenderer {
       this.textureCache.set(url, tex);
       return tex;
     } catch {
+      if (createdVideo && !this.textureCache.has(url)) {
+        this.videoEls.delete(url);
+        try { createdVideo.pause(); createdVideo.removeAttribute('src'); createdVideo.load(); createdVideo.remove(); } catch {}
+      }
       return null; // unreadable/revoked URL — caller keeps the placeholder
     }
   }
@@ -672,7 +679,10 @@ export class SceneRenderer {
     const sig = active.map((e) => e.instanceId + ':' + e.effectId).join('|');
     if (sig !== this.lastFxSig) {
       this.lastFxSig = sig;
-      dropPixiFilters(new Set(s.effects.map((e) => `${e.instanceId}:${e.effectId}`)));
+      const bgShaderId = s.background?.source === 'shader' ? s.background.shaderId : null;
+      const keepKeys = new Set(s.effects.map((e) => `${e.instanceId}:${e.effectId}`));
+      if (bgShaderId) keepKeys.add(`__bg_shader__:${bgShaderId}`);
+      dropPixiFilters(keepKeys);
       const filters: PIXI.Filter[] = [];
       for (const e of active) {
         const def = getEffect(e.effectId);
@@ -2071,7 +2081,13 @@ export class SceneRenderer {
     this.trackRTs.clear();
     clearPixiFilterCache();
     this.texturePromises.clear();
-    this.textureCache.forEach((t) => t.destroy(true));
+    const destroyedTextures = new Set<PIXI.Texture>();
+    this.textureCache.forEach((t) => {
+      if (!destroyedTextures.has(t)) {
+        destroyedTextures.add(t);
+        t.destroy(true);
+      }
+    });
     this.textureCache.clear();
     this.croppedCache.forEach((t) => t.destroy(false)); // false: shares a source already destroyed above
     this.croppedCache.clear();
@@ -2083,7 +2099,12 @@ export class SceneRenderer {
     this.placeholder = null as any;
     this.bgBlur?.destroy();
     this.bgBlur = null as any;
-    this.exportVideoFrames.forEach((t) => t.texture.destroy(true));
+    this.exportVideoFrames.forEach((t) => {
+      if (!destroyedTextures.has(t.texture)) {
+        destroyedTextures.add(t.texture);
+        t.texture.destroy(true);
+      }
+    });
     this.exportVideoFrames.clear();
     this.liveVideoTextures.forEach((t) => t.destroy(true));
     this.liveVideoTextures.clear();

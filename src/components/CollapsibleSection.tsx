@@ -23,35 +23,35 @@ export default function CollapsibleSection({
 
   return (
     <div className={`collapsible-group ${open ? 'open' : 'closed'} ${className}`}>
-      <div
-        className="section-head collapsible-section-head cursor-pointer select-none"
-        onClick={() => setOpen((prev) => !prev)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen((prev) => !prev);
-          }
-        }}
-        aria-expanded={open}
-      >
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="section-head collapsible-section-head select-none">
+        <button
+          type="button"
+          className="flex items-center gap-2 min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-expanded={open}
+        >
           <span className="eyebrow truncate">{title}</span>
           {badge}
-        </div>
+        </button>
         <div className="flex items-center gap-2">
           {headerAction && (
-            <div onClick={(e) => e.stopPropagation()} className="flex items-center">
+            <div className="flex items-center">
               {headerAction}
             </div>
           )}
-          <span className={`chev ${open ? 'open' : ''} text-stone-400 dark:text-stone-500`}>
+          <button
+            type="button"
+            className={`chev ${open ? 'open' : ''} text-stone-400 dark:text-stone-500 bg-transparent border-0 p-0 cursor-pointer`}
+            onClick={() => setOpen((prev) => !prev)}
+            aria-label={open ? `Collapse ${title}` : `Expand ${title}`}
+            aria-expanded={open}
+          >
             <svg
               width="10"
               height="10"
               viewBox="0 0 10 10"
               fill="none"
+              aria-hidden="true"
               style={{
                 transform: open ? 'rotate(90deg)' : 'rotate(0deg)',
                 transition: 'transform 140ms ease',
@@ -65,7 +65,7 @@ export default function CollapsibleSection({
                 strokeLinejoin="round"
               />
             </svg>
-          </span>
+          </button>
         </div>
       </div>
       {open && <div className="section-body">{children}</div>}

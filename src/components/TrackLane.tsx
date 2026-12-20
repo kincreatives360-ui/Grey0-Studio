@@ -61,9 +61,6 @@ export default function TrackLane({
 
   const active = track.id === activeTrackId;
   const isExpanded = expandedTrackIds.includes(track.id);
-  const { inFrame, outFrame, length } = trackWindow(track, totalFrames);
-  const leftPct = (inFrame / totalFrames) * 100;
-  const widthPct = (length / totalFrames) * 100;
 
   const isText = track.kind === 'text';
   const templateMeta = useMemo(
@@ -75,8 +72,6 @@ export default function TrackLane({
 
   const losingWebglFidelityIds = useSceneStore((s) => selectTracksLosingWebglFidelity(s.tracks));
   const losesFidelity = isWebgl && losingWebglFidelityIds.includes(track.id);
-
-  const fadePct = length > 0 ? Math.min(45, (Math.min(track.fade, length / 2) / length) * 100) : 0;
 
   // Collect all animatable channels for this track
   const keyframes = track.keyframes ?? {};
@@ -190,7 +185,7 @@ export default function TrackLane({
 
   const onKfPointerUp = (property: string, kf: Keyframe) => (e: React.PointerEvent) => {
     const kd = kfDragRef.current;
-    if (kd && !kd.moved) {
+    if (e.type !== 'pointercancel' && kd && !kd.moved) {
       // Clicked without dragging: jump to frame & open inspector popover
       setFrame(kf.frame);
       setActiveKfModal({ property, keyframeId: kf.id });
@@ -201,6 +196,7 @@ export default function TrackLane({
   const handleSublaneTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('.tl-kf-node') || (e.target as HTMLElement).closest('.tl-sublane-gutter')) return;
     const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const targetF = Math.round(ratio * (totalFrames - 1));
     setActiveTrack(track.id);

@@ -243,7 +243,7 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
                     noise={background.noise ?? 0}
                     title="Pick solid colour or gradient"
                     onChangeSolid={(hex) => setBackground({ color: hex, gradient: false })}
-                    onChangeNoise={(noise) => setBackground({ noise, gradient: false })}
+                    onChangeNoise={(noise) => setBackground({ noise })}
                     onChangeGradient={(grad) => {
                       const base = background.gradientSpec ?? createGradientSpec(grad.c1, grad.c2);
                       const nextStops = grad.stops && grad.stops.length >= 2
@@ -253,6 +253,7 @@ export default function CanvasPanel({ is3DMode = false }: { is3DMode?: boolean }
                             { ...(base.stops[1] ?? { id: 'stop-1', position: 1, opacity: 1 }), color: grad.c2 },
                           ];
                       setBackground({
+                        gradient: true,
                         gradientSpec: {
                           ...base,
                           shape: grad.shape ?? base.shape,

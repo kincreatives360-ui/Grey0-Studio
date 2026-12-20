@@ -61,9 +61,14 @@ interface StudioStoreState {
   updateShotCamera: (shotId: string, patch: Partial<StudioCameraRig>) => void;
   updateShotLighting: (shotId: string, patch: Partial<StudioLightingRig>) => void;
   setShotDuration: (shotId: string, durationSec: number) => void;
+  duplicateShot: (shotId: string) => string;
+  reorderShots: (fromIndex: number, toIndex: number) => void;
+  trimShot: (shotId: string, inSec: number, outSec: number) => void;
+  resetShotTrim: (shotId: string) => void;
 
   // Morph bridges
   upsertMorphBridge: (fromShotId: string, toShotId: string, patch?: Partial<StudioMorphBridge>) => string;
+  applyBridgeToAll: (patch: Partial<StudioMorphBridge>) => void;
   removeMorphBridge: (morphId: string) => void;
   selectMorph: (morphId: string | null) => void;
 
@@ -278,6 +283,80 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
         ),
       },
     })),
+
+  duplicateShot: (shotId) => {
+    const comp = get().composition;
+    const idx = comp.shots.findIndex((sh) => sh.id === shotId);
+    const src = idx >= 0 ? comp.shots[idx] : comp.shots[0];
+    if (!src) return '';
+    const clone: StudioShot = structuredClone(src);
+    clone.id = `shot_${Date.now().toString(36)}_${comp.shots.length}`;
+    clone.name = `${src.name} Copy`;
+    const activeLayerIdx = src.activeLayerId ? src.layers.findIndex((l) => l.id === src.activeLayerId) : -1;
+    clone.layers = clone.layers.map((l, i) => ({ ...l, id: `${clone.id}_layer_${i}` }));
+    clone.activeLayerId = activeLayerIdx >= 0 ? (clone.layers[activeLayerIdx]?.id ?? null) : (clone.layers[0]?.id ?? null);
+    const nextShots = comp.shots.slice();
+    nextShots.splice(Math.max(0, idx + 1), 0, clone);
+    set({
+      composition: { ...comp, shots: nextShots, activeShotId: clone.id },
+      selectedLayerId: null,
+      selectedCardIndex: null,
+      selectedMorphId: null,
+    });
+    return clone.id;
+  },
+
+  reorderShots: (fromIndex, toIndex) =>
+    set((s) => {
+      const shots = s.composition.shots.slice();
+      if (fromIndex < 0 || fromIndex >= shots.length || toIndex < 0 || toIndex >= shots.length || fromIndex === toIndex) {
+        return s;
+      }
+      const [moved] = shots.splice(fromIndex, 1);
+      shots.splice(toIndex, 0, moved);
+      return { composition: { ...s.composition, shots } };
+    }),
+
+  trimShot: (shotId, inSec, outSec) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        shots: s.composition.shots.map((sh) => {
+          if (sh.id !== shotId) return sh;
+          const clampedIn = Math.max(0, Math.min(sh.durationSec - 0.25, inSec));
+          const clampedOut = Math.max(clampedIn + 0.25, Math.min(sh.durationSec, outSec));
+          return { ...sh, inSec: clampedIn, outSec: clampedOut };
+        }),
+      },
+    })),
+
+  resetShotTrim: (shotId) =>
+    set((s) => ({
+      composition: {
+        ...s.composition,
+        shots: s.composition.shots.map((sh) =>
+          sh.id === shotId ? { ...sh, inSec: undefined, outSec: undefined } : sh,
+        ),
+      },
+    })),
+
+  applyBridgeToAll: (patch) =>
+    set((s) => {
+      const shots = s.composition.shots;
+      if (shots.length < 2) return {};
+      const nextMorphs = [...s.composition.morphs];
+      for (let i = 0; i < shots.length; i++) {
+        const from = shots[i];
+        const to = shots[(i + 1) % shots.length];
+        const existingIdx = nextMorphs.findIndex((m) => m.fromShotId === from.id && m.toShotId === to.id);
+        if (existingIdx >= 0) {
+          nextMorphs[existingIdx] = { ...nextMorphs[existingIdx], ...patch };
+        } else {
+          nextMorphs.push(createMorphBridge(from.id, to.id, patch));
+        }
+      }
+      return { composition: { ...s.composition, morphs: nextMorphs } };
+    }),
 
   upsertMorphBridge: (fromShotId, toShotId, patch) => {
     const comp = get().composition;
@@ -620,9 +699,12 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
       composition: mapActiveShot(s.composition, (shot) =>
         mapLayerInShot(shot, layerId, (l) => {
           const next = removeKeyframeById(l.keyframes?.[prop], keyframeId);
+          const nextKeyframes = { ...(l.keyframes ?? {}) };
+          if (next.length === 0) delete nextKeyframes[prop];
+          else nextKeyframes[prop] = next;
           return {
             ...l,
-            keyframes: { ...(l.keyframes ?? {}), [prop]: next },
+            keyframes: nextKeyframes,
           };
         }),
       ),
@@ -667,17 +749,17 @@ export const useStudioStore = create<StudioStoreState>((set, get) => ({
     set((s) => ({
       composition: {
         ...s.composition,
-        shots: s.composition.shots.map((sh) =>
-          sh.id !== shotId
-            ? sh
-            : {
-                ...sh,
-                cameraKeyframes: {
-                  ...(sh.cameraKeyframes ?? {}),
-                  [prop]: removeKeyframeById(sh.cameraKeyframes?.[prop], keyframeId),
-                },
-              },
-        ),
+        shots: s.composition.shots.map((sh) => {
+          if (sh.id !== shotId) return sh;
+          const next = removeKeyframeById(sh.cameraKeyframes?.[prop], keyframeId);
+          const nextCameraKeyframes = { ...(sh.cameraKeyframes ?? {}) };
+          if (next.length === 0) delete nextCameraKeyframes[prop];
+          else nextCameraKeyframes[prop] = next;
+          return {
+            ...sh,
+            cameraKeyframes: nextCameraKeyframes,
+          };
+        }),
       },
     })),
 

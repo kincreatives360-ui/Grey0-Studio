@@ -33,7 +33,6 @@ export const liquidLensSweep: Effect = {
       uHighlight: 'float',
       uShadow: 'float',
       uMotion: 'float',
-      uTintA: 'float',
       uSpeed: 'float',
       uLensColor: 'vec3',
       uTintStrength: 'float',
@@ -52,7 +51,6 @@ export const liquidLensSweep: Effect = {
         uHighlight: Math.max(0, Number(v.highlight ?? 0.9)),
         uShadow: Math.max(0, Number(v.shadow ?? 0.45)),
         uMotion: v.motion === 'follow' ? 1 : (v.motion === 'static' ? 2 : 0),
-        uTintA: Math.max(0, Number(v.tintA ?? 0.03)),
         uSpeed: Math.max(0.1, Number(v.speed ?? 1)),
         uLensColor: [r, g, b],
         uTintStrength: Math.max(0, Math.min(1, Number(v.tintStrength ?? 10) / 100)),
@@ -62,9 +60,9 @@ export const liquidLensSweep: Effect = {
   vec4 base = fxSample(p);
   
   // Lens shape parameters
-  float aspect = uResolution.x / uResolution.y;
-  float lensW = uW * min(uResolution.x, uResolution.y) * 0.5;
-  float lensH = uH * min(uResolution.x, uResolution.y) * 0.5;
+  float minRes = max(min(uResolution.x, uResolution.y), 1.0);
+  float lensW = uW * minRes * 0.5;
+  float lensH = uH * minRes * 0.5;
   
   // Lens center position based on motion mode
   float cycleLen = 4.0;
@@ -89,30 +87,24 @@ export const liquidLensSweep: Effect = {
   
   vec2 center = vec2(uResolution.x * lensX, uResolution.y * lensY);
   vec2 d = p - center;
-  float dist;
+  float halfMax = max(max(lensW, lensH), 1.0);
+  float sdf;
   
-  // Shape SDF
+  // Shape SDF (negative inside, 0 on boundary)
   if (uShape == 0.0) {
-    // Circle
-    dist = length(d);
-    float nd = dist / max(lensW, lensH);
-    if (nd > 1.05) return base;
+    sdf = length(d) - halfMax;
   } else if (uShape == 2.0) {
-    // Rectangle
     vec2 q = abs(d) - vec2(lensW, lensH);
-    dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-    if (dist > max(lensW, lensH) * 0.05) return base;
+    sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
   } else {
-    // Pill (rounded rectangle)
-    vec2 q = abs(d) - vec2(lensW - lensH, 0.0);
-    float r = lensH;
-    float nd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    if (nd > max(lensW, lensH) * 0.05) return base;
-    dist = nd;
+    float r = min(lensW, lensH);
+    vec2 q = abs(d) - vec2(max(lensW - r, 0.0), max(lensH - r, 0.0));
+    sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
   }
   
-  // Normalized distance
-  float nd = dist / max(lensW, lensH);
+  // Normalized distance: 0 at center, 1 at edge
+  float nd = clamp(1.0 + sdf / halfMax, 0.0, 1.05);
+  if (nd > 1.05) return base;
   float inside = 1.0 - smoothstep(0.92, 1.0, nd);
   
   // Refraction
@@ -135,20 +127,20 @@ export const liquidLensSweep: Effect = {
   float bevel = pow(1.0 - nd, 2.0) * uBevel * 0.5 * inside;
   
   // Frost effect (frosted glass blur)
-  float frostAmt = uFrost * 0.02 * inside;
-  if (frostAmt > 0.001) {
+  float frostRadius = uFrost * 12.0 * inside;
+  if (frostRadius > 0.05) {
     vec3 frosted = vec3(0.0);
     float fWeight = 0.0;
     for (int i = 0; i < 8; i++) {
       float ang = float(i) * 0.785398;
       for (int r = 1; r <= 3; r++) {
-        vec2 o = vec2(cos(ang), sin(ang)) * frostAmt * float(r);
+        vec2 o = vec2(cos(ang), sin(ang)) * frostRadius * float(r) * 0.35;
         float w = 1.0 - float(r) * 0.25;
         frosted += fxSample(sampleP + o).rgb * w;
         fWeight += w;
       }
     }
-    refracted = mix(refracted, frosted / max(fWeight, 0.001), frostAmt * 50.0);
+    refracted = mix(refracted, frosted / max(fWeight, 0.001), clamp(uFrost, 0.0, 1.0) * inside);
   }
   
   // Highlight on rim
@@ -161,8 +153,8 @@ export const liquidLensSweep: Effect = {
   
   // Tint
   vec3 lensCol = mix(refracted, mix(refracted, uLensColor, 0.5), uTintStrength * inside);
+  lensCol *= (1.0 - shadow);
   lensCol += uLensColor * (spec1 + spec2 + halo);
-  lensCol += vec3(0.0) * shadow;
   
   // Bevel highlight
   lensCol += vec3(bevel);

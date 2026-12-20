@@ -12,26 +12,14 @@
 
 import { attachLoopedAudioTrack, pumpFramesToCanvasSource } from './videoExportShared';
 
-interface WCVideoFrame { close(): void }
-interface WCEncoder {
-  encode(frame: WCVideoFrame, opts?: { keyFrame?: boolean }): void;
-  configure(config: Record<string, unknown>): void;
-  flush(): Promise<void>;
-  close(): void;
-  encodeQueueSize: number;
-}
 interface WCEncoderCtor {
-  new (init: { output: (chunk: unknown, meta: unknown) => void; error: (e: Error) => void }): WCEncoder;
   isConfigSupported(config: Record<string, unknown>): Promise<{ supported?: boolean }>;
-}
-interface WCFrameCtor {
-  new (source: CanvasImageSource, init: { timestamp: number; duration?: number }): WCVideoFrame;
 }
 
 const getWC = () => {
   if (typeof window === 'undefined') return null;
-  const w = window as unknown as { VideoEncoder?: WCEncoderCtor; VideoFrame?: WCFrameCtor };
-  return w.VideoEncoder && w.VideoFrame ? { VideoEncoder: w.VideoEncoder, VideoFrame: w.VideoFrame } : null;
+  const w = window as unknown as { VideoEncoder?: WCEncoderCtor; VideoFrame?: unknown };
+  return w.VideoEncoder && w.VideoFrame ? { VideoEncoder: w.VideoEncoder } : null;
 };
 
 // Profile 0, 8-bit 4:2:0 — the VP9 flavour every WebM player handles. Levels are

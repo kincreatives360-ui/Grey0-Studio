@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
-import { LayoutGrid, Library, Sliders, Clock, RotateCcw, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type, Sparkles, Camera } from 'lucide-react';
+import { Clock, RotateCcw, ChevronLeft, ChevronRight, Copy, Check, Focus, MoreHorizontal, SlidersHorizontal, Type, Sparkles, Camera } from 'lucide-react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import AssetsPanel from '@/components/AssetsPanel';
 import BackgroundFill from '@/components/BackgroundFill';
@@ -11,6 +11,7 @@ import CanvasPanel from '@/components/CanvasPanel';
 import Effect3DControls from '@/components/Effect3DControls';
 import Effects3DPanel from '@/components/Effects3DPanel';
 import EffectsPanel from '@/components/EffectsPanel';
+import AlignStylePresetsSection from '@/components/AlignStylePresetsSection';
 import DockedPanel from '@/components/DockedPanel';
 import HistoryControls from '@/components/HistoryControls';
 import MaskPaintOverlay from '@/components/MaskPaintOverlay';
@@ -136,29 +137,6 @@ export default function DesktopEditor() {
     return resolveDesktopPanelState(null);
   });
 
-  const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        return JSON.parse(localStorage.getItem('floating-dock-collapsed') ?? 'false');
-      } catch {
-        return false;
-      }
-    }
-    return false;
-  });
-
-  const toggleDockCollapse = useCallback(() => {
-    setIsDockCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('floating-dock-collapsed', JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-  }, []);
-
   const togglePanel = useCallback((id: string) => {
     setCollapsedPanels((prev) => {
       const next = { ...prev, [id]: !prev[id] };
@@ -194,14 +172,14 @@ export default function DesktopEditor() {
   useEffect(() => {
     if (previousSelectionKey.current === selectionKey) return;
     previousSelectionKey.current = selectionKey;
-    if (isProjects) return;
+    if (isProjects || isStudio) return;
     setRightTab(resolveInspectorTab({ selectedCardId, activeTrackKind: activeTrack?.kind ?? null }));
     setCollapsedPanels((prev) => {
       if (!prev.right) return prev;
       try { localStorage.setItem('floating-panel-collapsed-right', 'false'); } catch { /* storage blocked */ }
       return { ...prev, right: false };
     });
-  }, [selectionKey, selectedCardId, activeTrack?.kind, isProjects]);
+  }, [selectionKey, selectedCardId, activeTrack?.kind, isProjects, isStudio]);
 
   const setPanelCollapsed = useCallback((id: string, collapsed: boolean) => {
     setCollapsedPanels((prev) => {
@@ -283,6 +261,10 @@ export default function DesktopEditor() {
 
   // Fullscreen state and handling for the main stage area
   const [copiedFrame, setCopiedFrame] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+  }, []);
 
   const copyCurrentFrame = useCallback(async () => {
     const renderer = getRendererInstance();
@@ -293,7 +275,11 @@ export default function DesktopEditor() {
       if (blob && navigator.clipboard && 'ClipboardItem' in window) {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         setCopiedFrame(true);
-        setTimeout(() => setCopiedFrame(false), 1600);
+        if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => {
+          copiedTimerRef.current = null;
+          setCopiedFrame(false);
+        }, 1600);
       }
     } catch {
       /* clipboard permission denied */
@@ -343,69 +329,43 @@ export default function DesktopEditor() {
   return (
     <div className="app-docked">
       {/* Top Aligned Workspace Bar */}
-      <header className={`workspace-topbar ${isDockCollapsed ? 'is-collapsed' : ''}`}>
+      <header className="workspace-topbar">
         <div className="workspace-topbar-group">
-          {isDockCollapsed ? (
-            <button type="button" className="floating-dock-item floating-dock-expand-btn" onClick={toggleDockCollapse} title="Expand workspace tools" aria-label="Expand workspace tools">
-              <LayoutGrid size={13} /><span>Tools</span><ChevronDown size={13} />
+          <IconRail variant="topbar" topbarSection="nav" />
+          {isStudio && (
+            <button type="button" className="floating-dock-item" onClick={() => setStudioTemplatesOpen(true)} title="Load Template into Studio Shot">
+              <Sparkles size={13} /><span>Templates</span>
             </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={`floating-dock-item ${!collapsedPanels.templates ? 'active' : ''}`}
-                onClick={() => {
-                  if (isProjects) switchEditorMode('library');
-                  setPanelCollapsed('templates', false);
-                }}
-                title={isStudio ? 'Open Scene & Canvas Panel' : 'Open Library'}
-              >
-                <Library size={13} /><span>{isStudio ? 'Scene' : 'Library'}</span>
-              </button>
-              <button
-                type="button"
-                className={`floating-dock-item ${!collapsedPanels.right ? 'active' : ''}`}
-                onClick={() => {
-                  if (isProjects) switchEditorMode('library');
-                  selectRightTab(rightTab);
-                }}
-                title="Open Inspector"
-              >
-                <Sliders size={13} /><span>Inspector</span>
-              </button>
-              {isStudio ? (
-                <button type="button" className="floating-dock-item" onClick={() => setStudioTemplatesOpen(true)} title="Load Template into Studio Shot">
-                  <Sparkles size={13} /><span>Templates</span>
-                </button>
-              ) : (
-                <button type="button" className={`floating-dock-item ${isCanvasFocus ? 'active' : ''}`} onClick={toggleCanvasFocus} title={isCanvasFocus ? 'Show Library and Inspector' : 'Focus Canvas'}>
-                  <Focus size={13} /><span>Focus</span>
-                </button>
-              )}
-              <div ref={moreMenuRef} className="workspace-more-menu" data-open={moreOpen ? 'true' : 'false'}>
-                <button
-                  type="button"
-                  className={`floating-dock-item ${moreOpen ? 'active' : ''}`}
-                  aria-label="More workspace tools"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((o) => !o)}
-                >
-                  <MoreHorizontal size={14} /><span>More</span>
-                </button>
-                {moreOpen && (
-                  <div className="workspace-more-menu-body">
-                    <button type="button" className="floating-dock-item" onClick={() => { togglePanel('timeline'); setMoreOpen(false); }}><Clock size={13} /><span>{collapsedPanels.timeline ? 'Show timeline' : 'Hide timeline'}</span></button>
-                    <button type="button" className="floating-dock-item" onClick={() => { resetAllPositions(); setMoreOpen(false); }}><RotateCcw size={12} /><span>Reset layout</span></button>
-                    {!isStudio && <button type="button" className="floating-dock-item" onClick={() => { void copyCurrentFrame(); setMoreOpen(false); }}>{copiedFrame ? <Check size={13} /> : <Copy size={13} />}<span>{copiedFrame ? 'Copied PNG' : 'Copy PNG'}</span></button>}
-                    <button type="button" className={`floating-dock-item ${safeArea ? 'active' : ''}`} onClick={() => { toggleSafeArea(); setMoreOpen(false); }}><span className="workspace-menu-glyph">▧</span><span>{safeArea ? 'Hide safe guides' : 'Show safe guides'}</span></button>
-                    <button type="button" className="floating-dock-item" onClick={() => { toggleFullscreen(); setMoreOpen(false); }}><span className="workspace-menu-glyph">⛶</span><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
-                    <button type="button" className="floating-dock-item" onClick={() => { setTourRequest((count) => count + 1); setMoreOpen(false); }}><span className="workspace-menu-glyph">?</span><span>Quick tour</span></button>
-                    <button type="button" className="floating-dock-item" onClick={() => { toggleDockCollapse(); setMoreOpen(false); }}><ChevronUp size={13} /><span>Collapse toolbar</span></button>
-                  </div>
-                )}
-              </div>
-            </>
           )}
+          <button
+            type="button"
+            className={`floating-dock-item ${isCanvasFocus ? 'active' : ''}`}
+            onClick={toggleCanvasFocus}
+            title={isCanvasFocus ? 'Show Side Panels' : 'Focus Canvas'}
+          >
+            <Focus size={13} /><span>Focus</span>
+          </button>
+          <div ref={moreMenuRef} className="workspace-more-menu" data-open={moreOpen ? 'true' : 'false'}>
+            <button
+              type="button"
+              className={`floating-dock-item ${moreOpen ? 'active' : ''}`}
+              aria-label="More workspace tools"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((o) => !o)}
+            >
+              <MoreHorizontal size={14} /><span>More</span>
+            </button>
+            {moreOpen && (
+              <div className="workspace-more-menu-body">
+                <button type="button" className="floating-dock-item" onClick={() => { togglePanel('timeline'); setMoreOpen(false); }}><Clock size={13} /><span>{collapsedPanels.timeline ? 'Show timeline' : 'Hide timeline'}</span></button>
+                <button type="button" className={`floating-dock-item ${safeArea ? 'active' : ''}`} onClick={() => { toggleSafeArea(); setMoreOpen(false); }}><span className="workspace-menu-glyph">▧</span><span>{safeArea ? 'Hide safe guides' : 'Show safe guides'}</span></button>
+                <button type="button" className="floating-dock-item" onClick={() => { toggleFullscreen(); setMoreOpen(false); }}><span className="workspace-menu-glyph">⛶</span><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
+                {!isStudio && <button type="button" className="floating-dock-item" onClick={() => { void copyCurrentFrame(); setMoreOpen(false); }}>{copiedFrame ? <Check size={13} /> : <Copy size={13} />}<span>{copiedFrame ? 'Copied PNG' : 'Copy PNG'}</span></button>}
+                <button type="button" className="floating-dock-item" onClick={() => { resetAllPositions(); setMoreOpen(false); }}><RotateCcw size={12} /><span>Reset layout</span></button>
+                <button type="button" className="floating-dock-item" onClick={() => { setTourRequest((count) => count + 1); setMoreOpen(false); }}><span className="workspace-menu-glyph">?</span><span>Quick tour</span></button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Center Mode Switcher: Classic | Studio */}
@@ -434,7 +394,7 @@ export default function DesktopEditor() {
         <div className="workspace-topbar-group workspace-topbar-right">
           <SaveStatusIndicator />
           <HistoryControls className="topbar-history" />
-          <IconRail variant="topbar" />
+          <IconRail variant="topbar" topbarSection="theme" />
         </div>
       </header>
 
@@ -817,6 +777,7 @@ export default function DesktopEditor() {
               rightTab === 'motion' || rightTab === 'style' ? <ScenePanel /> : <BoardPanel />
             ) : rightTab === 'style' ? (
               <>
+                <AlignStylePresetsSection />
                 <EffectsPanel />
                 {activeTrack && (
                   <>
@@ -909,8 +870,8 @@ export default function DesktopEditor() {
           for (const [id, collapsed] of Object.entries(previous.panels)) {
             try { localStorage.setItem(`floating-panel-collapsed-${id}`, JSON.stringify(collapsed)); } catch { /* storage blocked */ }
           }
-          useUIStore.setState({ nav: previous.nav });
-          window.history.pushState(null, '', previous.path);
+          useUIStore.setState({ nav: previous.nav as typeof nav });
+          try { window.history.pushState(null, '', previous.path); } catch { /* ignore */ }
         }}
       />
     </div>

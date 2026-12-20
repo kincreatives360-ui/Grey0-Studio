@@ -228,6 +228,13 @@ export default function TemplatesCard({
                       onSelect?.();
                     }}
                   >
+                    {p.thumbnail && (
+                      <img
+                        src={p.thumbnail}
+                        alt=""
+                        style={{ width: 28, height: 28, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }}
+                      />
+                    )}
                     <span className="tpl-name">{p.name}</span>
                   </button>
                   <button

@@ -80,14 +80,20 @@ export default function AppDropdown({
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
+    let scrollRaf = 0;
     const onResize = () => updatePosition();
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && menuRef.current?.contains(e.target)) return;
-      updatePosition();
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        updatePosition();
+      });
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onScroll, true);
     return () => {
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll, true);
     };

@@ -76,18 +76,6 @@ export function migrateScenePartial(raw: unknown): ScenePartial | null {
   return migrated as ScenePartial;
 }
 
-// Read the legacy single-scene blob. Projects superseded it (see lib/projects),
-// which migrates this into a project on first run; the key is kept as a backup.
-export function loadScene(): ScenePartial | null {
-  try {
-    const raw = localStorage.getItem(SCENE_KEY);
-    return raw ? migrateScenePartial(JSON.parse(raw)) : null;
-  } catch (err) {
-    console.warn('Failed to parse legacy scene from localStorage:', err);
-    return null;
-  }
-}
-
 // Which project the autosave writes into. Set when a project is opened; while
 // null, autosave holds its writes rather than guessing a destination and
 // stamping a scene onto the wrong project.

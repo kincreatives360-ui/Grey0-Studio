@@ -143,39 +143,3 @@ export const idbDelete = (id: string): Promise<void> =>
         }
       }),
   );
-
-// Version 2: metadata operations
-export interface AssetMeta {
-  id: string;
-  size: number;
-  type: string;
-  createdAt: number;
-  // future: lastAccessedAt, accessCount, etc.
-}
-
-function runMeta<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest): Promise<T> {
-  return openDb().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const closeDb = () => { try { db.close(); } catch {} };
-        try {
-          const tx = db.transaction(META_STORE, mode);
-          const req = op(tx.objectStore(META_STORE));
-          let result: T;
-          req.onsuccess = () => { result = req.result as T; };
-          req.onerror = () => { const err = req.error; closeDb(); reject(err); };
-          tx.oncomplete = () => { closeDb(); resolve(result); };
-          tx.onerror = () => { const err = tx.error; closeDb(); reject(err); };
-          tx.onabort = () => { const err = tx.error ?? new Error('Transaction aborted'); closeDb(); reject(err); };
-        } catch (err) {
-          closeDb();
-          reject(err);
-        }
-      }),
-  );
-}
-
-export const idbPutMeta = (meta: AssetMeta) => runMeta<void>('readwrite', (s) => s.put(meta));
-export const idbGetMeta = (id: string) => runMeta<AssetMeta | undefined>('readonly', (s) => s.get(id));
-export const idbDeleteMeta = (id: string) => runMeta<void>('readwrite', (s) => s.delete(id));
-export const idbGetAllMeta = () => runMeta<AssetMeta[]>('readonly', (s) => s.getAll());

@@ -16,6 +16,14 @@ export type WorkspaceDocument = ReturnType<typeof captureWorkspace>;
 const defaults = captureWorkspace();
 let target: string | null = null;
 let baseline = '';
+let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+
+function cancelPendingWorkspaceSave(): void {
+  if (pendingTimer !== undefined) {
+    clearTimeout(pendingTimer);
+    pendingTimer = undefined;
+  }
+}
 
 export function readWorkspace(id: string): WorkspaceDocument | null {
   try {
@@ -26,6 +34,7 @@ export function readWorkspace(id: string): WorkspaceDocument | null {
   } catch { return null; }
 }
 export function loadWorkspace(id: string, document = readWorkspace(id)): void {
+  cancelPendingWorkspaceSave();
   target = null;
   const next = document ?? defaults;
   useWebStore.setState({ ...next.web, codeOpen: true, measured: null, compileError: null });
@@ -33,9 +42,14 @@ export function loadWorkspace(id: string, document = readWorkspace(id)): void {
   target = id;
   baseline = JSON.stringify(captureWorkspace());
 }
-export function clearWorkspaceTarget(): void { target = null; baseline = ''; }
+export function clearWorkspaceTarget(): void {
+  cancelPendingWorkspaceSave();
+  target = null;
+  baseline = '';
+}
 export function isWorkspaceDirty(): boolean { return !!target && JSON.stringify(captureWorkspace()) !== baseline; }
 export function flushWorkspace(): 'saved' | 'unchanged' | 'error' {
+  cancelPendingWorkspaceSave();
   if (!target || !isWorkspaceDirty()) return 'unchanged';
   if (isProjectConflicted(target)) { markSaveError('Resolve the project conflict before saving.', false); return 'error'; }
   try {
@@ -49,17 +63,30 @@ export function flushWorkspace(): 'saved' | 'unchanged' | 'error' {
     return 'error';
   }
 }
-export function deleteWorkspace(id: string): void { localStorage.removeItem(WORKSPACE_PREFIX + id); }
-export function writeWorkspace(id: string, data: WorkspaceDocument): void {
-  localStorage.setItem(WORKSPACE_PREFIX + id, JSON.stringify(data));
+export function deleteWorkspace(id: string): void {
+  try { localStorage.removeItem(WORKSPACE_PREFIX + id); } catch {}
+}
+export function writeWorkspace(id: string, data: WorkspaceDocument): boolean {
+  try {
+    localStorage.setItem(WORKSPACE_PREFIX + id, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
 }
 export function startWorkspaceAutosave(): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const schedule = () => {
-    if (!target || !isWorkspaceDirty() || timer) return;
-    timer = setTimeout(() => { timer = undefined; flushWorkspace(); }, 500);
+    if (!target || !isWorkspaceDirty() || pendingTimer !== undefined) return;
+    pendingTimer = setTimeout(() => {
+      pendingTimer = undefined;
+      flushWorkspace();
+    }, 500);
   };
   const a = useWebStore.subscribe(schedule);
   const b = useBoardStore.subscribe(schedule);
-  return () => { a(); b(); if (timer) clearTimeout(timer); };
+  return () => {
+    a();
+    b();
+    cancelPendingWorkspaceSave();
+  };
 }

@@ -131,6 +131,7 @@ export default function StudioNodeGraph() {
   const setViewMode = useStudioStore((s) => s.setViewMode);
   const addShot = useStudioStore((s) => s.addShot);
   const selectShot = useStudioStore((s) => s.selectShot);
+  const addLayer = useStudioStore((s) => s.addLayer);
   const setShotDuration = useStudioStore((s) => s.setShotDuration);
   const dofPickMode = useStudioStore((s) => s.dofPickMode);
   const setDofPickMode = useStudioStore((s) => s.setDofPickMode);
@@ -162,6 +163,8 @@ export default function StudioNodeGraph() {
   const setPlaying = useSceneStore((s) => s.setPlaying);
 
   const [pan, setPan] = useState({ x: 32, y: 58 });
+  const outputResizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { outputResizeCleanupRef.current?.(); }, []);
   const [zoom, setZoom] = useState(0.88);
   const [isPanning, setIsPanning] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -790,18 +793,11 @@ export default function StudioNodeGraph() {
     try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
   };
 
-  if (!layer || !shot) {
-    return (
-      <div className="st-graph-empty">
-        <p>Select or add a layer to edit its live Node Graph.</p>
-      </div>
-    );
-  }
-
   const nodeById = new Map(displayNodes.map((n) => [n.id, n]));
   const gridSpacing = Math.max(8, 22 * zoom);
 
   const renderInlineControls = (node: DisplayNode) => {
+    if (!layer || !shot) return null;
     if (node.type === 'poseOutput') {
       return (
         <div className="st-flow-body st-flow-output-body" onPointerDown={(e) => e.stopPropagation()}>
@@ -832,18 +828,23 @@ export default function StudioNodeGraph() {
             aria-label="Resize output preview"
             onPointerDown={(e) => {
               e.stopPropagation();
+              outputResizeCleanupRef.current?.();
               const startX = e.clientX;
               const startW = outputWidth;
               const onMove = (mv: PointerEvent) => {
                 const next = Math.max(300, Math.min(920, startW + (mv.clientX - startX) / zoom));
                 setOutputWidth(Math.round(next));
               };
-              const onUp = () => {
+              const cleanup = () => {
                 window.removeEventListener('pointermove', onMove);
-                window.removeEventListener('pointerup', onUp);
+                window.removeEventListener('pointerup', cleanup);
+                window.removeEventListener('pointercancel', cleanup);
+                outputResizeCleanupRef.current = null;
               };
+              outputResizeCleanupRef.current = cleanup;
               window.addEventListener('pointermove', onMove);
-              window.addEventListener('pointerup', onUp);
+              window.addEventListener('pointerup', cleanup);
+              window.addEventListener('pointercancel', cleanup);
             }}
           />
         </div>
@@ -1101,6 +1102,7 @@ export default function StudioNodeGraph() {
 
     if (node.kind === 'mask' && layer.mask) {
       const m = layer.mask;
+      const textLayers = shot.layers.filter((l) => l.kind === 'text' && l.id !== layer.id);
       return (
         <div className="st-flow-body">
           <label className="st-flow-select-row">
@@ -1130,23 +1132,36 @@ export default function StudioNodeGraph() {
               </select>
             </label>
           )}
+          {m.kind === 'text' && (
+            <label className="st-flow-select-row">
+              <span>Text Layer</span>
+              <select
+                value={m.sourceLayerId ?? ''}
+                onChange={(e) => updateLayer(layer.id, { mask: { ...m, sourceLayerId: e.target.value } })}
+              >
+                {textLayers.length === 0
+                  ? <option value="" disabled>Add a Text layer first</option>
+                  : textLayers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </label>
+          )}
           <FlowPillSlider
             label="X Offset"
             min={-100}
             max={100}
             step={1}
-            value={Math.round((m.x ?? 0) * 100)}
-            display={`${Math.round((m.x ?? 0) * 100)}%`}
-            onChange={(v) => updateLayer(layer.id, { mask: { ...m, x: v / 100 } })}
+            value={Math.round(m.x ?? 0)}
+            display={`${Math.round(m.x ?? 0)}%`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, x: v } })}
           />
           <FlowPillSlider
             label="Y Offset"
             min={-100}
             max={100}
             step={1}
-            value={Math.round((m.y ?? 0) * 100)}
-            display={`${Math.round((m.y ?? 0) * 100)}%`}
-            onChange={(v) => updateLayer(layer.id, { mask: { ...m, y: v / 100 } })}
+            value={Math.round(m.y ?? 0)}
+            display={`${Math.round(m.y ?? 0)}%`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, y: v } })}
           />
           <FlowPillSlider
             label="Scale"
@@ -1169,11 +1184,11 @@ export default function StudioNodeGraph() {
           <FlowPillSlider
             label="Feather"
             min={0}
-            max={50}
+            max={40}
             step={1}
-            value={Math.round((m.feather ?? 0.08) * 100)}
-            display={`${Math.round((m.feather ?? 0.08) * 100)}%`}
-            onChange={(v) => updateLayer(layer.id, { mask: { ...m, feather: v / 100 } })}
+            value={Math.round(m.feather ?? 0)}
+            display={`${Math.round(m.feather ?? 0)}px`}
+            onChange={(v) => updateLayer(layer.id, { mask: { ...m, feather: v } })}
           />
           {m.kind === 'portal3d' && (
             <>
@@ -1281,6 +1296,29 @@ export default function StudioNodeGraph() {
                 />
               </label>
             </>
+          )}
+          <label className="st-flow-select-row">
+            <span>Atmosphere</span>
+            <select
+              value={shot.lighting.particles ?? 'none'}
+              onChange={(e) => updateShotLighting(shot.id, { particles: e.target.value as any })}
+            >
+              <option value="none">Off</option>
+              <option value="dust">Dust Motes</option>
+              <option value="bokeh">Bokeh Orbs</option>
+              <option value="streaks">Light Streaks</option>
+            </select>
+          </label>
+          {(shot.lighting.particles ?? 'none') !== 'none' && (
+            <FlowPillSlider
+              label="Particle Opacity"
+              min={5}
+              max={100}
+              step={5}
+              value={Math.round((shot.lighting.particleOpacity ?? 0.45) * 100)}
+              display={`${Math.round((shot.lighting.particleOpacity ?? 0.45) * 100)}%`}
+              onChange={(v) => updateShotLighting(shot.id, { particleOpacity: v / 100 })}
+            />
           )}
         </div>
       );
@@ -1751,7 +1789,7 @@ export default function StudioNodeGraph() {
           type="button"
           className="st-flow-tb-btn"
           onClick={() => {
-            autoLayoutGraph(layer.id);
+            if (layer) autoLayoutGraph(layer.id);
             clearGraphVirtualPositions();
             window.requestAnimationFrame(fitView);
           }}
@@ -1794,7 +1832,7 @@ export default function StudioNodeGraph() {
         </button>
 
         <span className="st-flow-tb-meta">
-          {layer.name} · {displayNodes.length} nodes
+          {layer ? `${layer.name} · ${displayNodes.length} nodes` : `${shot?.name ?? 'Shot'} · 0 layers`}
         </span>
 
         <span className="st-flow-tb-sep" />
@@ -1814,14 +1852,10 @@ export default function StudioNodeGraph() {
           type="button"
           className={`st-flow-tb-btn ${showCameraNode ? 'is-active' : ''}`}
           onClick={() => {
-            if (!showCameraNode) {
-              setShowCameraNode(true);
-              setSelectedNodeId('virtual_camera');
-              setPinnedOpenIds((prev) => new Set(prev).add('virtual_camera'));
-            } else {
-              setSelectedNodeId('virtual_camera');
-              setPinnedOpenIds((prev) => new Set(prev).add('virtual_camera'));
-            }
+            const camNodeId = `vnode_cam_${shot.id}`;
+            if (!showCameraNode) setShowCameraNode(true);
+            setSelectedNodeId(camNodeId);
+            setPinnedOpenIds((prev) => new Set(prev).add(camNodeId));
           }}
           title="Show & focus Camera & Stage node"
           aria-label="Camera settings"
@@ -1878,7 +1912,7 @@ export default function StudioNodeGraph() {
             <button
               key={s.id}
               type="button"
-              className={`st-flow-shot-pill ${s.id === shot.id ? 'is-active' : ''}`}
+              className={`st-flow-shot-pill ${shot && s.id === shot.id ? 'is-active' : ''}`}
               onClick={() => selectShot(s.id)}
               title={`${s.name} (${s.durationSec}s)`}
             >
@@ -1936,6 +1970,47 @@ export default function StudioNodeGraph() {
           }
         }}
       >
+        {!layer && (
+          <div
+            className="st-graph-empty"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 12,
+              zIndex: 4,
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <p style={{ margin: 0, fontSize: 13, color: 'rgba(255,255,255,0.78)' }}>
+              Start a node project from scratch in <b>{shot?.name ?? 'this shot'}</b>:
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', maxWidth: 460 }}>
+              <button type="button" className="st-flow-tb-add" onClick={() => addLayer('card-array', 'Card Array')}>
+                <Plus size={12} /> <span>Card Array</span>
+              </button>
+              <button type="button" className="st-flow-tb-add" onClick={() => addLayer('media', 'Media')}>
+                <Plus size={12} /> <span>Media</span>
+              </button>
+              <button type="button" className="st-flow-tb-add" onClick={() => addLayer('text', 'Heading')}>
+                <Plus size={12} /> <span>Text</span>
+              </button>
+              <button type="button" className="st-flow-tb-add" onClick={() => addLayer('shape', 'Shape')}>
+                <Plus size={12} /> <span>Shapes</span>
+              </button>
+              <button type="button" className="st-flow-tb-add" onClick={() => addLayer('model3d', '3D Prop', { propUrl: '/3d/saturn.glb' })}>
+                <Plus size={12} /> <span>3D Prop</span>
+              </button>
+              <button type="button" className="st-flow-tb-add" onClick={() => addLayer('adjustment', 'Effect Layer')}>
+                <Plus size={12} /> <span>Effect Layer</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div
           className="st-flow-world"
           style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
@@ -2005,6 +2080,7 @@ export default function StudioNodeGraph() {
                     className={`st-flow-port is-in tone-${node.category} ${isValidDropTarget ? 'accepts' : ''}`}
                     title="Drop a wire to connect · Drag away to detach"
                     onPointerDown={(e) => {
+                      if (!layer) return;
                       // Ditther UX: dragging a connected input port away detaches it
                       const incoming = graph?.edges.find((ed) => ed.toNodeId === node.id && (ed.fromPortId !== 'pose' || ed.toPortId !== 'pose'));
                       if (incoming) {
@@ -2013,7 +2089,7 @@ export default function StudioNodeGraph() {
                       }
                     }}
                     onPointerUp={(e) => {
-                      if (!wiringFrom || wiringFrom.nodeId === node.id) return;
+                      if (!layer || !wiringFrom || wiringFrom.nodeId === node.id) return;
                       e.stopPropagation();
                       let toPort = 'pose';
                       if (node.type === 'transform3d') {
@@ -2038,7 +2114,16 @@ export default function StudioNodeGraph() {
                 {node.hasOutPort && (
                   <span
                     className={`st-flow-port is-out tone-${node.category}`}
-                    title="Drag to connect · Drag into empty space to add a node"
+                    title={
+                      node.kind === 'custom' || node.kind === 'backbone'
+                        ? 'Drag to connect · Drag into empty space to add a node'
+                        : undefined
+                    }
+                    style={
+                      node.kind === 'custom' || node.kind === 'backbone'
+                        ? undefined
+                        : { cursor: 'default' }
+                    }
                     onPointerDown={(e) => {
                       if (node.kind !== 'custom' && node.kind !== 'backbone') return;
                       e.stopPropagation();
@@ -2164,7 +2249,7 @@ export default function StudioNodeGraph() {
             role="menuitem"
             onClick={() => {
               setContextMenu(null);
-              autoLayoutGraph(layer.id);
+              if (layer) autoLayoutGraph(layer.id);
               clearGraphVirtualPositions();
               window.requestAnimationFrame(fitView);
             }}
@@ -2186,7 +2271,6 @@ export default function StudioNodeGraph() {
 
       {pickerOpen && (
         <StudioNodePickerPopover
-          anchorEl={addBtnRef.current}
           onSelect={handlePaletteSelect}
           onClose={() => {
             setPickerOpen(false);

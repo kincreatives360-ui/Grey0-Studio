@@ -100,13 +100,13 @@ export function projectActive(tracks: MotionTrack[], activeTrackId: string) {
   // When active is a text track (Heading layer), resolve activeTemplateId,
   // values, and easing from the underlying motion track so templates,
   // presets, and canvas controls accurately reflect the motion template.
-  const motionTrack = (active.kind !== 'text' ? active : tracks.find((t) => t.kind !== 'text')) ?? active;
+  const motionTrack = active.kind !== 'text' ? active : tracks.find((t) => t.kind !== 'text');
   return {
     tracks,
     activeTrackId: active.id,
-    activeTemplateId: motionTrack.templateId || 'carousel',
-    values: motionTrack.values || {},
-    easing: motionTrack.easing || easingFor(motionTrack.templateId || 'carousel'),
+    activeTemplateId: motionTrack ? (motionTrack.templateId || 'carousel') : '',
+    values: motionTrack?.values || {},
+    easing: motionTrack?.easing || easingFor(motionTrack ? (motionTrack.templateId || 'carousel') : ''),
   };
 }
 
@@ -117,6 +117,7 @@ export function withTrack(
   id: string,
   patch: Partial<MotionTrack>,
 ) {
+  if (!s.tracks.some((t) => t.id === id)) return projectActive(s.tracks, s.activeTrackId);
   const tracks = s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t));
   return projectActive(tracks, s.activeTrackId);
 }

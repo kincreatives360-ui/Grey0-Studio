@@ -47,10 +47,16 @@ function loadImage(url: string, cors: boolean): Entry {
   return entry;
 }
 
-function loadVideo(item: MediaItem): Entry {
+function loadVideo(item: MediaItem, url: string): Entry {
   const el = getVideo(item);
   if (!el) throw new Error('Video not loaded');
-  const entry: Entry = { el, url: item.id, ready: !!el.ready };
+  const entry: Entry = { el, url, ready: Boolean(el.ready || el.readyState >= 2) };
+  if (!entry.ready) {
+    el.addEventListener('loadeddata', () => {
+      entry.ready = true;
+      onChange();
+    }, { once: true });
+  }
   return entry;
 }
 
@@ -67,7 +73,7 @@ export function elementFor(item: MediaItem): HTMLImageElement | HTMLVideoElement
   }
   if (!entry) {
     const cors = !!item.libraryPath;
-    entry = item.kind === 'video' ? loadVideo(item) : loadImage(url, cors);
+    entry = item.kind === 'video' ? loadVideo(item, url) : loadImage(url, cors);
     cache.set(item.id, entry);
   }
   return entry.ready ? entry.el : null;

@@ -121,7 +121,7 @@ export const rbLiquidChrome = makeReactBitsEffect({
 vec3 rbColor(vec2 uv, vec2 aspectUv, float t) {
   vec2 p = aspectUv * 2.5;
   for (int i = 0; i < 5; i++) {
-    p = abs(p) / dot(p, p) - 0.65;
+    p = abs(p) / max(dot(p, p), 1e-4) - 0.65;
     p = rb_rot(p, 0.35 + t * 0.12 * uAmp);
   }
   float spec = pow(clamp(dot(normalize(p), vec2(0.7, 0.7)) * 0.5 + 0.5, 0.0, 1.0), 4.0);

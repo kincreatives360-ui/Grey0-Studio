@@ -84,14 +84,26 @@ export function sanitizeHtml(html: string): string {
   }
   let out = html;
   let prev = '';
-  const blockTagFull = /<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi;
-  const blockTagSelf = /<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\b[^>]*\/?>/gi;
+  const attrList = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+  const blockTagFull = new RegExp(`<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\\b${attrList}>[\\s\\S]*?<\\/\\1>`, 'gi');
+  const blockTagSelf = new RegExp(`<(script|iframe|object|embed|applet|base|meta|link|form|input|textarea|button|select|style|template|svg|math|noscript)\\b${attrList}\\/?>`, 'gi');
   while (out !== prev) {
     prev = out;
     out = out.replace(blockTagFull, '').replace(blockTagSelf, '');
   }
+  const hasUnsafeScheme = (raw: string) => {
+    const decoded = raw
+      .replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/&#(\d+);?/g, (_, d) => String.fromCharCode(parseInt(d, 10)))
+      .replace(/[\u0000-\u0020\u007f]+/g, '')
+      .toLowerCase();
+    return /^(?:javascript|vbscript|data):/.test(decoded);
+  };
   return out
-    .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/[\s/]+(?:srcdoc|style)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src|srcset|ping|data|background|action|formaction|poster)\s*=\s*(?:"[^"]*(?:javascript|vbscript|data:)[^"]*"|'[^']*(?:javascript|vbscript|data:)[^']*'|[^\s>]*(?:javascript|vbscript|data:)[^\s>]*)/gi, '$1=""');
+    .replace(/(^|[\s/"'])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
+    .replace(/(^|[\s/"'])(?:srcdoc|style)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
+    .replace(/(href|src|srcset|ping|data|background|action|formaction|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (full, attr, dq, sq, bare) => {
+      const val = dq ?? sq ?? bare ?? '';
+      return hasUnsafeScheme(val) ? `${attr}=""` : full;
+    });
 }

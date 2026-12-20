@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { defaultsFor, easingFor, templates } from '@/templates';
 import { resolveReferencePresetLayout } from '@/templates/referenceDurations';
+import { byId as alignTemplateById } from '@/align/templates/registry';
+import { defaults as alignTemplateDefaults } from '@/align/templates/params';
+import { durationRef as alignDurationRef } from '@/align/engine/timing';
+import { flareDuration as alignFlareDuration } from '@/align/engine/flare';
+import { mergeAlignTemplateEffects, syncAlignValueToEffects, trackPatchForEffectToggle } from '@/align/alignEffectsSync';
+import { getRendererInstance } from '@/lib/rendererInstance';
 import { isDemoAssetSource } from '@/lib/demoAssets';
 import { idbPut, idbGet } from '@/lib/assetDb';
 import { newMediaId } from '@/lib/persistedMedia';
@@ -156,10 +162,15 @@ export const useSceneStore = create<SceneState>((set, get) => {
         const updated = addOrUpdateKeyframe(channel, s.frame, val, 'easeInOut');
         keyframes = { ...(keyframes ?? {}), [propKey]: updated };
       }
-      return withTrack(s, targetTrack.id, {
+      const nextState = withTrack(s, targetTrack.id, {
         values: { ...(targetTrack.values || {}), [key]: val },
         ...(keyframes ? { keyframes } : {}),
       });
+      if (templates[targetTrack.templateId]?.meta.engine === 'align') {
+        const syncedFx = syncAlignValueToEffects(s.effects, key, val);
+        if (syncedFx) return { ...nextState, effects: syncedFx };
+      }
+      return nextState;
     }),
 
   // full reset on template switch: wipe bag, refill from declared defaults,
@@ -242,10 +253,22 @@ export const useSceneStore = create<SceneState>((set, get) => {
       }
 
       const layers = projectActive(nextTracks, nextActiveId);
+      let alignDuration: number | undefined;
+      let nextEffects = mergeAlignTemplateEffects(s.effects, null);
+      if (templates[id]?.meta.engine === 'align') {
+        const rawId = id.startsWith('align:') ? id.slice(6) : id;
+        const tpl = alignTemplateById(rawId);
+        const P = { ...alignTemplateDefaults(tpl), ...(tpl.mods ?? {}) };
+        const n = tpl.fixedN ? tpl.n : Math.max(1, Math.round(Number(P.count ?? tpl.n) || tpl.n));
+        const rawLoop = tpl.kind === 'flare' ? alignFlareDuration(P, n) : alignDurationRef(tpl, P);
+        alignDuration = Math.max(1, Math.min(240, Math.round(rawLoop * 10) / 10));
+        nextEffects = mergeAlignTemplateEffects(s.effects, tpl);
+      }
       const nextDuration = isSpinnerPreset ? spinnerDuration : isStickerPreset ? stickerDuration : isPosterPreset ? posterDuration
-        : isPulseRefPreset ? pulseDuration : isFlipPreset ? 12 : refLayout.duration ?? s.duration;
+        : isPulseRefPreset ? pulseDuration : isFlipPreset ? 12 : alignDuration ?? refLayout.duration ?? s.duration;
       return {
         ...layers,
+        effects: nextEffects,
         cardShape: group === 'Spinner' || refLayout.autoCardShape ? 'auto' : isStickerPreset ? '1:1' : isPosterPreset ? '4:5' : s.cardShape,
         duration: nextDuration,
         totalFrames: computeTotalFrames(nextDuration, s.fps),
@@ -320,7 +343,16 @@ export const useSceneStore = create<SceneState>((set, get) => {
     }),
 
   // ---- track actions ----
-  setActiveTrack: (id) => set((s) => projectActive(s.tracks, id)),
+  setActiveTrack: (id) =>
+    set((s) => {
+      const next = projectActive(s.tracks, id);
+      const tr = s.tracks.find((t) => t.id === id);
+      if (tr && tr.kind !== 'text' && templates[tr.templateId]?.meta.engine === 'align') {
+        const rawId = tr.templateId.startsWith('align:') ? tr.templateId.slice(6) : tr.templateId;
+        return { ...next, effects: mergeAlignTemplateEffects(s.effects, alignTemplateById(rawId)) };
+      }
+      return next;
+    }),
 
   // New layers start on a template that contrasts with what's already stacked,
   // so the very first "add layer" reads as two distinct animations rather than
@@ -330,7 +362,12 @@ export const useSceneStore = create<SceneState>((set, get) => {
     set((s) => {
       const id = templateId || (s.activeTemplateId === 'parallax-01' ? 'carousel' : 'parallax-01');
       const track = makeTrack(id, `Layer ${s.tracks.length + 1}`);
-      return projectActive([...s.tracks, track], track.id);
+      const next = projectActive([...s.tracks, track], track.id);
+      if (templates[id]?.meta.engine === 'align') {
+        const rawId = id.startsWith('align:') ? id.slice(6) : id;
+        return { ...next, effects: mergeAlignTemplateEffects(s.effects, alignTemplateById(rawId)) };
+      }
+      return next;
     }),
 
   addHeadingTrack: (text?: string) =>
@@ -688,6 +725,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
       for (const item of ready) if (item?.url.startsWith('blob:')) URL.revokeObjectURL(item.url);
       return;
     }
+    const toRevokeAfter: string[] = [];
     set((s) => {
     const next = s.assets.slice();
     for (const item of ready) {
@@ -696,6 +734,14 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const origin: 'remote' | 'upload' = item.blobId || item.url.startsWith('blob:') ? 'upload' : 'remote';
       if (demoIndex >= 0) {
         const previous = next[demoIndex];
+        if (
+          previous.url?.startsWith('blob:') &&
+          previous.url !== item.url &&
+          !isMediaReferencedInHistory(previous.id, previous.url) &&
+          !next.some((a, i) => i !== demoIndex && a.url === previous.url)
+        ) {
+          toRevokeAfter.push(previous.url);
+        }
         next[demoIndex] = { ...previous, ...item, blobId: item.blobId, visible: true, origin, crop: undefined };
       } else {
         const id = nid('asset');
@@ -704,6 +750,9 @@ export const useSceneStore = create<SceneState>((set, get) => {
     }
     return { assets: next };
     });
+    for (const url of toRevokeAfter) {
+      try { URL.revokeObjectURL(url); } catch {}
+    }
   },
   // Set the image at a specific slot; appends if the slot is the next empty one.
   // A new image gets a fresh (centre) crop — the old focal point rarely fits it.
@@ -718,16 +767,17 @@ export const useSceneStore = create<SceneState>((set, get) => {
       blobId = newMediaId();
       try { await idbPut(blobId, blob); }
       catch {
-        if (it.url.startsWith('blob:')) URL.revokeObjectURL(it.url);
+        if (it.url.startsWith('blob:')) try { URL.revokeObjectURL(it.url); } catch {}
         markSaveError('Could not store uploaded media. Check browser storage and retry.', false);
         return;
       }
     }
     if (rehydrateEpoch !== epoch || slotUploadVersions.get(index) !== version) {
-      if (it.url.startsWith('blob:')) URL.revokeObjectURL(it.url);
+      if (it.url.startsWith('blob:')) try { URL.revokeObjectURL(it.url); } catch {}
       return;
     }
     const origin: 'remote' | 'upload' = blob || it.url.startsWith('blob:') ? 'upload' : 'remote';
+    let urlToRevoke: string | null = null;
     set((s) => {
       const next = s.assets.slice();
       while (next.length <= index) {
@@ -736,7 +786,10 @@ export const useSceneStore = create<SceneState>((set, get) => {
       }
       const prev = next[index];
       const inHistory = prev ? isMediaReferencedInHistory(prev.id, prev.url) : false;
-      if (prev?.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(prev.url);
+      const sharedInAssets = prev?.url ? next.some((a, i) => i !== index && a.url === prev.url) : false;
+      if (prev?.url?.startsWith('blob:') && prev.url !== it.url && !inHistory && !sharedInAssets) {
+        urlToRevoke = prev.url;
+      }
       const prevShared = prev?.origin === 'upload' && (inHistory || isAssetReferencedInOtherProjects(prev.id, activeProjectId()));
       const targetId = prevShared ? nid('asset') : (prev?.id ?? nid('asset'));
       const realName = (it.name && it.name.trim() !== '')
@@ -745,6 +798,9 @@ export const useSceneStore = create<SceneState>((set, get) => {
       next[index] = { ...prev, id: targetId, blobId, name: realName, url: it.url, kind: it.kind, origin, visible: true, crop: undefined };
       return { assets: next };
     });
+    if (urlToRevoke) {
+      try { URL.revokeObjectURL(urlToRevoke); } catch {}
+    }
   },
   removeAsset: (id) => {
     const current = get().assets;
@@ -762,7 +818,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
     })),
   reorderAssets: (from, to) =>
     set((s) => {
-      if (from === to || from < 0 || from >= s.assets.length) return {};
+      if (from === to || from < 0 || from >= s.assets.length) return s;
       const next = s.assets.slice();
       const [moved] = next.splice(from, 1);
       const clampedTo = Math.max(0, Math.min(next.length, to));
@@ -770,9 +826,12 @@ export const useSceneStore = create<SceneState>((set, get) => {
       return { assets: next };
     }),
   clearAssets: () => {
+    rehydrateEpoch += 1;
     for (const a of get().assets) {
       const inHistory = isMediaReferencedInHistory(a.id, a.url);
-      if (a.url?.startsWith('blob:') && !inHistory) URL.revokeObjectURL(a.url);
+      if (a.url?.startsWith('blob:') && !inHistory) {
+        try { URL.revokeObjectURL(a.url); } catch {}
+      }
     }
     set(() => ({ assets: [] }));
   },
@@ -980,12 +1039,17 @@ export const useSceneStore = create<SceneState>((set, get) => {
     }),
   saveCustomPreset: (name) =>
     set((s) => {
+      let thumbnail: string | undefined;
+      try {
+        thumbnail = getRendererInstance()?.captureFrame?.(s.frame, 'jpeg');
+      } catch { /* ignore capture error */ }
       const preset: CustomPreset = {
         id: `custom_${Date.now().toString(36)}_${s.customPresets.length}`,
         name,
         templateId: s.activeTemplateId,
         values: { ...s.values },
         easing: s.easing,
+        ...(thumbnail ? { thumbnail } : {}),
       };
       const next = [...s.customPresets, preset];
       persistPresets(next);
@@ -1073,16 +1137,40 @@ export const useSceneStore = create<SceneState>((set, get) => {
       ],
     })),
   removeEffect: (instanceId) =>
-    set((s) => ({ effects: s.effects.filter((e) => e.instanceId !== instanceId) })),
+    set((s) => {
+      const nextEffects = s.effects.filter((e) => e.instanceId !== instanceId);
+      const patch = trackPatchForEffectToggle(instanceId, false);
+      const active = s.tracks.find((t) => t.id === s.activeTrackId);
+      const target = (active && active.kind !== 'text' ? active : s.tracks.find((t) => t.kind !== 'text'));
+      if (patch && target) {
+        return {
+          ...withTrack(s, target.id, { values: { ...(target.values || {}), ...patch } }),
+          effects: nextEffects,
+        };
+      }
+      return { effects: nextEffects };
+    }),
   toggleEffect: (instanceId) =>
-    set((s) => ({
-      effects: s.effects.map((e) =>
-        e.instanceId === instanceId ? { ...e, enabled: !e.enabled } : e
-      ),
-    })),
+    set((s) => {
+      const target = s.effects.find((e) => e.instanceId === instanceId);
+      const nextEnabled = target ? !target.enabled : true;
+      const nextEffects = s.effects.map((e) =>
+        e.instanceId === instanceId ? { ...e, enabled: nextEnabled } : e
+      );
+      const patch = trackPatchForEffectToggle(instanceId, nextEnabled);
+      const active = s.tracks.find((t) => t.id === s.activeTrackId);
+      const trackTarget = (active && active.kind !== 'text' ? active : s.tracks.find((t) => t.kind !== 'text'));
+      if (patch && trackTarget) {
+        return {
+          ...withTrack(s, trackTarget.id, { values: { ...(trackTarget.values || {}), ...patch } }),
+          effects: nextEffects,
+        };
+      }
+      return { effects: nextEffects };
+    }),
   reorderEffects: (from, to) =>
     set((s) => {
-      if (from === to || from < 0 || from >= s.effects.length) return {};
+      if (from === to || from < 0 || from >= s.effects.length) return s;
       const next = s.effects.slice();
       const [moved] = next.splice(from, 1);
       const clampedTo = Math.max(0, Math.min(next.length, to));
@@ -1115,6 +1203,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
     let kf = channel?.find((k) => k.id === sel?.keyframeId);
 
     // If no keyframe explicitly selected, check if activeTrack has a keyframe at the current frame
+    let autoSelected = false;
     if (!kf) {
       const activeTrack = s.tracks.find((t) => t.id === s.activeTrackId);
       if (activeTrack?.keyframes) {
@@ -1124,7 +1213,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
             track = activeTrack;
             sel = { trackId: activeTrack.id, property: prop, keyframeId: matchingKf.id };
             kf = matchingKf;
-            set({ selectedKeyframe: sel });
+            autoSelected = true;
             break;
           }
         }
@@ -1150,6 +1239,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
       : sel.property.replace('transform.', '');
 
     set({
+      ...(autoSelected ? { selectedKeyframe: sel } : {}),
       keyframeClipboard: clipboardItem,
       keyframeNotification: `Copied ${propLabel} keyframe (Frame ${kf.frame})`,
     });
@@ -1258,6 +1348,9 @@ export const useSceneStore = create<SceneState>((set, get) => {
           value: kf.value,
           easing: kf.easing,
           bezier: kf.bezier,
+          sourceTrackId: track.id,
+          sourceTrackName: track.name,
+          sourceFrame: kf.frame,
           sourceLabel: propLabel,
         },
         keyframeNotification: `Cut ${propLabel} keyframe`,

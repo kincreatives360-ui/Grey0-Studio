@@ -30,6 +30,7 @@ export function TemplateCardItem({
       className={`tpl-card ${active ? 'active' : ''}`}
       role="button"
       tabIndex={0}
+      aria-pressed={active}
       onClick={() => onPick(id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {

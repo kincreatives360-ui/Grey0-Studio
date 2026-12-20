@@ -1,6 +1,7 @@
 'use client';
 
-import { Camera, Eye, EyeOff, Lock, Plus, Unlock } from 'lucide-react';
+import { useState } from 'react';
+import { Box, Camera, Eye, EyeOff, Image as ImageIcon, Layers, Lock, Plus, Shapes, Sparkles, Type, Unlock } from 'lucide-react';
 import type { StudioShot } from '@/lib/studio';
 import { useStudioStore } from '@/store/useStudioStore';
 
@@ -18,6 +19,7 @@ export function StudioTimelineLanes({ shot, totalFrames, currentFrame, onSeek }:
   const addLayer = useStudioStore((s) => s.addLayer);
   const removeShotCameraKeyframe = useStudioStore((s) => s.removeShotCameraKeyframe);
   const removeLayerKeyframe = useStudioStore((s) => s.removeLayerKeyframe);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
 
   if (!shot) return null;
 
@@ -26,18 +28,56 @@ export function StudioTimelineLanes({ shot, totalFrames, currentFrame, onSeek }:
     new Set(Object.values(shot.cameraKeyframes ?? {}).flatMap((list) => list.map((k) => k.frame)))
   ).sort((a, b) => a - b);
 
+  const renderAddLayerPicker = () => (
+    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <button
+        type="button"
+        className="fullwidth-tl-empty-add-btn"
+        onClick={() => setAddMenuOpen((v) => !v)}
+      >
+        <Plus size={13} />
+        <span>Add Layer</span>
+      </button>
+      {addMenuOpen && (
+        <div
+          style={{
+            display: 'inline-flex',
+            flexWrap: 'wrap',
+            gap: 4,
+            padding: '4px 6px',
+            borderRadius: 8,
+            background: 'var(--card)',
+            border: '1px solid var(--line)',
+          }}
+        >
+          <button type="button" className="btn compact" onClick={() => { addLayer('card-array', 'Card Array'); setAddMenuOpen(false); }}>
+            <Layers size={11} /> Card
+          </button>
+          <button type="button" className="btn compact" onClick={() => { addLayer('media', 'Media'); setAddMenuOpen(false); }}>
+            <ImageIcon size={11} /> Media
+          </button>
+          <button type="button" className="btn compact" onClick={() => { addLayer('text', 'Heading'); setAddMenuOpen(false); }}>
+            <Type size={11} /> Text
+          </button>
+          <button type="button" className="btn compact" onClick={() => { addLayer('shape', 'Shape'); setAddMenuOpen(false); }}>
+            <Shapes size={11} /> Shapes
+          </button>
+          <button type="button" className="btn compact" onClick={() => { addLayer('model3d', '3D Prop', { propUrl: '/3d/saturn.glb' }); setAddMenuOpen(false); }}>
+            <Box size={11} /> 3D Prop
+          </button>
+          <button type="button" className="btn compact" onClick={() => { addLayer('adjustment', 'Effect Layer'); setAddMenuOpen(false); }}>
+            <Sparkles size={11} /> Effect
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   if (shot.layers.length === 0 && camFrames.length === 0) {
     return (
       <div className="tl-empty-keyframes">
-        <span>No objects in this shot yet — add a Card Array, Media, Text, or Shape.</span>
-        <button
-          type="button"
-          className="fullwidth-tl-empty-add-btn"
-          onClick={() => addLayer('card-array')}
-        >
-          <Plus size={13} />
-          <span>Add Card Layer</span>
-        </button>
+        <span>No layers in {shot.name} yet.</span>
+        {renderAddLayerPicker()}
       </div>
     );
   }
@@ -58,7 +98,7 @@ export function StudioTimelineLanes({ shot, totalFrames, currentFrame, onSeek }:
         <div className="st-tl-lane-axis">
           <div className="st-tl-cam-bar" />
           {camFrames.map((f) => {
-            const pct = Math.max(0, Math.min(100, (f / safeTotal) * 100));
+            const pct = Math.max(0, Math.min(100, (f / Math.max(1, totalFrames - 1)) * 100));
             const isAtPlayhead = Math.round(currentFrame) === Math.round(f);
             return (
               <button
@@ -141,7 +181,7 @@ export function StudioTimelineLanes({ shot, totalFrames, currentFrame, onSeek }:
                 title={`${layer.name}: ${inF}f – ${outF}f`}
               />
               {kfFrames.map((f) => {
-                const pct = Math.max(0, Math.min(100, (f / safeTotal) * 100));
+                const pct = Math.max(0, Math.min(100, (f / Math.max(1, totalFrames - 1)) * 100));
                 const isAtPlayhead = Math.round(currentFrame) === Math.round(f);
                 return (
                   <button
@@ -171,6 +211,9 @@ export function StudioTimelineLanes({ shot, totalFrames, currentFrame, onSeek }:
           </div>
         );
       })}
+      <div style={{ padding: '4px 8px' }}>
+        {renderAddLayerPicker()}
+      </div>
     </div>
   );
 }

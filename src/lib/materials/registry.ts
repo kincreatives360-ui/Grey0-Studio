@@ -86,6 +86,7 @@ export function createCardShaderMaterial(
       uCornerRadius: { value: 0 },
       uAspect: { value: 0.8 },
       uIsBackface: { value: 0 },
+      ...(id === 'liquid-glass' ? createLiquidGlassUniforms() : {}),
     },
   });
 }

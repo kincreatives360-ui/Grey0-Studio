@@ -33,7 +33,10 @@ export default function SceneColorsPanel() {
 
     if (background.source === 'color') {
       bump(background.color);
-      if (background.gradient) bump(background.color2);
+      if (background.gradient) {
+        bump(background.color2);
+        for (const stop of background.gradientSpec?.stops ?? []) bump(stop.color);
+      }
     }
     for (const tr of tracks) {
       if (tr.color) bump(tr.color.startsWith('#') ? tr.color : `#${tr.color}`);
@@ -60,6 +63,14 @@ export default function SceneColorsPanel() {
       const nextBg = { ...s.background };
       if (normalizeHex(nextBg.color) === target) nextBg.color = nextHex;
       if (normalizeHex(nextBg.color2) === target) nextBg.color2 = nextHex;
+      if (nextBg.gradientSpec?.stops) {
+        nextBg.gradientSpec = {
+          ...nextBg.gradientSpec,
+          stops: nextBg.gradientSpec.stops.map((st) =>
+            normalizeHex(st.color) === target ? { ...st, color: nextHex } : st,
+          ),
+        };
+      }
 
       const nextTracks = s.tracks.map((tr) => {
         let changed = false;

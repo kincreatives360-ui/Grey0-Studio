@@ -58,7 +58,7 @@ export function applyThreeUniforms(
   for (const [name, value] of Object.entries(own)) {
     const slot = u[name];
     if (!slot) continue;
-    if (Array.isArray(value)) (slot.value as any).fromArray(value);
+    if (Array.isArray(value) || ArrayBuffer.isView(value)) (slot.value as any).fromArray(value as unknown as number[]);
     else slot.value = value;
   }
 }

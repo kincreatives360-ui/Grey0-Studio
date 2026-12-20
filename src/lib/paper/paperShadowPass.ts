@@ -151,6 +151,9 @@ export class PaperShadowPass {
 
     // 1. Render silhouette mask
     const prevOverride = scene.overrideMaterial;
+    const prevClearColor = new THREE.Color();
+    renderer.getClearColor(prevClearColor);
+    const prevClearAlpha = renderer.getClearAlpha();
     scene.overrideMaterial = this.maskMat;
     try {
       renderer.setRenderTarget(this.maskRT);
@@ -159,6 +162,7 @@ export class PaperShadowPass {
       renderer.render(scene, camera);
     } finally {
       scene.overrideMaterial = prevOverride;
+      renderer.setClearColor(prevClearColor, prevClearAlpha);
     }
 
     // 2. Separable 9-tap Gaussian blur passes

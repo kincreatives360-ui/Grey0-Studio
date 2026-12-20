@@ -119,6 +119,28 @@ export default function StudioCardOverrideInspector({ layer, cardIndex }: Props)
             }
           />
         </div>
+        {cardMatId !== 'none' && ov.material && (
+          <>
+            <ControlRow
+              def={{ key: '_cmat_int', label: 'Intensity', type: 'slider', min: 0, max: 1, step: 0.02, default: 0.8 }}
+              value={ov.material.intensity ?? 0.8}
+              onChange={(v) =>
+                updateCardOverride(layer.id, cardIndex, {
+                  material: { ...ov.material!, intensity: Number(v) },
+                })
+              }
+            />
+            <ControlRow
+              def={{ key: '_cmat_sc', label: 'Scale', type: 'slider', min: 0, max: 1, step: 0.02, default: 0.5 }}
+              value={ov.material.scale ?? 0.5}
+              onChange={(v) =>
+                updateCardOverride(layer.id, cardIndex, {
+                  material: { ...ov.material!, scale: Number(v) },
+                })
+              }
+            />
+          </>
+        )}
 
         <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
           <button

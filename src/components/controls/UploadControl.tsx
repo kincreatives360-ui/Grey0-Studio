@@ -1,21 +1,23 @@
 'use client';
 
 import { swapBlobUrl } from '@/lib/blobUrl';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { cancelProjectMediaUpload, uploadProjectMedia } from '@/lib/uploadMedia';
 
-export function UploadControl({ value, onChange }: { value: any; onChange: (v: any) => void }) {
+export function UploadControl({ value, onChange, accept }: { value: any; onChange: (v: any) => void; accept?: string }) {
   const slot = useId();
+  const valueRef = useRef(value);
+  valueRef.current = value;
   useEffect(() => () => cancelProjectMediaUpload(slot), [slot]);
   return (
     <div className="flex items-center gap-1.5 flex-1 justify-end">
       <label className="upload">
         <input
           type="file"
-          accept="image/*,image/svg+xml,.svg,.png"
+          accept={accept || 'image/*,image/svg+xml,.svg,.png'}
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) void uploadProjectMedia(f, (url) => onChange(swapBlobUrl(typeof value === 'string' ? value : undefined, url)), slot);
+            if (f) void uploadProjectMedia(f, (url) => onChange(swapBlobUrl(typeof valueRef.current === 'string' ? valueRef.current : undefined, url)), slot);
             e.target.value = '';
           }}
         />

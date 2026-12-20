@@ -63,7 +63,6 @@ function readIndex(): ProjectsIndex {
     const raw = localStorage.getItem(INDEX_KEY);
     if (!raw) return emptyIndex();
     const parsed = JSON.parse(raw) as ProjectsIndex;
-    const version = typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 1;
     if (!Array.isArray(parsed.projects)) return emptyIndex();
     // Drop malformed entries rather than letting them crash the panel later.
     const projects = parsed.projects

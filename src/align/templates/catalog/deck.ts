@@ -379,7 +379,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 0.8,
     cardH: 1.42,
     step: true,
-    perCard: 3.2,
+    perCard: 5.0,
     fov: 30,
     desc: 'The deck winds open into a spinning pinwheel of upright photos, then winds closed with a new photo on top.',
     params: params([
@@ -482,7 +482,7 @@ export const DECK_TEMPLATES: Template[] = [
     n: 30,
     aspect: 0.8,
     cardH: 0.46,
-    dur: RP_SEC,
+    dur: 22,
     fov: 30,
     resBoost: 4,
     desc: 'Photos fall under real gravity, bounce and skid into a growing pile; the camera cranes onto the last, then the floor drops away.',
@@ -570,7 +570,7 @@ export const DECK_TEMPLATES: Template[] = [
     n: 12,
     aspect: 0.8,
     cardH: 0.8,
-    dur: 14,
+    dur: 22,
     fov: 30,
     desc: 'A gust peels the stack apart and floats the photos down into a loose spread; they skate back with a new photo on top.',
     params: params([
@@ -709,7 +709,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 0.8,
     cardH: 0.5,
     step: true,
-    perCard: 3,
+    perCard: 4.8,
     desc: 'A contact sheet whips under an unseen loupe; at each stop one photo lifts up large and the sheet parts round it.',
     params: params([
       G('Layout'),
@@ -800,7 +800,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 0.8,
     cardH: 0.5,
     step: true,
-    perCard: 3.6,
+    perCard: 5.8,
     desc: 'A hero drops into a checkerboard of photos that flips over in a wave, then the centre tile lifts up as the new hero.',
     params: params([
       G('Layout'),
@@ -930,7 +930,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 0.8,
     cardH: 0.5,
     step: true,
-    perCard: 3.4,
+    perCard: 5.4,
     fov: 30,
     resBoost: 1.6,
     desc: 'Vertical blinds of photos close over a big hero in a wave, hold as a wall, then turn on and open on the next photo.',
@@ -1044,7 +1044,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 0.8,
     cardH: 1.45,
     step: true,
-    perCard: 4,
+    perCard: 6.4,
     fov: 30,
     desc: 'Each photo slams down square on the pile from behind the camera, twisting the pile beneath into a rosette.',
     params: params([
@@ -1125,7 +1125,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 0.8,
     cardH: 1.45,
     step: true,
-    perCard: 5,
+    perCard: 8.0,
     fov: 30,
     desc: 'Sheets are torn off a pad of photos in a quick flurry, tumbling past the lens, until a new photo is on top.',
     params: params([
@@ -1222,7 +1222,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 0.8,
     cardH: 1.35,
     step: true,
-    perCard: 5.8,
+    perCard: 9.2,
     fov: 30,
     desc: 'An advertising column of posters turns round, and a new poster is pasted on the front, wrapping round the drum.',
     params: params([
@@ -1305,7 +1305,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 1.25,
     cardH: 1.5,
     step: true,
-    perCard: 8.4,
+    perCard: 13.5,
     fov: 30,
     desc: 'Smaller and smaller photos land inside each other like nested frames, then the innermost blooms out to fill the frame.',
     params: params([
@@ -1390,7 +1390,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 1.25,
     cardH: 1,
     step: true,
-    perCard: 3,
+    perCard: 4.8,
     fov: 30,
     desc: 'A border of small photos runs round the frame like a marquee while heroes drop through the window behind it.',
     params: params([
@@ -1475,7 +1475,7 @@ export const DECK_TEMPLATES: Template[] = [
     aspect: 1,
     cardH: 0.4,
     step: true,
-    perCard: 4.4,
+    perCard: 7.0,
     fov: 30,
     desc: 'A halftone wave wipes a photo mosaic to a new set, then one photo swells into the hero inside a halo of shrinking dots.',
     params: params([

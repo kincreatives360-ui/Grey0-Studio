@@ -19,6 +19,8 @@ import { flushWorkspace, startWorkspaceAutosave } from '@/lib/workspacePersist';
 import ProjectConflictBanner from '@/components/ProjectConflictBanner';
 import { captureProjectDocument } from '@/lib/projectDocuments';
 import { saveRecovery } from '@/lib/projectRecovery';
+import { detectWebGPUSupport } from '@/lib/webgpu';
+import { StudioCollabSession } from '@/lib/collab/crdtSync';
 
 const MobileEditor = lazy(() => import('@/components/MobileEditor'));
 const DesktopEditor = lazy(() => import('@/components/DesktopEditor'));
@@ -99,6 +101,7 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
   }, []);
 
   useEffect(() => {
+    void detectWebGPUSupport();
     useUIStore.getState().hydratePreferences();
     useProjectStore.getState().bootstrap();
     const stopHistory = useHistoryStore.getState().start();
@@ -136,6 +139,20 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
     if (shot && shot.layers.length === 0 && shot.frames.length === 0) {
       studio.loadTemplateIntoActiveShot('orbit-01');
     }
+  }, [nav, projectId]);
+
+  useEffect(() => {
+    if (nav !== 'studio' || !projectId) return;
+    const session = new StudioCollabSession(`studio:${projectId}`);
+    const studio = useStudioStore.getState();
+    session.broadcastPresence({
+      name: 'Local Peer',
+      color: '#6366f1',
+      activeShotId: studio.composition.activeShotId,
+      selectedLayerId: studio.selectedLayerId,
+      frame: 0,
+    });
+    return () => session.dispose();
   }, [nav, projectId]);
 
   useEffect(() => {

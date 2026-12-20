@@ -14,7 +14,9 @@ import { layoutKineticUnits } from '../src/lib/textLayout';
 import { evaluateEasing } from '../src/lib/keyframeInterpolation';
 import { resolveReferencePresetLayout } from '../src/templates/referenceDurations';
 import { createProject, deleteProject, duplicateProject, isAssetReferencedInOtherProjects, readProjectScene } from '../src/lib/projects';
-import { compileSource, detectKind } from '../src/lib/webCompile';
+import { compileSource, detectKind, validateWebSourceSecurity } from '../src/lib/webCompile';
+import { resolveCenterpieceFinish } from '../src/lib/crystalGeometry';
+import { getTemplate } from '../src/templates';
 import { applySecondaryDynamics3D, morphPose2D, morphPose3D, resolveMorphWindow } from '../src/lib/morph';
 import { applyKineticModifiers, sampleTextCharacter } from '../src/lib/textCharacterAnimations';
 
@@ -205,6 +207,23 @@ async function run() {
   assert(Math.abs(evaluateEasing(0, 'spring')) < 1e-5 && Math.abs(evaluateEasing(1, 'spring') - 1) < 1e-5, 'evaluateEasing delegates spring/bounce/overshoot cleanly');
   const refOrbit = resolveReferencePresetLayout('orbit-3d-04');
   assert(refOrbit.duration === 20 && refOrbit.aspect === '1:1' && refOrbit.autoCardShape === true, 'resolveReferencePresetLayout returns co-located duration and aspect');
+
+  // 10. Centerpiece surface finishes, Web Mode sandbox checks, and unified controls
+  const trueImg = resolveCenterpieceFinish('auto', 'auto', true);
+  assert(trueImg.metalness === 0 && trueImg.envMapIntensity <= 0.4, 'resolveCenterpieceFinish preserves true image colors without metalness shift');
+  const holo = resolveCenterpieceFinish('holo', 'chrome-rose', false);
+  assert(holo.iridescence === 1 && holo.metalness > 0.5, 'resolveCenterpieceFinish configures holographic foil iridescence');
+  const gold = resolveCenterpieceFinish('gold', 'chrome-rose', false);
+  assert(gold.defaultColor === '#f5c451' && gold.metalness === 1, 'resolveCenterpieceFinish configures 24k gold finish');
+  assert(validateWebSourceSecurity('Reflect.get(x, "y")') !== null, 'validateWebSourceSecurity blocks Reflect escape');
+  assert(validateWebSourceSecurity('import("https://evil.test/x.js")') !== null, 'validateWebSourceSecurity blocks dynamic import');
+  assert(validateWebSourceSecurity('export default () => <div>Hello</div>') === null, 'validateWebSourceSecurity allows clean JSX');
+  const k95 = getTemplate('k95-rings-01');
+  const tube = getTemplate('tube-01');
+  assert(
+    k95.controls.some((c) => c.key === 'crystalFinish') && tube.controls.some((c) => c.key === 'crystalFinish'),
+    'k95-rings-01 and tube-01 share unified crystalFinish controls',
+  );
 
   console.log(`\nApp verification complete: ${passed}/${passed + failed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);

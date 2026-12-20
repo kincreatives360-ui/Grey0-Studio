@@ -10,10 +10,9 @@ uniform sampler2D uTexA0, uTexA1, uTexA2, uTexA3, uTexB0, uTexB1, uTexB2, uTexB3
 uniform vec3 uLv;
 out vec4 o;
 ${COMMON}
-float rbox(vec2 p, vec2 b, float r){ r = min(r, min(b.x, b.y)); vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
 float lineX(){ return -uH.x + uW * 2. * uH.x; }
-float horn(float d, float w){ float k = max(1. - d / w, 0.); return k * k * k; }
-float hornSlope(float d, float w){ float k = max(1. - d / w, 0.); return 3. * k * k / w; }
+float horn(float d, float w){ float sw = max(w, 1e-4); float k = max(1. - d / sw, 0.); return k * k * k; }
+float hornSlope(float d, float w){ float sw = max(w, 1e-4); float k = max(1. - d / sw, 0.); return 3. * k * k / sw; }
 float profO(float sx, float L){ return (sx < L && uNewTop > .5) ? 0. : horn(max(sx - L, 0.), uSpO * 6. * uH.x); }
 float profN(float sx, float L){ return (sx > L && uNewTop < .5) ? 0. : horn(max(L - sx, 0.), uSpN * 6. * uH.x); }
 float hyO(float sx, float L){ return uH.y * (1. + uAmpO * profO(sx, L)); }

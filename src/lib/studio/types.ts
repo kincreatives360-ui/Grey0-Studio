@@ -33,7 +33,21 @@ export type StudioLightingPreset =
   | 'dramatic'
   | 'neon';
 
-export type StudioMorphStyle = 'direct' | 'arc' | 'swirl' | 'cascade';
+export type StudioMorphStyle =
+  | 'direct'
+  | 'arc'
+  | 'swirl'
+  | 'cascade'
+  | 'cut'
+  | 'crossfade'
+  | 'dip'
+  | 'slide'
+  | 'push'
+  | 'wipe'
+  | 'zoom'
+  | 'blur'
+  | 'iris'
+  | 'whip';
 
 export type StudioShapeKind = 'rect' | 'pill' | 'circle' | 'arch' | 'line' | 'orb';
 
@@ -142,6 +156,8 @@ export interface StudioLayer {
   textConfig?: StudioTextConfig;
   /** Shape fields (when kind === 'shape'). */
   shapeConfig?: StudioShapeConfig;
+  /** 3D model URL (when kind === 'model3d'). */
+  propUrl?: string;
   /** Shared Surface & Masking (works on Cards, Media, Text & Shapes). */
   material?: CardMaterialConfig;
   customMaterial?: CustomMaterialPreset;
@@ -195,6 +211,8 @@ export interface StudioLightingRig {
   floorOpacity?: number;
   floorTint?: string;
   floorOffsetY?: number;
+  particles?: 'none' | 'dust' | 'bokeh' | 'streaks';
+  particleOpacity?: number;
 }
 
 export interface StudioDisplacement {
@@ -209,6 +227,8 @@ export interface StudioShot {
   id: string;
   name: string;
   durationSec: number;
+  inSec?: number;
+  outSec?: number;
   shared3DWorld: boolean;
   camera: StudioCameraRig;
   cameraKeyframes?: Record<string, Keyframe<number>[]>;
@@ -226,6 +246,8 @@ export interface StudioMorphBridge {
   style: StudioMorphStyle;
   arcLift: number;
   stagger: number;
+  trajectory?: 'linear' | 'arc' | 'spiral';
+  direction?: 'left' | 'right' | 'up' | 'down';
   easing: 'quint' | 'cubic' | 'expo' | 'spring';
 }
 

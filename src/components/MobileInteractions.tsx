@@ -221,26 +221,30 @@ export function useMobileInteractions() {
 
 // Hook for swipe gestures on a specific element
 export function useSwipeGesture(onSwipe: (direction: SwipeGesture['direction'], distance: number) => void) {
-  const { onSwipe: registerSwipe, isMobile } = useMobileInteractions();
+  const { isMobile } = useMobileInteractions();
   const elementRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!isMobile || !elementRef.current) return;
+    const el = elementRef.current;
+    if (!isMobile || !el) return;
 
     const handleTouchStart = (e: TouchEvent) => {
       const touch = e.touches[0];
-      if (elementRef.current) {
-        elementRef.current.dataset.touchStartX = String(touch.clientX);
-        elementRef.current.dataset.touchStartY = String(touch.clientY);
-      }
+      if (!touch) return;
+      el.dataset.touchStartX = String(touch.clientX);
+      el.dataset.touchStartY = String(touch.clientY);
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
-      const startX = Number(elementRef.current?.dataset.touchStartX ?? '0');
-      const startY = Number(elementRef.current?.dataset.touchStartY ?? '0');
+      const rawX = el.dataset.touchStartX;
+      const rawY = el.dataset.touchStartY;
+      delete el.dataset.touchStartX;
+      delete el.dataset.touchStartY;
+      if (rawX === undefined || rawY === undefined) return;
       const touch = e.changedTouches[0];
-      const dx = touch.clientX - startX;
-      const dy = touch.clientY - startY;
+      if (!touch) return;
+      const dx = touch.clientX - Number(rawX);
+      const dy = touch.clientY - Number(rawY);
       const distance = Math.hypot(dx, dy);
 
       if (distance > 30) {
@@ -254,12 +258,19 @@ export function useSwipeGesture(onSwipe: (direction: SwipeGesture['direction'], 
       }
     };
 
-    elementRef.current.addEventListener('touchstart', handleTouchStart, { passive: true });
-    elementRef.current.addEventListener('touchend', handleTouchEnd, { passive: true });
+    const handleTouchCancel = () => {
+      delete el.dataset.touchStartX;
+      delete el.dataset.touchStartY;
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
     return () => {
-      elementRef.current?.removeEventListener('touchstart', handleTouchStart);
-      elementRef.current?.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchCancel);
     };
   }, [isMobile, onSwipe]);
 
@@ -268,13 +279,14 @@ export function useSwipeGesture(onSwipe: (direction: SwipeGesture['direction'], 
 
 // Hook for pinch-to-zoom on a specific element
 export function usePinchGesture(onPinch: (scale: number, origin: { x: number; y: number }) => void) {
-  const { onPinch: registerPinch, isMobile } = useMobileInteractions();
+  const { isMobile } = useMobileInteractions();
   const elementRef = useRef<HTMLElement>(null);
   const initialDistanceRef = useRef<number | null>(null);
   const initialScaleRef = useRef(1);
 
   useEffect(() => {
-    if (!isMobile || !elementRef.current) return;
+    const el = elementRef.current;
+    if (!isMobile || !el) return;
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
@@ -285,7 +297,7 @@ export function usePinchGesture(onPinch: (scale: number, origin: { x: number; y:
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && initialDistanceRef.current !== null) {
+      if (e.touches.length === 2 && initialDistanceRef.current !== null && initialDistanceRef.current > 0) {
         const t1 = e.touches[0];
         const t2 = e.touches[1];
         const currentDistance = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -300,14 +312,16 @@ export function usePinchGesture(onPinch: (scale: number, origin: { x: number; y:
       initialDistanceRef.current = null;
     };
 
-    elementRef.current.addEventListener('touchstart', handleTouchStart, { passive: true });
-    elementRef.current.addEventListener('touchmove', handleTouchMove, { passive: true });
-    elementRef.current.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: true });
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
 
     return () => {
-      elementRef.current?.removeEventListener('touchstart', handleTouchStart);
-      elementRef.current?.removeEventListener('touchmove', handleTouchMove);
-      elementRef.current?.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
     };
   }, [isMobile, onPinch]);
 
@@ -316,32 +330,37 @@ export function usePinchGesture(onPinch: (scale: number, origin: { x: number; y:
 
 // Hook for pull-to-refresh on a scrollable element
 export function usePullToRefresh(onRefresh: () => Promise<void>, threshold = 80) {
-  const { onPullToRefresh: registerPull, isMobile } = useMobileInteractions();
+  const { isMobile } = useMobileInteractions();
   const elementRef = useRef<HTMLElement>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
   const pullDistanceRef = useRef(0);
 
   useEffect(() => {
-    if (!isMobile || !elementRef.current) return;
+    const el = elementRef.current;
+    if (!isMobile || !el) return;
 
     let startY = 0;
     let isPulling = false;
 
     const handleTouchStart = (e: TouchEvent) => {
-      if (elementRef.current?.scrollTop === 0) {
-        startY = e.touches[0].clientY;
+      const touch = e.touches[0];
+      if (touch && el.scrollTop === 0) {
+        startY = touch.clientY;
         isPulling = true;
       }
     };
 
     const handleTouchMove = (e: TouchEvent) => {
       if (!isPulling) return;
-      const currentY = e.touches[0].clientY;
-      const distance = currentY - startY;
+      const touch = e.touches[0];
+      if (!touch) return;
+      const distance = touch.clientY - startY;
       if (distance > 0) {
         e.preventDefault();
-        pullDistanceRef.current = Math.min(distance, threshold * 1.5);
-        // Visual feedback would go here (CSS transform)
+        const next = Math.min(distance, threshold * 1.5);
+        pullDistanceRef.current = next;
+        setPullDistance(next);
       }
     };
 
@@ -356,30 +375,40 @@ export function usePullToRefresh(onRefresh: () => Promise<void>, threshold = 80)
       }
       isPulling = false;
       pullDistanceRef.current = 0;
+      setPullDistance(0);
     };
 
-    elementRef.current.addEventListener('touchstart', handleTouchStart, { passive: true });
-    elementRef.current.addEventListener('touchmove', handleTouchMove, { passive: false });
-    elementRef.current.addEventListener('touchend', handleTouchEnd, { passive: true });
+    const handleTouchCancel = () => {
+      isPulling = false;
+      pullDistanceRef.current = 0;
+      setPullDistance(0);
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
     return () => {
-      elementRef.current?.removeEventListener('touchstart', handleTouchStart);
-      elementRef.current?.removeEventListener('touchmove', handleTouchMove);
-      elementRef.current?.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchCancel);
     };
   }, [isMobile, onRefresh, threshold]);
 
-  return { ref: elementRef, isRefreshing, pullDistance: pullDistanceRef.current };
+  return { ref: elementRef, isRefreshing, pullDistance };
 }
 
 // Hook for long press on a specific element
 export function useLongPress(onLongPress: (x: number, y: number) => void, delay = 500) {
-  const { onLongPress: registerLongPress, isMobile } = useMobileInteractions();
+  const { isMobile } = useMobileInteractions();
   const elementRef = useRef<HTMLElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!isMobile || !elementRef.current) return;
+    const el = elementRef.current;
+    if (!isMobile || !el) return;
 
     const handleTouchStart = (e: TouchEvent) => {
       const touch = e.touches[0];
@@ -412,14 +441,16 @@ export function useLongPress(onLongPress: (x: number, y: number) => void, delay 
       }
     };
 
-    elementRef.current.addEventListener('touchstart', handleTouchStart, { passive: true });
-    elementRef.current.addEventListener('touchend', handleTouchEnd, { passive: true });
-    elementRef.current.addEventListener('touchmove', handleTouchMove, { passive: true });
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: true });
 
     return () => {
-      elementRef.current?.removeEventListener('touchstart', handleTouchStart);
-      elementRef.current?.removeEventListener('touchend', handleTouchEnd);
-      elementRef.current?.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
+      el.removeEventListener('touchmove', handleTouchMove);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [isMobile, onLongPress, delay]);

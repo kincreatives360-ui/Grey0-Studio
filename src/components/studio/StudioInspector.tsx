@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Eye, EyeOff, BookmarkPlus, Sparkles, Crosshair } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -19,11 +19,16 @@ import StudioMaskSection from './StudioMaskSection';
 import StudioCustomMaterialModal from './StudioCustomMaterialModal';
 import LayerTransitionsSection from './LayerTransitionsSection';
 import ShotInspectorSection from './ShotInspectorSection';
+import EffectsPanel from '@/components/EffectsPanel';
 
 type StudioLayerToolId = 'displacement' | 'material' | 'mask' | 'transitions' | 'behaviors';
 
 export default function StudioInspector() {
   const [addedToolsByLayer, setAddedToolsByLayer] = useState<Record<string, StudioLayerToolId[]>>({});
+  const macroTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (macroTimerRef.current !== null) window.clearTimeout(macroTimerRef.current);
+  }, []);
   const composition = useStudioStore((s) => s.composition);
   const selectedLayerId = useStudioStore((s) => s.selectedLayerId);
   const selectedCardIndex = useStudioStore((s) => s.selectedCardIndex);
@@ -112,6 +117,33 @@ export default function StudioInspector() {
   }
 
   // 3. Selected Layer Inspector (Card Array / Standalone Media / Text / Shape)
+  if (layer && layer.kind === 'adjustment') {
+    return (
+      <aside className="st-inspector" aria-label="Effect Layer Inspector">
+        <CollapsibleSection
+          title={layer.name}
+          defaultOpen
+          headerAction={
+            <button
+              type="button"
+              className="st-tree-act danger"
+              title="Delete Effect Layer"
+              onClick={() => removeLayer(layer.id)}
+            >
+              <Trash2 size={13} />
+            </button>
+          }
+        >
+          <div className="ctl-hint">
+            Applies post-processing effects across <b>{shot?.name ?? 'this shot'}</b>. Add or adjust effects below.
+          </div>
+        </CollapsibleSection>
+        <div className="hairline" />
+        <EffectsPanel />
+      </aside>
+    );
+  }
+
   if (layer) {
     return (
       <aside className="st-inspector" aria-label="Layer Inspector">
@@ -147,7 +179,11 @@ export default function StudioInspector() {
                   e.stopPropagation();
                   saveLayerAsMacro(layer.name, layer);
                   setMacroSavedNotice(true);
-                  window.setTimeout(() => setMacroSavedNotice(false), 1800);
+                  if (macroTimerRef.current !== null) window.clearTimeout(macroTimerRef.current);
+                  macroTimerRef.current = window.setTimeout(() => {
+                    macroTimerRef.current = null;
+                    setMacroSavedNotice(false);
+                  }, 1800);
                 }}
               >
                 <BookmarkPlus size={13} style={macroSavedNotice ? { color: 'var(--success)' } : undefined} />

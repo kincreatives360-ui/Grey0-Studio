@@ -117,7 +117,7 @@ const magazineSolid: Template = {
       materialExposure: Math.max(0, v.lightIntensity / 100),
       shadowStrength: clamp(v.shadow / 100, 0, 1),
       scale: p.scale,
-      alpha: 1,
+      alpha: p.alpha,
     };
   },
 

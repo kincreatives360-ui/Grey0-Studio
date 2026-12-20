@@ -77,7 +77,8 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
               <button
                 type="button"
                 className={`seg ${trackIndex === 0 ? 'active' : ''}`}
-                onClick={() => reorderTracks(trackIndex, 0)}
+                disabled={trackIndex < 0}
+                onClick={() => trackIndex >= 0 && reorderTracks(trackIndex, 0)}
                 title="Send to back"
               >
                 Back
@@ -85,7 +86,8 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
               <button
                 type="button"
                 className={`seg ${trackIndex === tracks.length - 1 ? 'active' : ''}`}
-                onClick={() => reorderTracks(trackIndex, tracks.length - 1)}
+                disabled={trackIndex < 0}
+                onClick={() => trackIndex >= 0 && reorderTracks(trackIndex, tracks.length - 1)}
                 title="Bring to front"
               >
                 Front
@@ -158,7 +160,8 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
               <input
                 className="field"
                 type="text"
-                value={(track.color || 'ffffff').replace(/^#/, '')}
+                aria-label="Heading color hex"
+                value={(track.color ?? 'ffffff').replace(/^#/, '')}
                 onChange={(e) => patch({ color: e.target.value.replace(/^#/, '') })}
               />
             </div>

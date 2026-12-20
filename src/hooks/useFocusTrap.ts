@@ -20,11 +20,17 @@ export function useFocusTrap(
     const container = containerRef.current;
     if (!container) return;
 
+    if (!container.hasAttribute('tabindex')) {
+      container.tabIndex = -1;
+    }
     const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const getFocusables = () =>
       Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
         if (el === document.activeElement) return true;
+        const ti = el.getAttribute('tabindex');
+        if (ti !== null && (!/^-?\d+$/.test(ti.trim()) || Number(ti) < 0)) return false;
+        if (el.closest('[hidden], [inert], fieldset[disabled]')) return false;
         const style = window.getComputedStyle(el);
         return style.display !== 'none' && style.visibility !== 'hidden';
       });
@@ -66,7 +72,9 @@ export function useFocusTrap(
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
+      const activeEl = document.activeElement;
+      const shouldRestore = !activeEl || activeEl === document.body || container.contains(activeEl);
+      if (shouldRestore && prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
         prevFocus.focus();
       }
     };

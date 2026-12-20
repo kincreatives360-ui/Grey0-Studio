@@ -88,6 +88,13 @@ function flushProject(meta: ProjectMeta | undefined): boolean {
   return true;
 }
 
+function clearAllSaveTargets(): void {
+  setAutosaveTarget(null);
+  setThreeDSaveTarget(null);
+  setStudioSaveTarget(null);
+  clearWorkspaceTarget();
+}
+
 /** Hydrate one document and explicitly disable the other save target. */
 function loadProject(meta: ProjectMeta): void {
   const scene = readProjectScene(meta.id);
@@ -128,10 +135,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   reloadActive: () => {
     const meta = listProjects().find((p) => p.id === get().activeId);
     if (!meta) return;
-    setAutosaveTarget(null);
-    setThreeDSaveTarget(null);
-    setStudioSaveTarget(null);
-    clearWorkspaceTarget();
+    clearAllSaveTargets();
     loadProject(meta);
     resetHistory();
     resetSaveStatus(meta.updatedAt);
@@ -149,7 +153,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       meta = createProject(document.name, '2d', document.scene);
       if (document.threeD && !writeProjectThreeD(meta.id, document.threeD)) throw new Error('Could not save 3D state');
       if (document.studio && !writeProjectStudio(meta.id, document.studio)) throw new Error('Could not save Studio state');
-      if (document.workspace) writeWorkspace(meta.id, document.workspace);
+      if (document.workspace && !writeWorkspace(meta.id, document.workspace)) throw new Error('Could not save workspace state');
     } catch {
       if (meta) {
         deleteProject(meta.id);
@@ -161,10 +165,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       set({ projects: listProjects(), lastError: 'Could not import the project. Check browser storage.' });
       return false;
     }
-    setAutosaveTarget(null);
-    setThreeDSaveTarget(null);
-    setStudioSaveTarget(null);
-    clearWorkspaceTarget();
+    clearAllSaveTargets();
     loadProject(meta);
     resetHistory();
     resetSaveStatus(meta.updatedAt);
@@ -179,10 +180,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       set({ projects });
       return;
     }
-    setAutosaveTarget(null);
-    setThreeDSaveTarget(null);
-    setStudioSaveTarget(null);
-    clearWorkspaceTarget();
+    clearAllSaveTargets();
     const nextId = activeProjectId() ?? projects[0]?.id;
     const next = projects.find((p) => p.id === nextId);
     if (next) {
@@ -195,10 +193,11 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       useSceneStore.getState().blankScene();
       reset3DMemory();
       useStudioStore.getState().resetStudio();
+      loadWorkspace('', null);
+      clearWorkspaceTarget();
       resetHistory();
       set({ projects, activeId: null });
-      try { get().create(DEFAULT_NAME); }
-      catch { set({ lastError: 'Could not create a replacement project. Check browser storage.' }); }
+      get().create(DEFAULT_NAME);
     }
   },
 
@@ -224,9 +223,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       set({ lastError: 'Could not open the project. Check browser storage.' });
       return;
     }
-    setAutosaveTarget(null);
-    setThreeDSaveTarget(null);
-    setStudioSaveTarget(null);
+    clearAllSaveTargets();
     loadProject(next);
     resetHistory();
     const list = listProjects();
@@ -247,9 +244,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       set({ lastError: 'Could not create the project. Check browser storage.' });
       return;
     }
-    setAutosaveTarget(null);
-    setThreeDSaveTarget(null);
-    setStudioSaveTarget(null);
+    clearAllSaveTargets();
     useSceneStore.getState().blankScene();
     setAutosaveTarget(meta.id, null);
     reset3DMemory();
@@ -282,9 +277,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     copyProjectStudio(id, meta.id);
     const workspace = readWorkspace(id);
     if (workspace) writeWorkspace(meta.id, workspace);
-    setAutosaveTarget(null);
-    setThreeDSaveTarget(null);
-    setStudioSaveTarget(null);
+    clearAllSaveTargets();
     loadProject(meta);
     resetHistory();
     resetSaveStatus(Date.now());
@@ -305,10 +298,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       return;
     }
     if (wasActive) {
-      setAutosaveTarget(null);
-      setThreeDSaveTarget(null);
-      setStudioSaveTarget(null);
-      clearWorkspaceTarget();
+      clearAllSaveTargets();
     }
     deleteProjectThreeD(id);
     deleteProjectStudio(id);
@@ -320,10 +310,15 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       if (nextActive) {
         const next = listProjects().find((p) => p.id === nextActive);
         if (next) loadProject(next);
+        resetHistory();
+        resetSaveStatus(Date.now());
+        set(() => ({ projects: listProjects(), activeId: nextActive }));
       } else {
         useSceneStore.getState().blankScene();
         reset3DMemory();
         useStudioStore.getState().resetStudio();
+        loadWorkspace('', null);
+        clearWorkspaceTarget();
         try {
           const meta = createProject(DEFAULT_NAME, '2d');
           setAutosaveTarget(meta.id, null);
@@ -331,20 +326,22 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
           setStudioSaveTarget(meta.id, null);
           loadWorkspace(meta.id, null);
           flushScene();
+          resetHistory();
+          resetSaveStatus(Date.now());
           set(() => ({ projects: listProjects(), activeId: meta.id, lastError: null }));
         } catch (err) {
           console.error('Failed to create fallback project:', err);
-          set(() => ({ 
-            projects: [], 
-            activeId: null, 
-            lastError: 'Storage full — could not create project. Free up space and retry.' 
+          resetHistory();
+          resetSaveStatus(Date.now());
+          set(() => ({
+            projects: [],
+            activeId: null,
+            lastError: 'Storage full — could not create project. Free up space and retry.',
           }));
         }
       }
-      resetHistory();
-      resetSaveStatus(Date.now());
+    } else {
+      set(() => ({ projects: listProjects() }));
     }
-    set(() => ({ projects: listProjects(), activeId: wasActive ? activeProjectId() : get().activeId }));
-
   },
 }));

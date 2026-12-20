@@ -263,7 +263,8 @@ export default function KineticControlsSection({ kinetic, onChange }: KineticCon
                   <input
                     className="field"
                     type="text"
-                    value={(merged.sweepColor || '00e5ff').replace(/^#/, '')}
+                    aria-label="Accent color hex"
+                    value={(merged.sweepColor ?? '00e5ff').replace(/^#/, '')}
                     onChange={(e) => onChange({ sweepColor: e.target.value.replace(/^#/, '') })}
                   />
                 </div>

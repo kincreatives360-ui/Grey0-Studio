@@ -75,14 +75,14 @@ export function hexToRgb(hex: string): [number, number, number] {
   let h = String(hex || '#000000')
     .replace('#', '')
     .trim();
-  if (h.length === 3) {
+  if (h.length === 3 || h.length === 4) {
     h = h
       .split('')
       .map((c) => c + c)
       .join('');
   }
+  if (!/^[0-9a-fA-F]{6}/.test(h)) return [0, 0, 0];
   const n = Number.parseInt(h.slice(0, 6), 16);
-  if (!Number.isFinite(n)) return [0, 0, 0];
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 

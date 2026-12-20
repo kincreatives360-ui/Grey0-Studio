@@ -199,7 +199,7 @@ export function advanceVideoForExport(
   // The only random-access seek left is the intentional video loop boundary.
   if (target + frameTolerance < previousTarget) {
     sequentialExportTime.set(v, target);
-    return rewindVideoForExport(v);
+    return target > frameTolerance ? seekVideoToTime(v, target, mode) : rewindVideoForExport(v);
   }
   sequentialExportTime.set(v, target);
   v.loop = false;

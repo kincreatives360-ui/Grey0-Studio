@@ -5,7 +5,7 @@ import * as React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useWebStore } from '@/store/useWebStore';
 import { useSceneStore } from '@/store/useSceneStore';
-import { compileSource } from '@/lib/webCompile';
+import type { CompileResult } from '@/lib/webCompile';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { selectorFor, resolveSelector } from '@/lib/domSelector';
 import { getTemplate } from '@/templates';
@@ -84,8 +84,15 @@ export default function WebStage() {
   const measuringRef = useRef(true);
   measuringRef.current = measuring;
 
-  // ---- compile (debounced by the caller re-rendering on store change) ----
-  const compiled = useMemo(() => compileSource(source, React), [source]);
+  // ---- compile lazily so Sucrase stays out of the main editor bundle ----
+  const [compiled, setCompiled] = useState<CompileResult>({ ok: true, kind: 'html', html: '' });
+  useEffect(() => {
+    let cancelled = false;
+    import('@/lib/webCompile').then(({ compileSource }) => {
+      if (!cancelled) setCompiled(compileSource(source, React));
+    });
+    return () => { cancelled = true; };
+  }, [source]);
 
   // ---- the canvas ----
   // An explicit W×H wins over the measured one. It is the motion frame, the

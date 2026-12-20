@@ -112,7 +112,7 @@ vec4 fxMain(vec2 p) {
   vec3 unprem = src.a > 0.001 ? src.rgb / src.a : vec3(0.0);
   vec3 blended = rb_blend(unprem, rb, uBlendMode);
   vec3 outRgb = mix(unprem, blended, uMix * areaMask);
-  float outA = max(src.a, uMix * areaMask * 0.0);
+  float outA = max(src.a, uMix * areaMask);
   return vec4(outRgb * src.a, src.a > 0.0 ? src.a : outA);
 }
 `,

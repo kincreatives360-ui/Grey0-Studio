@@ -20,6 +20,7 @@ export default function ShotInspectorSection({
   const setShotDuration = useStudioStore((s) => s.setShotDuration);
   const dofPickMode = useStudioStore((s) => s.dofPickMode);
   const setDofPickMode = useStudioStore((s) => s.setDofPickMode);
+  const setShotCameraKeyframe = useStudioStore((s) => s.setShotCameraKeyframe);
 
   return (
     <aside className="st-inspector" aria-label="Shot Inspector">
@@ -159,14 +160,35 @@ export default function ShotInspectorSection({
               value={shot.lighting.floorOffsetY ?? 0}
               onChange={(v) => updateShotLighting(shot.id, { floorOffsetY: Number(v) })}
             />
-            <div className="ctl-row">
-              <label className="ctl-label">Floor Tint</label>
-              <ColorPickerTrigger
-                value={shot.lighting.floorTint ?? '#101116'}
-                onChangeSolid={(hex) => updateShotLighting(shot.id, { floorTint: hex })}
-              />
-            </div>
-          </>
+              <div className="ctl-row">
+                <label className="ctl-label">Floor Tint</label>
+                <ColorPickerTrigger
+                  value={shot.lighting.floorTint ?? '#101116'}
+                  onChangeSolid={(hex) => updateShotLighting(shot.id, { floorTint: hex })}
+                />
+              </div>
+            </>
+          )}
+        <div className="ctl-row">
+          <label className="ctl-label">Atmosphere</label>
+          <AppDropdown
+            ariaLabel="Atmospheric particles"
+            value={shot.lighting.particles ?? 'none'}
+            options={[
+              { value: 'none', label: 'Off' },
+              { value: 'dust', label: 'Dust Motes' },
+              { value: 'bokeh', label: 'Bokeh Orbs' },
+              { value: 'streaks', label: 'Light Streaks' },
+            ]}
+            onChange={(val) => updateShotLighting(shot.id, { particles: val as any })}
+          />
+        </div>
+        {(shot.lighting.particles ?? 'none') !== 'none' && (
+          <ControlRow
+            def={{ key: '_partOp', label: 'Particle Opacity', type: 'slider', min: 5, max: 100, step: 5, default: 45, unit: '%' }}
+            value={Math.round((shot.lighting.particleOpacity ?? 0.45) * 100)}
+            onChange={(v) => updateShotLighting(shot.id, { particleOpacity: Number(v) / 100 })}
+          />
         )}
       </CollapsibleSection>
 
@@ -224,19 +246,34 @@ export default function ShotInspectorSection({
                 {visibleLayers.length > 0 && (
                   <div className="st-dof-targets">
                     {visibleLayers.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        className="st-dof-target-chip"
-                        title={`Snap focal plane onto ${l.name}`}
-                        onClick={() => {
-                          const targetDist = Math.max(100, Math.min(4000, Math.round(Math.abs(camZ - l.transform.z))));
-                          updateShotCamera(shot.id, { dofEnabled: true, focusDistance: targetDist, focusLayerId: l.id });
-                          setDofPickMode(false);
-                        }}
-                      >
-                        Focus: {l.name}
-                      </button>
+                      <div key={l.id} style={{ display: 'inline-flex', gap: 3 }}>
+                        <button
+                          type="button"
+                          className="st-dof-target-chip"
+                          title={`Snap focal plane onto ${l.name}`}
+                          onClick={() => {
+                            const targetDist = Math.max(100, Math.min(4000, Math.round(Math.abs(camZ - l.transform.z))));
+                            updateShotCamera(shot.id, { dofEnabled: true, focusDistance: targetDist, focusLayerId: l.id });
+                            setDofPickMode(false);
+                          }}
+                        >
+                          Focus: {l.name}
+                        </button>
+                        <button
+                          type="button"
+                          className="st-dof-target-chip"
+                          title={`Animate rack focus pull to ${l.name}`}
+                          onClick={() => {
+                            const targetDist = Math.max(100, Math.min(4000, Math.round(Math.abs(camZ - l.transform.z))));
+                            const endF = Math.max(1, Math.round(shot.durationSec * composition.fps) - 1);
+                            updateShotCamera(shot.id, { dofEnabled: true, focusLayerId: l.id, mode: 'keyframed' });
+                            setShotCameraKeyframe(shot.id, 'focusDistance', 0, Math.round(shot.camera.focusDistance));
+                            setShotCameraKeyframe(shot.id, 'focusDistance', endF, targetDist);
+                          }}
+                        >
+                          Pull
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}

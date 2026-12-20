@@ -15,6 +15,8 @@ import {
   ChevronDown,
   Upload,
   Sparkles,
+  Box,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -98,6 +100,24 @@ export default function StudioOutliner() {
           <Shapes size={13} />
           <span>+ Shape</span>
         </button>
+        <button
+          type="button"
+          className="st-add-chip"
+          onClick={() => addLayer('model3d', '3D Prop', { propUrl: '/3d/saturn.glb' })}
+          title="Add 3D .glb Prop"
+        >
+          <Box size={13} />
+          <span>+ 3D Prop</span>
+        </button>
+        <button
+          type="button"
+          className="st-add-chip"
+          onClick={() => addLayer('adjustment', 'Effect Layer')}
+          title="Add Effect Layer"
+        >
+          <Sparkles size={13} />
+          <span>+ Effect</span>
+        </button>
       </div>
 
       {/* Layer Tree */}
@@ -142,6 +162,8 @@ export default function StudioOutliner() {
                     {layer.kind === 'media' && <ImageIcon size={12} />}
                     {layer.kind === 'text' && <Type size={12} />}
                     {layer.kind === 'shape' && <Shapes size={12} />}
+                    {layer.kind === 'model3d' && <Box size={12} />}
+                    {layer.kind === 'adjustment' && <SlidersHorizontal size={12} />}
                   </span>
 
                   <span className="st-tree-name">{layer.name}</span>
@@ -252,7 +274,11 @@ export default function StudioOutliner() {
                 title={`Add "${asset.name}" as Standalone 3D Media`}
                 onClick={() => addLayer('media', asset.name.replace(/\.[^.]+$/, ''), { mediaAssetId: asset.id })}
               >
-                <img src={asset.url} alt={asset.name} />
+                {asset.kind === 'video' ? (
+                  <video src={asset.url} muted playsInline preload="metadata" />
+                ) : (
+                  <img src={asset.url} alt={asset.name} />
+                )}
               </button>
             ))
           )}

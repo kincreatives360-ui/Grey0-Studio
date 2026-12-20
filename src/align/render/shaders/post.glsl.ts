@@ -134,6 +134,7 @@ void main(){
   col *= 1. - uVig * smoothstep(.3, 1.05, length(vp) / max(asp, 1.) * 1.35);
   col += (hash12(gl_FragCoord.xy + uSeed * 17.31) - .5) * uGrain * .16;
   if (uLabelOn > .5){ vec4 Lb = texture(uLabel, vec2(uv.x, 1. - uv.y)); col = col * (1. - Lb.a) + Lb.rgb; alpha = max(alpha, Lb.a); }
+  if (uAlphaOut > .5 && alpha <= 1e-4) { o = vec4(0.); return; }
   o = uAlphaOut > .5 ? vec4(col, alpha) : vec4(col, 1.);
 }
 `;

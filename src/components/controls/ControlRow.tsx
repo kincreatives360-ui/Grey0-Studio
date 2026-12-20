@@ -21,7 +21,7 @@ function renderControl(def: ControlDef, value: any, onChange: (v: any) => void, 
     case 'direction': return <DirectionControl def={def} value={value} onChange={onChange} />;
     case 'color': return <ColorControl value={value} onChange={onChange} />;
     case 'xypad': return <XYPadControl def={def} value={value} onChange={onChange} {...extra} />;
-    case 'upload': return <UploadControl value={value} onChange={onChange} />;
+    case 'upload': return <UploadControl value={value} onChange={onChange} accept={def.accept} />;
     case 'text': return <TextControl value={value} onChange={onChange} />;
     default: return null;
   }

@@ -80,6 +80,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     if (!window.matchMedia(MOBILE_QUERY).matches) return;
     let raf = 0;
     const draw = () => {
+      if (phaseRef.current === 'done' || phaseRef.current === 'error') {
+        raf = 0;
+        return;
+      }
       if (phaseRef.current === 'preparing' || phaseRef.current === 'capturing' || phaseRef.current === 'encoding') {
         raf = requestAnimationFrame(draw);
         return;
@@ -230,6 +234,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     const renderer = getRendererInstance();
     if (!renderer) { setErr('Renderer not ready'); setPhase('error'); return; }
     const s = store.getState();
+    s.setPlaying(false);
     const prevBg = s.background;
     setPhase('capturing');
     setErr('');
@@ -799,12 +804,6 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
           {phase === 'error' && (
             <div className="export-error">
               Export failed: {err}
-              {/ffmpeg|ENOENT/i.test(err) && (
-                <div className="export-hint">
-                  ffmpeg isn’t installed. Install it, then retry:<br />
-                  <code>brew install ffmpeg</code>
-                </div>
-              )}
             </div>
           )}
         </div>

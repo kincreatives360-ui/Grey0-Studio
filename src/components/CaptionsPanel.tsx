@@ -90,7 +90,8 @@ export default function CaptionsPanel() {
                   <input
                     className="field"
                     type="text"
-                    value={(captions.color || 'ffffff').replace(/^#/, '')}
+                    aria-label="Caption color hex"
+                    value={(captions.color ?? 'ffffff').replace(/^#/, '')}
                     onChange={(e) => setCaptions({ color: e.target.value.replace(/^#/, '') })}
                   />
                 </div>

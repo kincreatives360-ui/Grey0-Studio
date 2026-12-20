@@ -21,6 +21,7 @@ interface PoolEntry {
   url: string;
   poster?: HTMLCanvasElement;
   seekQueue?: Promise<void>;
+  rvfcId?: number;
 }
 
 const pool = new Map<string, PoolEntry>();
@@ -30,16 +31,13 @@ let wantPlaying = false;
 export function getVideo(item: MediaItem): VideoEl | null {
   if (item.kind !== 'video') return null;
 
+  const url = item.libraryPath ?? getUrl(item.id);
   let entry = pool.get(item.id);
-  if (entry) {
-    if (entry.url !== item.id) {
-      // URL changed, replace
-      pool.delete(item.id);
-      entry = undefined;
-    }
+  if (entry && entry.url !== url) {
+    disposeVideo(item);
+    entry = undefined;
   }
   if (!entry) {
-    const url = item.libraryPath ?? getUrl(item.id);
     if (!url) return null;
     const el = document.createElement('video') as VideoEl;
     el.muted = true;
@@ -49,10 +47,12 @@ export function getVideo(item: MediaItem): VideoEl | null {
     el.crossOrigin = 'anonymous';
     el._ver = 0;
     el._ft = 0;
+    el.ready = false;
     el.src = url;
 
-    entry = { el, item, ready: false, url };
-    pool.set(item.id, entry);
+    const created: PoolEntry = { el, item, ready: false, url };
+    entry = created;
+    pool.set(item.id, created);
 
     const bump = () => {
       el._ver = (el._ver ?? 0) + 1;
@@ -60,26 +60,26 @@ export function getVideo(item: MediaItem): VideoEl | null {
     };
 
     el.onloadeddata = () => {
-      entry!.ready = true;
+      created.ready = true;
+      el.ready = true;
       const rvfc = el as unknown as { requestVideoFrameCallback?: (cb: () => void) => number };
       if (typeof rvfc.requestVideoFrameCallback === 'function') {
         const tick = () => {
           bump();
-          rvfc.requestVideoFrameCallback!(tick);
+          if (pool.get(item.id) === created) {
+            created.rvfcId = rvfc.requestVideoFrameCallback!(tick);
+          }
         };
-        rvfc.requestVideoFrameCallback(tick);
+        created.rvfcId = rvfc.requestVideoFrameCallback(tick);
       } else {
         el.ontimeupdate = bump;
       }
       el.onseeked = bump;
       if (wantPlaying) void el.play().catch(() => {});
     };
-
-    entry = { el, item, ready: true, url };
-    pool.set(item.id, entry);
   }
 
-  return entry!.el;
+  return entry.el;
 }
 
 /** Set global play/pause state for all videos. */
@@ -139,17 +139,29 @@ export function getPoster(item: MediaItem): HTMLCanvasElement | undefined {
   return canvas;
 }
 
+function cleanupVideoEntry(entry: PoolEntry): void {
+  if (entry.rvfcId !== undefined) {
+    const rvfc = entry.el as unknown as { cancelVideoFrameCallback?: (id: number) => void };
+    rvfc.cancelVideoFrameCallback?.(entry.rvfcId);
+    entry.rvfcId = undefined;
+  }
+  entry.el.onloadeddata = null;
+  entry.el.ontimeupdate = null;
+  entry.el.onseeked = null;
+  entry.el.pause();
+  entry.el.removeAttribute('src');
+  entry.el.load();
+  if (entry.poster) {
+    entry.poster.width = 1;
+    entry.poster.height = 1;
+  }
+}
+
 /** Dispose a video and its resources. */
 export function disposeVideo(item: MediaItem): void {
   const entry = pool.get(item.id);
   if (entry) {
-    entry.el.pause();
-    entry.el.removeAttribute('src');
-    entry.el.load();
-    if (entry.poster) {
-      entry.poster.width = 1;
-      entry.poster.height = 1;
-    }
+    cleanupVideoEntry(entry);
     pool.delete(item.id);
   }
 }
@@ -157,13 +169,7 @@ export function disposeVideo(item: MediaItem): void {
 /** Dispose all videos. */
 export function disposeAllVideos(): void {
   for (const [, entry] of pool) {
-    entry.el.pause();
-    entry.el.removeAttribute('src');
-    entry.el.load();
-    if (entry.poster) {
-      entry.poster.width = 1;
-      entry.poster.height = 1;
-    }
+    cleanupVideoEntry(entry);
   }
   pool.clear();
 }
@@ -180,8 +186,8 @@ export function syncVideos(T: number): void {
     if (!entry.ready || !entry.el.duration) continue;
     const want = videoTime(entry.el, T);
     const d = entry.el.duration;
-    if (wantPlaying && !entry.el.paused && !document.hidden) {
-      if (entry.el.paused) entry.el.play().catch(() => {});
+    if (wantPlaying && !document.hidden) {
+      if (entry.el.paused) void entry.el.play().catch(() => {});
       let diff = entry.el.currentTime - want;
       diff -= d * Math.round(diff / d);
       if (Math.abs(diff) > 0.2 && !entry.el.seeking) entry.el.currentTime = want;

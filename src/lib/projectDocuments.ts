@@ -72,12 +72,13 @@ export async function importProjectBundle(raw: string): Promise<ProjectDocument>
     await idbPut(nextId, new Blob([bytes], { type: match[1] }));
     ids.set(id, nextId);
   }
-  const document = visit(bundle.document, (s) => {
+  const visited = visit({ ...bundle.document, name: '' }, (s) => {
     if (!s.startsWith(PREFIX)) return s;
     const id = ids.get(s.slice(PREFIX.length));
     if (!id) throw new Error('A referenced file is missing from the bundle.');
     return PREFIX + id;
   }) as ProjectDocument;
+  const document: ProjectDocument = { ...visited, name: bundle.document.name };
   document.scene.assets = document.scene.assets.map((a) => {
     if (a.origin !== 'upload') return a;
     const blobId = ids.get(a.blobId ?? a.id);

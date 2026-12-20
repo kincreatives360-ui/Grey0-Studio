@@ -53,6 +53,7 @@ export default function ViewGizmo({ rig }: { rig: CameraRig }) {
     const v = new THREE.Vector3();
     const order: number[] = [];
     let lastKey = '';
+    let lastStateSig = '';
     let raf = 0;
 
     const tick = () => {
@@ -63,6 +64,9 @@ export default function ViewGizmo({ rig }: { rig: CameraRig }) {
       // World axes as the camera sees them: undo the camera's rotation. In view
       // space the camera looks down -Z, so z > 0 means the ball faces us.
       rig.getQuaternion(q).invert();
+      const stateSig = `${q.x.toFixed(4)},${q.y.toFixed(4)},${q.z.toFixed(4)},${q.w.toFixed(4)},${hover.current ?? ''},${dragging.current ? 1 : 0}`;
+      if (stateSig === lastStateSig) return;
+      lastStateSig = stateSig;
       for (let i = 0; i < AXES.length; i++) {
         const a = AXES[i];
         v.set(0, 0, 0);

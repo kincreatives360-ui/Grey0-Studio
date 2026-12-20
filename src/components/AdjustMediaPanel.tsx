@@ -20,7 +20,6 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
   const [tab, setTab] = useState<'media' | 'layout'>('media');
   const [geometryOpen, setGeometryOpen] = useState(true);
   const [effectsOpen, setEffectsOpen] = useState(false);
-  const [isMediaLoading, setIsMediaLoading] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -96,7 +95,7 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
   };
 
   const handleUpdate = (patch: Partial<AssetItem>) => {
-    if (Object.prototype.hasOwnProperty.call(patch, 'name')) setCaptions({ enabled: true });
+    if (typeof patch.name === 'string' && patch.name.trim().length > 0) setCaptions({ enabled: true });
     if (existingAsset) {
       updateAssetSettings(existingAsset.id, patch);
     } else {
@@ -244,11 +243,6 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
             onDrop={handleDrop}
             title={asset.url ? 'Click to replace media' : 'Click or drop media to upload'}
           >
-            {isMediaLoading && (
-              <div className="adjust-preview-loading">
-                <div className="skeleton-spinner" />
-              </div>
-            )}
             {asset.url ? (
               <>
                 {asset.kind === 'video' ? (
@@ -259,15 +253,12 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
                     loop
                     muted
                     playsInline
-                    onLoadedData={() => setIsMediaLoading(false)}
                   />
                 ) : (
                   <img
                     src={asset.url}
                     alt={asset.name}
                     className="adjust-preview-img"
-                    onLoad={() => setIsMediaLoading(false)}
-                    onError={() => setIsMediaLoading(false)}
                   />
                 )}
                 <div className="adjust-preview-hover-overlay">

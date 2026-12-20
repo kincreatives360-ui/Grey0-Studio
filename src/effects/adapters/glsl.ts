@@ -78,7 +78,7 @@ ${declarations(pass)}
 // Pixi actually allocated — a filter's input can be padded, so a pixel
 // coordinate is not just uv * resolution.
 vec2 fx_toPixels(vec2 uv) { return uv * uInputSize.xy + uInputSize.zw; }
-vec2 fx_toUv(vec2 p)      { return (p - uInputSize.zw) / uInputSize.xy; }
+vec2 fx_toUv(vec2 p)      { return (p - uInputSize.zw) / max(uInputSize.xy, vec2(1.0)); }
 vec4 fxSample(vec2 p)     { return texture(uTexture, fx_toUv(p)); }
 
 ${AREA_HELPERS}
@@ -87,6 +87,32 @@ ${pass.fragment}
 
 void main(void) {
   finalColor = fxMain(fx_toPixels(vTextureCoord));
+}`;
+}
+
+/** GLSL ES 3.00 fragment for WebGL2 fullscreen FBO post-processing (Align renderer). */
+export function webgl2Fragment(effect: Effect, pass: EffectShader = effect.shader): string {
+  return `#version 300 es
+precision highp float;
+out vec4 finalColor;
+
+uniform sampler2D uTexture;
+uniform vec2 uResolution;
+uniform float uTime;
+${declarations(pass)}
+
+vec4 fxSample(vec2 p) {
+  vec2 uv = vec2(p.x / max(uResolution.x, 1.0), 1.0 - p.y / max(uResolution.y, 1.0));
+  return texture(uTexture, uv);
+}
+
+${AREA_HELPERS}
+
+${pass.fragment}
+
+void main(void) {
+  vec2 p = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
+  finalColor = fxMain(p);
 }`;
 }
 
@@ -104,7 +130,7 @@ ${SRGB_HELPERS}
 // The sample arrives in linear space (how Three operates) and the effect needs
 // to see sRGB to match Pixi.
 vec4 fxSample(vec2 p) {
-  vec4 c = texture2D(map, p / uResolution);
+  vec4 c = texture2D(map, p / max(uResolution, vec2(1.0)));
   return vec4(fx_toSrgb(c.rgb), c.a);
 }
 
