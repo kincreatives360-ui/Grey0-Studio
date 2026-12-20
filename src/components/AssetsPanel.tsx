@@ -427,7 +427,10 @@ export default function AssetsPanel() {
                 <button
                   className={`icon-btn ${a.crop && (a.crop.x !== 0.5 || a.crop.y !== 0.5) ? 'crop-set' : ''}`}
                   title="Crop focus"
-                  onClick={() => setCropOpenId(cropOpenId === a.id ? null : a.id)}
+                  onClick={() => {
+                    setInfoAssetId(null);
+                    setCropOpenId(cropOpenId === a.id ? null : a.id);
+                  }}
                 >
                   <CropIcon />
                 </button>
@@ -439,7 +442,10 @@ export default function AssetsPanel() {
                   className={`icon-btn ${infoAssetId === a.id ? 'crop-set' : ''}`}
                   title="Asset info"
                   aria-label={`Inspect ${a.name}`}
-                  onClick={() => setInfoAssetId(infoAssetId === a.id ? null : a.id)}
+                  onClick={() => {
+                    setCropOpenId(null);
+                    setInfoAssetId(infoAssetId === a.id ? null : a.id);
+                  }}
                 >
                   i
                 </button>

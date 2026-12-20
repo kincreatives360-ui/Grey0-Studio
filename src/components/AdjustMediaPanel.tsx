@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, ChevronLeft, ChevronRight, Trash2, ChevronDown, Upload, Image as ImageIcon, Check } from 'lucide-react';
 import { useSceneStore, type AssetItem } from '@/store/useSceneStore';
 import { BLEND_MODE_GROUPS, type BlendMode } from '@/lib/tracks';
+import { isVideoSource } from '@/lib/videoTexture';
 import AppDropdown from './AppDropdown';
 
 export default function AdjustMediaPanel({ presentation = 'overlay' }: { presentation?: 'overlay' | 'inline' }) {
@@ -166,6 +167,7 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
     { id: '9:16', label: '9:16', icon: '❚' },
     { id: '16:9', label: '16:9', icon: '▬' },
     { id: '4:5', label: '4:5', icon: '▮' },
+    { id: '4:3', label: '4:3', icon: '▭' },
     { id: '3:4', label: '3:4', icon: '▯' },
     { id: 'auto', label: 'Auto', icon: '◌' },
   ];
@@ -245,7 +247,7 @@ export default function AdjustMediaPanel({ presentation = 'overlay' }: { present
           >
             {asset.url ? (
               <>
-                {asset.kind === 'video' ? (
+                {isVideoSource(asset.url, asset.kind) ? (
                   <video
                     src={asset.url}
                     className="adjust-preview-img"

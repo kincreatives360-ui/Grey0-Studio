@@ -421,8 +421,16 @@ export class SceneRenderer {
     const indices = trackAssetIndices(track, s.assets);
     const pool = indices.map((i) => s.assets[i]).filter(Boolean);
 
+    const slotAspectFor = (asset?: SceneState['assets'][number]) =>
+      asset?.cardRatio && asset.cardRatio !== 'auto' && meta.cardAspect !== 'canvas'
+        ? cardAspectFor(meta, s.width, s.height, asset.cardRatio)
+        : aspect;
+
     const assetSig = (repeat ? 'R|' : '') + 'A' + aspect.toFixed(4) + '|' +
-      pool.map((a) => a.id + ':' + (a.url ?? '') + ':' + a.visible + ':' + cropKey(a.url ?? '', aspect, a.crop)).join('|');
+      pool.map((a) => {
+        const sa = slotAspectFor(a);
+        return a.id + ':' + (a.url ?? '') + ':' + a.visible + ':' + sa.toFixed(4) + ':' + cropKey(a.url ?? '', sa, a.crop);
+      }).join('|');
 
     if (count === rt.countSig && assetSig === rt.assetSig) return;
     rt.countSig = count;
@@ -481,10 +489,11 @@ export class SceneRenderer {
       if (!asset && pool.length > 0) asset = pool[i % pool.length];
       slot.assetId = asset?.id;
       slot.assetUrl = asset?.url;
+      const slotAspect = slotAspectFor(asset);
       const hasUrl = Boolean(asset && asset.url && asset.url.trim().length > 0);
       const binding = (asset && hasUrl)
-        ? `${asset.id}|${cropKey(asset.url, aspect, asset.crop)}`
-        : `placeholder|${i}`;
+        ? `${asset.id}|${cropKey(asset.url, slotAspect, asset.crop)}`
+        : `placeholder|${i}|${slotAspect.toFixed(4)}`;
       const bindingChanged = slot.bindKey !== binding;
       slot.bindKey = binding;
       if (!asset || !asset.visible || !hasUrl) {
@@ -509,7 +518,7 @@ export class SceneRenderer {
         const { url, crop, kind } = asset;
         this.loadTexture(url, kind).then((base) => {
           if (!base || slot.sprite.destroyed || slot.bindKey !== binding) return;
-          const tex = this.croppedView(url, base, aspect, crop);
+          const tex = this.croppedView(url, base, slotAspect, crop);
           slot.sprite.texture = tex;
           slot.label.visible = false;
           slot.texW = tex.width; slot.texH = tex.height; slot.maskKey = '';

@@ -200,7 +200,7 @@ export default function MobileEditor() {
         ) : (
           <>
             <PreviewStage />
-            {!(tab === 'adjust' && panelOpen) && <AdjustMediaPanel />}
+            {!((tab === 'adjust' || tab === 'media') && panelOpen) && <AdjustMediaPanel />}
           </>
         )}
       </main>
@@ -222,7 +222,24 @@ export default function MobileEditor() {
               />
             )
           )}
-          {tab === 'media' && <AssetsPanel />}
+          {tab === 'media' && (
+            selectedCardId && !selectedCardId.startsWith('text_') ? (
+              <div className="mobile-composed-panel">
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+                  <button
+                    type="button"
+                    className="pill"
+                    onClick={() => useSceneStore.getState().setSelectedCardId(null)}
+                  >
+                    Back to Media
+                  </button>
+                </div>
+                <AdjustMediaPanel presentation="inline" />
+              </div>
+            ) : (
+              <AssetsPanel />
+            )
+          )}
           {tab === 'adjust' && (
             <div className="mobile-composed-panel">
               {trackCount > 1 && <div className="mobile-desktop-hint">This project has {trackCount} layers. Fine tune their timing on desktop.</div>}

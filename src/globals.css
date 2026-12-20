@@ -144,6 +144,8 @@ button,
 }
 
 .workspace-topbar-right {
+  grid-column: 3;
+  justify-self: end;
   justify-content: flex-end;
 }
 

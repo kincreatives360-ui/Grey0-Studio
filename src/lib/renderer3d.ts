@@ -1015,8 +1015,15 @@ export class SceneRenderer3D implements IRenderer {
     const count = layerCountFor(track.templateId, track.values,
       { width: s.width, height: s.height, cardAspect: aspect });
     const pool = trackAssetIndices(track, s.assets).map((i) => s.assets[i]).filter(Boolean);
+    const slotAspectFor = (asset?: SceneState['assets'][number]) =>
+      asset?.cardRatio && asset.cardRatio !== 'auto' && meta.cardAspect !== 'canvas'
+        ? cardAspectFor(meta, s.width, s.height, asset.cardRatio)
+        : aspect;
     const assetSig = (repeat ? 'R|' : '') + 'A' + aspect.toFixed(4) + '|' +
-      pool.map((a) => a.id + ':' + (a.url ?? '') + ':' + a.visible + ':' + cropKey(a.url ?? '', aspect, a.crop)).join('|');
+      pool.map((a) => {
+        const sa = slotAspectFor(a);
+        return a.id + ':' + (a.url ?? '') + ':' + a.visible + ':' + sa.toFixed(4) + ':' + cropKey(a.url ?? '', sa, a.crop);
+      }).join('|');
     if (!rt.r3fManaged && r3fManaged) {
       // Entering the R3F-managed Box from another WebGL template keeps the
       // same renderer and track runtime. Remove the previous native meshes
@@ -1126,16 +1133,17 @@ export class SceneRenderer3D implements IRenderer {
     }
 
     const placeholderLongEdge = 600;
-    const placeholderW = placeholderLongEdge * Math.min(1, aspect);
-    const placeholderH = placeholderLongEdge * Math.min(1, 1 / aspect);
 
     rt.slots.forEach((slot, i) => {
       let asset = pool[assetIndexForSlot(i, pool.length, repeat)];
       if (!asset && pool.length > 0) asset = pool[i % pool.length];
+      const slotAspect = slotAspectFor(asset);
+      const placeholderW = placeholderLongEdge * Math.min(1, slotAspect);
+      const placeholderH = placeholderLongEdge * Math.min(1, 1 / slotAspect);
       const hasUrl = Boolean(asset && asset.url && asset.url.trim().length > 0);
       const binding = (asset && hasUrl)
-        ? `${asset.id}|${cropKey(asset.url, aspect, asset.crop)}`
-        : `placeholder|${i}`;
+        ? `${asset.id}|${cropKey(asset.url, slotAspect, asset.crop)}`
+        : `placeholder|${i}|${slotAspect.toFixed(4)}`;
       const bindingChanged = slot.bindKey !== binding;
       slot.bindKey = binding;
       slot.assetId = asset?.id;
@@ -1166,7 +1174,7 @@ export class SceneRenderer3D implements IRenderer {
         const { url, crop } = asset;
         const frozen = this.exportVideoFrames.get(url);
         if (frozen) {
-          const { tex, fw, fh } = this.croppedView(url, frozen.texture, aspect, crop);
+          const { tex, fw, fh } = this.croppedView(url, frozen.texture, slotAspect, crop);
           slot.front.material.map = tex;
           slot.front.material.emissiveMap = tex;
           slot.front.material.needsUpdate = true;
@@ -1182,8 +1190,8 @@ export class SceneRenderer3D implements IRenderer {
           if (slot.bindKey !== binding) return;
           const vw = v.videoWidth, vh = v.videoHeight;
           if (!vw || !vh || !this.ready) return;
-          const { fx, fy, fw, fh } = coverCrop(vw, vh, aspect, crop);
-          const key = cropKey(url, aspect, crop);
+          const { fx, fy, fw, fh } = coverCrop(vw, vh, slotAspect, crop);
+          const key = cropKey(url, slotAspect, crop);
           let tex = this.croppedCache.get(key);
           if (!tex) {
             const vt = new THREE.VideoTexture(v);
@@ -1206,7 +1214,7 @@ export class SceneRenderer3D implements IRenderer {
         const { url, crop } = asset;
         const applyCropped = (base: THREE.Texture) => {
           if (slot.bindKey !== binding) return;
-          const { tex, fw, fh } = this.croppedView(url, base, aspect, crop);
+          const { tex, fw, fh } = this.croppedView(url, base, slotAspect, crop);
           slot.front.material.map = tex;
           slot.front.material.emissiveMap = tex;
           slot.front.material.needsUpdate = true;
