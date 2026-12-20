@@ -59,9 +59,49 @@ export function KeyframeChannelRow({
       <div
         className="tl-sublane-track cursor-pointer"
         onClick={onTrackClick}
-        title="Click to move playhead to this frame"
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest('.tl-kf-node')) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          if (rect.width <= 0) return;
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const targetF = Math.round(ratio * Math.max(1, totalFrames - 1));
+          onAddKeyframe(trackId, prop, targetF, currentValue);
+        }}
+        title="Click to scrub · Double-click to add keyframe"
       >
         <div className="tl-sublane-line pointer-events-none" />
+
+        {keyframes.length > 1 && keyframes.slice(0, -1).map((kf, idx) => {
+          const next = keyframes[idx + 1];
+          const p1 = Math.max(0, Math.min(100, (kf.frame / Math.max(1, totalFrames - 1)) * 100));
+          const p2 = Math.max(0, Math.min(100, (next.frame / Math.max(1, totalFrames - 1)) * 100));
+          const span = Math.max(0, p2 - p1);
+          const easeTag = (kf.easing ?? 'easeInOut') === 'easeInOut' ? 'io' : (kf.easing ?? 'easeInOut').slice(0, 3);
+          return (
+            <div
+              key={`seg-${kf.id}-${next.id}`}
+              className="pointer-events-none"
+              style={{
+                position: 'absolute',
+                left: `${p1}%`,
+                width: `${span}%`,
+                top: '50%',
+                height: 2,
+                marginTop: -1,
+                background: 'color-mix(in srgb, var(--accent) 45%, transparent)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {span > 6 && (
+                <span style={{ fontSize: 8, opacity: 0.75, background: 'var(--card)', padding: '0 2px', borderRadius: 2 }}>
+                  {easeTag}
+                </span>
+              )}
+            </div>
+          );
+        })}
 
         {keyframes.map((kf) => {
           const pct = Math.max(0, Math.min(100, (kf.frame / Math.max(1, totalFrames - 1)) * 100));

@@ -122,6 +122,35 @@ export default function TrackInspector() {
 
       <div className="hairline" />
 
+      <CollapsibleSection title="Layer transform" defaultOpen={track.kind === 'image'}>
+        <ControlRow
+          def={{ key: '_posX', label: 'Position X', type: 'slider', min: -800, max: 800, step: 1, default: 0, unit: 'px' }}
+          propertyKey="transform.x"
+          value={track.transform.x}
+          onChange={(v) => patch({ transform: { ...track.transform, x: Number(v) } })}
+        />
+        <ControlRow
+          def={{ key: '_posY', label: 'Position Y', type: 'slider', min: -800, max: 800, step: 1, default: 0, unit: 'px' }}
+          propertyKey="transform.y"
+          value={track.transform.y}
+          onChange={(v) => patch({ transform: { ...track.transform, y: Number(v) } })}
+        />
+        <ControlRow
+          def={{ key: '_sc', label: 'Scale', type: 'slider', min: 0.1, max: 3, step: 0.05, default: 1 }}
+          propertyKey="transform.scale"
+          value={track.transform.scale}
+          onChange={(v) => patch({ transform: { ...track.transform, scale: Number(v) } })}
+        />
+        <ControlRow
+          def={{ key: '_rot', label: 'Rotation', type: 'slider', min: -180, max: 180, step: 1, default: 0, unit: '°' }}
+          propertyKey="transform.rotation"
+          value={track.transform.rotation}
+          onChange={(v) => patch({ transform: { ...track.transform, rotation: Number(v) } })}
+        />
+      </CollapsibleSection>
+
+      <div className="hairline" />
+
       <CollapsibleSection
         title="Morph & Sequence"
         defaultOpen={Boolean(track.morphTo?.targetTrackId)}

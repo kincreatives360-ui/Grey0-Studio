@@ -13,6 +13,7 @@ import CollapsibleSection from './CollapsibleSection';
 import RotationBall from './RotationBall';
 import SurfaceMaterialSection from './SurfaceMaterialSection';
 import AppDropdown from './AppDropdown';
+import { uploadProjectMedia, cancelProjectMediaUpload } from '@/lib/uploadMedia';
 
 function resolveSection(def: ControlDef): 'Layout' | 'Motion' | 'Depth' | 'Finish' {
   if (def.section) return def.section;
@@ -107,7 +108,11 @@ export default function ScenePanel() {
 
   const addTrack = useSceneStore((s) => s.addTrack);
   const addHeadingTrack = useSceneStore((s) => s.addHeadingTrack);
+  const addImageTrack = useSceneStore((s) => s.addImageTrack);
   const addAdjustmentTrack = useSceneStore((s) => s.addAdjustmentTrack);
+  const patchTrack = useSceneStore((s) => s.patchTrack);
+  const renameTrack = useSceneStore((s) => s.renameTrack);
+  const removeTrack = useSceneStore((s) => s.removeTrack);
 
   if (trackCount === 0) {
     return (
@@ -118,6 +123,9 @@ export default function ScenePanel() {
         <div className="flex flex-col gap-1.5">
           <button type="button" className="btn full" onClick={() => addTrack(activeTemplateId)}>
             + Add Motion Layer
+          </button>
+          <button type="button" className="btn full" onClick={() => addImageTrack()}>
+            + Add Image Layer
           </button>
           <button type="button" className="btn full" onClick={() => addHeadingTrack()}>
             + Add Heading Layer
@@ -156,6 +164,92 @@ export default function ScenePanel() {
         </CollapsibleSection>
         <div className="hairline" />
         <TrackInspector />
+      </>
+    );
+  }
+
+  if (activeTrack?.kind === 'image') {
+    const patchImg = (p: Parameters<typeof patchTrack>[1]) => patchTrack(activeTrack.id, p);
+    return (
+      <>
+        <CollapsibleSection
+          title="Image Layer"
+          defaultOpen
+          headerAction={
+            <input
+              className="badge trk-name"
+              value={activeTrack.name}
+              onChange={(e) => renameTrack(activeTrack.id, e.target.value)}
+              aria-label="Layer name"
+              onClick={(e) => e.stopPropagation()}
+            />
+          }
+        >
+          <div className="ctl-row">
+            <label className="ctl-label">Image</label>
+            <div className="flex items-center gap-1.5 flex-1 justify-end">
+              <label className="upload">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void uploadProjectMedia(f, (imageUrl) => patchImg({ imageUrl }), `image-layer-${activeTrack.id}`);
+                  }}
+                />
+                <span>{activeTrack.imageUrl ? 'Replace…' : 'Upload…'}</span>
+              </label>
+              {activeTrack.imageUrl && (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  title="Clear image"
+                  onClick={() => {
+                    cancelProjectMediaUpload(`image-layer-${activeTrack.id}`);
+                    patchImg({ imageUrl: null });
+                  }}
+                  style={{ width: 26, height: 26, padding: 0 }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="ctl-row">
+            <label className="ctl-label">Fit</label>
+            <div className="segmented">
+              {(['contain', 'fit', 'fill'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`seg ${(activeTrack.imageFit ?? 'contain') === m ? 'active' : ''}`}
+                  onClick={() => patchImg({ imageFit: m })}
+                >
+                  {m === 'contain' ? 'Contain' : m === 'fit' ? 'Cover' : 'Fill'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <ControlRow
+            def={{ key: '_imgCorner', label: 'Corner Radius', type: 'slider', min: 0, max: 50, step: 1, default: 0, unit: '%' }}
+            propertyKey="cornerRadius"
+            value={activeTrack.cornerRadius ?? 0}
+            onChange={(v) => patchImg({ cornerRadius: Number(v) })}
+          />
+          <button
+            type="button"
+            className="btn full"
+            style={{ color: '#ef4444', marginTop: 4 }}
+            onClick={() => removeTrack(activeTrack.id)}
+          >
+            Remove Image Layer
+          </button>
+        </CollapsibleSection>
+        <div className="hairline" />
+        <TrackInspector />
+        <div className="hairline" />
+        <TransitionsInspector />
       </>
     );
   }

@@ -17,6 +17,7 @@ DEFAULT_MORPH_SPEC,
 DEFAULT_TRACK_TRANSFORM,
 TRACK_END,
 makeAdjustmentTrack,
+makeImageTrack,
 type MotionTrack,
 addOrUpdateKeyframe,
 removeKeyframeById,
@@ -392,6 +393,16 @@ export const useSceneStore = create<SceneState>((set, get) => {
     set((s) => {
       const n = s.tracks.filter((t) => t.kind === 'adjustment').length + 1;
       const track = makeAdjustmentTrack(name ?? `Adjustment ${n}`, {
+        outFrame: Math.max(1, Math.round(s.duration * s.fps)),
+      });
+      return projectActive([...s.tracks, track], track.id);
+    }),
+
+  addImageTrack: (imageUrl, name) =>
+    set((s) => {
+      const n = s.tracks.filter((t) => t.kind === 'image').length + 1;
+      const track = makeImageTrack(name ?? `Image ${n}`, {
+        imageUrl: imageUrl ?? null,
         outFrame: Math.max(1, Math.round(s.duration * s.fps)),
       });
       return projectActive([...s.tracks, track], track.id);
@@ -880,7 +891,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
       // never throws and a catch would validate nothing. A stale id would then
       // silently animate as Runway under the wrong name.
       const tracks = rawTracks
-        .filter((t) => t.kind === 'text' || t.kind === 'adjustment' || (typeof t.templateId === 'string' && t.templateId in templates))
+        .filter((t) => t.kind === 'text' || t.kind === 'adjustment' || t.kind === 'image' || (typeof t.templateId === 'string' && t.templateId in templates))
         .map((t) => {
           if (t.kind === 'text') {
             return {
@@ -893,6 +904,14 @@ export const useSceneStore = create<SceneState>((set, get) => {
           if (t.kind === 'adjustment') {
             return {
               ...makeAdjustmentTrack(t.name || 'Adjustment', t),
+              ...t,
+              id: t.id || nid('track'),
+              transform: { ...DEFAULT_TRACK_TRANSFORM, ...(t.transform ?? {}) },
+            };
+          }
+          if (t.kind === 'image') {
+            return {
+              ...makeImageTrack(t.name || 'Image', t),
               ...t,
               id: t.id || nid('track'),
               transform: { ...DEFAULT_TRACK_TRANSFORM, ...(t.transform ?? {}) },
@@ -1446,14 +1465,14 @@ export const useSceneStore = create<SceneState>((set, get) => {
       });
     }),
 
-  setKeyframeEasing: (trackId, property, keyframeId, easing) =>
+  setKeyframeEasing: (trackId, property, keyframeId, easing, bezier) =>
     set((s) => {
       const track = s.tracks.find((t) => t.id === trackId);
       if (!track || !track.keyframes) return s;
       const channel = track.keyframes[property];
       if (!channel) return s;
       const updatedChannel = channel.map((k) =>
-        k.id === keyframeId ? { ...k, easing } : k
+        k.id === keyframeId ? { ...k, easing, ...(bezier ? { bezier } : {}) } : k
       );
       return withTrack(s, trackId, {
         keyframes: { ...track.keyframes, [property]: updatedChannel },

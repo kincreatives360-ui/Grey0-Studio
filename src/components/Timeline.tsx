@@ -106,6 +106,7 @@ export default function Timeline({
   const audioUrl = useSceneStore((s) => s.audioUrl);
   const addTrack = useSceneStore((s) => s.addTrack);
   const addHeadingTrack = useSceneStore((s) => s.addHeadingTrack);
+  const addImageTrack = useSceneStore((s) => s.addImageTrack);
   const setSelectedCardId = useSceneStore((s) => s.setSelectedCardId);
   const addAdjustmentTrack = useSceneStore((s) => s.addAdjustmentTrack);
   const reorderTracks = useSceneStore((s) => s.reorderTracks);
@@ -519,6 +520,7 @@ export default function Timeline({
               <summary className="tl-kf-action-btn" aria-label="Layer and keyframe actions"><Plus size={14} /> Actions</summary>
               <div className="tl-add-layer-options">
                 <button type="button" onClick={(e) => { addTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add motion layer</button>
+                <button type="button" onClick={(e) => { addImageTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add image layer</button>
                 <button type="button" onClick={(e) => { addHeadingTrack(); const id = useSceneStore.getState().activeTrackId; if (id) setSelectedCardId('text_' + id); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add text layer</button>
                 <button type="button" onClick={(e) => { addAdjustmentTrack(); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Add adjustment layer</button>
                 <button type="button" disabled={!activeTrackId} onClick={(e) => { if (activeTrackId) splitTrackAtFrame(activeTrackId, frame); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Split active layer</button>

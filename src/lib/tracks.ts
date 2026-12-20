@@ -158,7 +158,7 @@ export const BLEND_MODE_LABEL_MAP: Record<BlendMode, string> = Object.fromEntrie
   BLEND_MODE_GROUPS.flatMap((g) => g.options.map((m) => [m.value, m.label]))
 ) as Record<BlendMode, string>;
 
-export type TrackKind = 'media' | 'text' | 'adjustment';
+export type TrackKind = 'media' | 'text' | 'adjustment' | 'image';
 
 export interface TrackMask {
   enabled: boolean;
@@ -380,6 +380,11 @@ export interface MotionTrack {
   style?: 'Light' | 'Regular' | 'Medium' | 'Bold';
   align?: 'left' | 'center' | 'right';
   kinetic?: KineticSettings;
+
+  // Image layer specific properties (when kind === 'image')
+  imageUrl?: string | null;
+  imageFit?: 'fit' | 'fill' | 'contain';
+  cornerRadius?: number;
 }
 
 export const DEFAULT_TRACK_TRANSFORM: TrackTransform = { x: 0, y: 0, scale: 1, rotation: 0 };
@@ -405,6 +410,34 @@ export function makeAdjustmentTrack(name = 'Adjustment', patch: Partial<MotionTr
     timeScale: 1,
     fade: 0,
     transform: { ...DEFAULT_TRACK_TRANSFORM },
+    ...patch,
+  };
+}
+
+export function makeImageTrack(name = 'Image', patch: Partial<MotionTrack> = {}): MotionTrack {
+  const id = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? `trk_${crypto.randomUUID().slice(0, 8)}`
+    : `trk_${Math.random().toString(36).slice(2, 9)}`;
+  return {
+    id,
+    name,
+    kind: 'image',
+    templateId: '',
+    values: {},
+    easing: { id: 'linear' },
+    assetIds: [],
+    visible: true,
+    opacity: 1,
+    blend: 'normal',
+    inFrame: 0,
+    outFrame: 240,
+    offset: 0,
+    timeScale: 1,
+    fade: 0,
+    transform: { ...DEFAULT_TRACK_TRANSFORM },
+    imageUrl: null,
+    imageFit: 'contain',
+    cornerRadius: 0,
     ...patch,
   };
 }

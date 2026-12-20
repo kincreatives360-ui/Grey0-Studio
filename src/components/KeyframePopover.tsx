@@ -84,6 +84,14 @@ export default function KeyframePopover({
         return <path d="M 2 18 C 12 18 14 -4 22 2" stroke="currentColor" strokeWidth="1.5" fill="none" />;
       case 'anticipate':
         return <path d="M 2 18 C 6 22 10 20 22 2" stroke="currentColor" strokeWidth="1.5" fill="none" />;
+      case 'bezier': {
+        const b = kf.bezier ?? [0.25, 0.1, 0.25, 1];
+        const x1 = 2 + b[0] * 20;
+        const y1 = 18 - b[1] * 16;
+        const x2 = 2 + b[2] * 20;
+        const y2 = 18 - b[3] * 16;
+        return <path d={`M 2 18 C ${x1.toFixed(1)} ${y1.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)} 22 2`} stroke="currentColor" strokeWidth="1.5" fill="none" />;
+      }
       case 'step':
         return <path d="M 2 18 L 12 18 L 12 2 L 22 2" stroke="currentColor" strokeWidth="1.5" fill="none" />;
       default:
@@ -262,7 +270,13 @@ export default function KeyframePopover({
                     type="button"
                     className={`kf-easing-card ${isActive ? 'is-active' : ''}`}
                     onClick={() => {
-                      setKeyframeEasing(trackId, property, keyframeId, preset.id as KeyframeEasing);
+                      setKeyframeEasing(
+                        trackId,
+                        property,
+                        keyframeId,
+                        preset.id as KeyframeEasing,
+                        preset.id === 'bezier' ? (kf.bezier ?? [0.25, 0.1, 0.25, 1]) : undefined,
+                      );
                     }}
                     title={`${preset.label}: ${preset.description}`}
                   >
@@ -274,6 +288,48 @@ export default function KeyframePopover({
                 );
               })}
             </div>
+
+            {(kf.easing || 'easeInOut') === 'bezier' && (() => {
+              const b = kf.bezier ?? [0.25, 0.1, 0.25, 1];
+              const updateB = (idx: 0 | 1 | 2 | 3, val: number) => {
+                const next: [number, number, number, number] = [b[0], b[1], b[2], b[3]];
+                next[idx] = Number.isFinite(val) ? val : next[idx];
+                setKeyframeEasing(trackId, property, keyframeId, 'bezier', next);
+              };
+              return (
+                <div className="mt-2 pt-2 border-t border-white/10 grid grid-cols-2 gap-1.5 text-[11px]">
+                  {(['x1', 'y1', 'x2', 'y2'] as const).map((lbl, idx) => (
+                    <label key={lbl} className="flex items-center justify-between gap-1">
+                      <span className="opacity-70 font-mono">{lbl}</span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min={idx % 2 === 0 ? 0 : -1}
+                        max={idx % 2 === 0 ? 1 : 2}
+                        value={Number(b[idx].toFixed(2))}
+                        onChange={(e) => updateB(idx as 0 | 1 | 2 | 3, Number(e.target.value))}
+                        className="kf-num-field w-14 text-right px-1"
+                      />
+                    </label>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {channel.length > 1 && (
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  className="link-btn text-[11px]"
+                  onClick={() => {
+                    const e = (kf.easing || 'easeInOut') as KeyframeEasing;
+                    channel.forEach((item) => setKeyframeEasing(trackId, property, item.id, e, kf.bezier));
+                  }}
+                >
+                  Apply easing to all in channel
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

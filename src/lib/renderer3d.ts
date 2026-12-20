@@ -995,7 +995,25 @@ export class SceneRenderer3D implements IRenderer {
           rt.r3fManaged = false;
         }
         this.syncTextTrack(track, rt, s);
-      } else {
+      } else if (track.kind === 'image') {
+        if (rt.slots.length > 0) {
+          rt.slots.forEach((slot) => {
+            rt!.group.remove(slot.root);
+            if (!rt!.r3fManaged) {
+              slot.front.material.dispose();
+              slot.back.material.dispose();
+              slot.body.material.dispose();
+            }
+            this.disposeSlotCaption(slot);
+            this.disposeSlotUnwoven(slot);
+            this.disposeSlotCloth(slot); this.disposeSlotPaper(slot); this.disposeSlotMaterials(slot);
+          });
+          rt.slots = [];
+          rt.countSig = -1;
+          rt.assetSig = '';
+        }
+        this.syncImageTrack(track, rt, s);
+      } else if (track.kind !== 'adjustment') {
         this.disposeTextTrack(rt);
         this.applyStudioLighting(rt, s.studioLighting || 'softbox');
         if (s.background && (s.background.source === 'color' || s.background.gradient)) {
@@ -1733,6 +1751,8 @@ export class SceneRenderer3D implements IRenderer {
       if (runtime) {
         if (motionTrack.kind === 'text') {
           this.updateTextTrackState(motionTrack, runtime, frame, sceneTotal, s);
+        } else if (motionTrack.kind === 'image') {
+          this.updateImageTrackState(motionTrack, runtime, frame, sceneTotal, s);
         } else {
           this.updateTrackState(motionTrack, runtime, frame, sceneTotal, s);
         }
@@ -2304,7 +2324,7 @@ export class SceneRenderer3D implements IRenderer {
     const time = resolveTrackTime(track, frame, sceneTotal);
     rt.active = time.active;
     rt.group.visible = time.active;
-    if (!time.active) return;
+    if (!time.active || track.kind === 'adjustment') return;
     const template = getTemplate(track.templateId);
     const count = rt.slots.length;
     const ease = resolveEasing(track.easing);
@@ -2631,6 +2651,113 @@ export class SceneRenderer3D implements IRenderer {
     rt.kineticTextBounds = undefined;
   }
 
+  private syncImageTrack(track: MotionTrack, rt: TrackRT3D, s: SceneState) {
+    const url = track.imageUrl ?? '';
+    const corner = track.cornerRadius ?? 0;
+    const fit = track.imageFit ?? 'contain';
+    const sig = `img|${url}|${fit}|${corner}`;
+    if (!rt.textMesh) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      rt.group.add(mesh);
+      rt.textMesh = mesh;
+      rt.textCanvas = canvas;
+      rt.textTexture = tex;
+      rt.textContentBounds = { width: 480, height: 480 };
+    }
+    if (rt.textSig === sig) return;
+    rt.textSig = sig;
+    const canvas = rt.textCanvas!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    if (!url) {
+      canvas.width = 480;
+      canvas.height = 480;
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(0, 0, 480, 480);
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, 476, 476);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = '600 28px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Image', 240, 240);
+      rt.textContentBounds = { width: 480, height: 480 };
+      rt.textTexture!.needsUpdate = true;
+      return;
+    }
+    loadImage(url).then((img) => {
+      if (!img || !this.ready || rt.textSig !== sig || !rt.textCanvas || !rt.textTexture) return;
+      const boxW = fit === 'fill' || fit === 'fit' ? s.width : Math.min(s.width * 0.7, 560);
+      const boxH = fit === 'fill' || fit === 'fit' ? s.height : Math.min(s.height * 0.7, 560);
+      let w = boxW;
+      let h = boxH;
+      if (fit === 'contain') {
+        const sc = Math.min(boxW / Math.max(1, img.width), boxH / Math.max(1, img.height));
+        w = Math.max(2, Math.round(img.width * sc));
+        h = Math.max(2, Math.round(img.height * sc));
+      } else if (fit === 'fit') {
+        const sc = Math.max(s.width / Math.max(1, img.width), s.height / Math.max(1, img.height));
+        w = Math.max(2, Math.round(img.width * sc));
+        h = Math.max(2, Math.round(img.height * sc));
+      }
+      rt.textCanvas.width = w;
+      rt.textCanvas.height = h;
+      const g = rt.textCanvas.getContext('2d');
+      if (!g) return;
+      g.clearRect(0, 0, w, h);
+      const r = (corner / 100) * Math.min(w, h);
+      if (r > 0.5) {
+        g.save();
+        g.beginPath();
+        g.roundRect(0, 0, w, h, r);
+        g.clip();
+        g.drawImage(img, 0, 0, w, h);
+        g.restore();
+      } else {
+        g.drawImage(img, 0, 0, w, h);
+      }
+      rt.textContentBounds = { width: w, height: h };
+      rt.textTexture.needsUpdate = true;
+      this.onDirty?.();
+    }).catch(() => {});
+  }
+
+  private updateImageTrackState(track: MotionTrack, rt: TrackRT3D, frame: number, sceneTotal: number, s: SceneState) {
+    const time = resolveTrackTime(track, frame, sceneTotal);
+    rt.active = time.active;
+    rt.group.visible = time.active;
+    if (!time.active || !rt.textMesh) return;
+    const kfState = resolveTrackKeyframeState(track, frame, sceneTotal);
+    const corner = kfState.cornerRadius ?? track.cornerRadius ?? 0;
+    if (Math.abs(corner - (track.cornerRadius ?? 0)) > 0.5) {
+      this.syncImageTrack({ ...track, cornerRadius: corner }, rt, s);
+    }
+    const layerAlpha = clamp(kfState.opacity, 0, 1) * time.envelope;
+    rt.opacity = layerAlpha;
+    rt.blend = track.blend;
+    rt.group.position.set(kfState.transform.x, -kfState.transform.y, 0);
+    rt.group.scale.setScalar(kfState.transform.scale);
+    rt.group.rotation.set(0, 0, -(kfState.transform.rotation * Math.PI) / 180);
+    const bounds = rt.textContentBounds ?? { width: 480, height: 480 };
+    rt.textMesh.scale.set(bounds.width, bounds.height, 1);
+    const mat = rt.textMesh.material as THREE.MeshBasicMaterial;
+    mat.opacity = 1;
+    rt.textMesh.visible = layerAlpha > 0.001;
+  }
+
   private syncTextTrack(track: MotionTrack, rt: TrackRT3D, _s: SceneState) {
     if (!rt.textCanvas) {
       rt.textCanvas = document.createElement('canvas');
@@ -2707,7 +2834,7 @@ export class SceneRenderer3D implements IRenderer {
     const time = resolveTrackTime(track, frame, sceneTotal);
     rt.active = time.active;
     rt.group.visible = time.active;
-    if (!time.active) return;
+    if (!time.active || track.kind === 'adjustment') return;
 
     const kfState = resolveTrackKeyframeState(track, frame, sceneTotal);
 
@@ -2731,7 +2858,7 @@ export class SceneRenderer3D implements IRenderer {
     const fontFamily = track.font ? (track.font.includes(' ') && !track.font.includes('"') ? `"${track.font}", sans-serif` : `${track.font}, sans-serif`) : 'Inter, sans-serif';
     const colorHex = '#' + (kfState.color || track.color || 'ffffff').replace(/^#/, '');
     const fontSize = kfState.fontSize ?? track.fontSize ?? 48;
-    const lineHeightPct = track.lineHeight ?? 120;
+    const lineHeightPct = kfState.lineHeight ?? track.lineHeight ?? 120;
     const lineHeightPx = Math.round(fontSize * (lineHeightPct / 100));
     const align = track.align ?? 'center';
 
@@ -2811,7 +2938,8 @@ export class SceneRenderer3D implements IRenderer {
         }
       }
     } else {
-      const kineticLayoutSig = `${track.text ?? 'Heading'}|${mode}|${track.font ?? 'Inter'}|${track.style ?? 'Bold'}|${fontSize}|${lineHeightPct}|${align}`;
+      const kineticOrder = kinetic.order ?? 'ltr';
+      const kineticLayoutSig = `${track.text ?? 'Heading'}|${mode}|${kineticOrder}|${track.font ?? 'Inter'}|${track.style ?? 'Bold'}|${fontSize}|${lineHeightPct}|${align}`;
       if (rt.textSig !== kineticLayoutSig || !rt.kineticUnits) {
         rt.textSig = kineticLayoutSig;
         const layout = layoutKineticUnits(
@@ -3397,7 +3525,7 @@ export class SceneRenderer3D implements IRenderer {
 
       this.raycaster.setFromCamera(pointer, rt.camera);
 
-      if (track.kind === 'text') {
+      if (track.kind === 'text' || track.kind === 'image') {
         if (!rt.textMesh || !rt.textMesh.visible) continue;
         const intersects = this.raycaster.intersectObject(rt.textMesh, false);
         if (intersects.length > 0) {
@@ -3408,8 +3536,8 @@ export class SceneRenderer3D implements IRenderer {
               bounds: {
                 trackId: track.id,
                 slotIndex: 0,
-                assetId: `text_${track.id}`,
-                assetName: track.text || track.name || 'Text Layer',
+                assetId: track.kind === 'image' ? `image_${track.id}` : `text_${track.id}`,
+                assetName: track.kind === 'image' ? (track.name || 'Image') : (track.text || track.name || 'Text Layer'),
                 cx: this.width / 2 + track.transform.x,
                 cy: this.height / 2 + track.transform.y,
                 width: (rt.textContentBounds?.width ?? 200) * track.transform.scale,

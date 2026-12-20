@@ -29,9 +29,9 @@ export function resolveInspectorTab({
   activeTrackKind,
 }: {
   selectedCardId: string | null;
-  activeTrackKind: 'motion' | 'text' | 'adjustment' | 'media' | null;
+  activeTrackKind: 'motion' | 'text' | 'adjustment' | 'media' | 'image' | null;
 }): InspectorTab {
-  if (selectedCardId && !selectedCardId.startsWith('text_')) return 'media';
+  if (selectedCardId && !selectedCardId.startsWith('text_') && !selectedCardId.startsWith('image_')) return 'media';
   if (activeTrackKind === 'media') return 'media';
   if (activeTrackKind === 'adjustment') return 'style';
   return 'motion';

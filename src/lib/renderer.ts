@@ -397,9 +397,77 @@ export class SceneRenderer {
           rt.kineticContainer = undefined;
         }
         rt.kineticSig = undefined;
-        this.syncTrackSlots(track, rt, s);
+        if (track.kind === 'image') {
+          this.syncImageTrackSlot(track, rt);
+        } else if (track.kind !== 'adjustment') {
+          this.syncTrackSlots(track, rt, s);
+        }
       }
     });
+  }
+
+  private syncImageTrackSlot(track: MotionTrack, rt: TrackRT) {
+    const url = track.imageUrl ?? '';
+    const sig = `img|${url}`;
+    if (rt.countSig === 1 && rt.assetSig === sig && rt.slots.length === 1) return;
+    rt.countSig = 1;
+    rt.assetSig = sig;
+    while (rt.slots.length > 1) {
+      const slot = rt.slots.pop()!;
+      slot.captionText?.destroy();
+      slot.mesh?.destroy({ children: true });
+      slot.sprite.destroy({ children: true });
+    }
+    if (rt.slots.length === 0) {
+      const sprite = new PIXI.Sprite(this.placeholder);
+      sprite.anchor.set(0.5);
+      const mask = new PIXI.Graphics();
+      sprite.addChild(mask);
+      sprite.mask = mask;
+      const label = new PIXI.Text({
+        text: 'Image',
+        style: { fill: PLACEHOLDER_LABEL, fontSize: 42, fontWeight: '600', fontFamily: 'Inter, system-ui, sans-serif' },
+      });
+      label.anchor.set(0.5);
+      sprite.addChild(label);
+      rt.container.addChild(sprite);
+      rt.slots.push({
+        sprite,
+        mask,
+        label,
+        texW: 480,
+        texH: 480,
+        maskKey: '',
+        bindKey: '',
+        baseTint: 0xffffff,
+        tapered: false,
+        taperKey: '',
+      });
+    }
+    const slot = rt.slots[0];
+    slot.bindKey = sig;
+    if (!url) {
+      slot.sprite.texture = this.placeholder;
+      slot.baseTint = PLACEHOLDER_FILL;
+      slot.sprite.tint = PLACEHOLDER_FILL;
+      slot.label.text = 'Image';
+      slot.label.visible = true;
+      slot.texW = 480;
+      slot.texH = 480;
+      slot.maskKey = '';
+      return;
+    }
+    slot.baseTint = 0xffffff;
+    slot.sprite.tint = 0xffffff;
+    this.loadTexture(url).then((tex) => {
+      if (!tex || slot.sprite.destroyed || slot.bindKey !== sig) return;
+      slot.sprite.texture = tex;
+      slot.label.visible = false;
+      slot.texW = tex.width;
+      slot.texH = tex.height;
+      slot.maskKey = '';
+      this.onDirty?.();
+    }).catch(() => {});
   }
 
   // Rebuild one track's sprite pool to match its count; slot i binds to the
@@ -1097,7 +1165,7 @@ export class SceneRenderer {
         const fontFamily = track.font ? (track.font.includes(' ') && !track.font.includes('"') ? `"${track.font}", sans-serif` : `${track.font}, sans-serif`) : 'Inter, sans-serif';
         const colorHex = '#' + (kfState.color || track.color || 'ffffff').replace(/^#/, '');
         const fontSize = kfState.fontSize ?? track.fontSize ?? 48;
-        const lineHeightPct = track.lineHeight ?? 120;
+        const lineHeightPct = kfState.lineHeight ?? track.lineHeight ?? 120;
         const lineHeightPx = Math.round(fontSize * (lineHeightPct / 100));
         const align = track.align ?? 'center';
 
@@ -1699,12 +1767,12 @@ export class SceneRenderer {
           }
         }
 
-        const trackRotRad = ((track.transform.rotation ?? 0) * Math.PI) / 180;
-        const trackScale = track.transform.scale ?? 1;
+        const trackRotRad = ((kfState.transform.rotation ?? 0) * Math.PI) / 180;
+        const trackScale = kfState.transform.scale ?? 1;
         const finalW = Math.max(80, textW) * trackScale;
         const finalH = Math.max(40, textH) * trackScale;
-        const worldX = s.width / 2 + track.transform.x;
-        const worldY = s.height / 2 + track.transform.y;
+        const worldX = s.width / 2 + kfState.transform.x;
+        const worldY = s.height / 2 + kfState.transform.y;
 
         if (rt.container.alpha > 0.05) {
           this.cardSlotBoundsList.push({
@@ -1723,6 +1791,52 @@ export class SceneRenderer {
         }
         return;
       }
+
+      if (track.kind === 'image') {
+        const slot = rt.slots[0];
+        if (!slot) return;
+        const fit = track.imageFit ?? 'contain';
+        const boxW = Math.min(s.width * 0.7, 560);
+        const boxH = Math.min(s.height * 0.7, 560);
+        let scaleX = 1;
+        let scaleY = 1;
+        if (fit === 'fill') {
+          scaleX = s.width / Math.max(1, slot.texW);
+          scaleY = s.height / Math.max(1, slot.texH);
+        } else if (fit === 'fit') {
+          const sc = Math.max(s.width / Math.max(1, slot.texW), s.height / Math.max(1, slot.texH));
+          scaleX = sc;
+          scaleY = sc;
+        } else {
+          const sc = Math.min(boxW / Math.max(1, slot.texW), boxH / Math.max(1, slot.texH));
+          scaleX = sc;
+          scaleY = sc;
+        }
+        slot.sprite.position.set(0, 0);
+        slot.sprite.scale.set(scaleX, scaleY);
+        slot.sprite.rotation = 0;
+        slot.sprite.alpha = 1;
+        this.applyMask(slot, kfState.cornerRadius ?? track.cornerRadius ?? 0, true, null);
+        if (rt.container.alpha > 0.05) {
+          const trackScale = kfState.transform.scale ?? 1;
+          this.cardSlotBoundsList.push({
+            trackId: track.id,
+            slotIndex: 0,
+            assetId: `image_${track.id}`,
+            assetName: track.name || 'Image',
+            cx: s.width / 2 + kfState.transform.x,
+            cy: s.height / 2 + kfState.transform.y,
+            width: Math.max(40, slot.texW * scaleX * trackScale),
+            height: Math.max(40, slot.texH * scaleY * trackScale),
+            rotation: ((kfState.transform.rotation ?? 0) * Math.PI) / 180,
+            depth: order * 1e6 + 500000,
+            alpha: rt.container.alpha,
+          });
+        }
+        return;
+      }
+
+      if (track.kind === 'adjustment') return;
 
       const template = getTemplate(track.templateId);
       const count = rt.slots.length;

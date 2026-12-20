@@ -139,8 +139,8 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
             max: 250,
             step: 1,
             default: 120,
-            noKeyframe: true,
           }}
+          propertyKey="lineHeight"
           value={track.lineHeight ?? 120}
           onChange={(v) => patch({ lineHeight: Number(v) })}
         />
@@ -235,6 +235,18 @@ export default function HeadingInspector({ track }: HeadingInspectorProps) {
 
       {/* Layer transform */}
       <CollapsibleSection title="Layer transform" defaultOpen={false}>
+        <ControlRow
+          def={{ key: '_posX', label: 'Position X', type: 'slider', min: -800, max: 800, step: 1, default: 0, unit: 'px' }}
+          propertyKey="transform.x"
+          value={track.transform.x}
+          onChange={(v) => patch({ transform: { ...track.transform, x: Number(v) } })}
+        />
+        <ControlRow
+          def={{ key: '_posY', label: 'Position Y', type: 'slider', min: -800, max: 800, step: 1, default: 0, unit: 'px' }}
+          propertyKey="transform.y"
+          value={track.transform.y}
+          onChange={(v) => patch({ transform: { ...track.transform, y: Number(v) } })}
+        />
         <ControlRow
           def={{ key: '_xy', label: 'Position', type: 'xypad', max: 400, default: { x: 0, y: 0 } }}
           value={{ x: track.transform.x, y: track.transform.y }}

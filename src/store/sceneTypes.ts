@@ -161,6 +161,7 @@ export interface SceneState {
   addTrack: (templateId?: string) => void;
   addHeadingTrack: (text?: string) => void;
   addAdjustmentTrack: (name?: string) => void;
+  addImageTrack: (imageUrl?: string | null, name?: string) => void;
   duplicateTrack: (id: string) => void;
   splitTrackAtFrame: (id: string, splitFrame: number) => void;
   addSideBySideTrack: (sourceId: string, templateId?: string) => void;
@@ -226,7 +227,7 @@ export interface SceneState {
   addKeyframe: (trackId: string, property: string, frame: number, value: any, easing?: KeyframeEasing) => void;
   removeKeyframe: (trackId: string, property: string, keyframeId: string) => void;
   moveKeyframe: (trackId: string, property: string, keyframeId: string, newFrame: number) => void;
-  setKeyframeEasing: (trackId: string, property: string, keyframeId: string, easing: KeyframeEasing) => void;
+  setKeyframeEasing: (trackId: string, property: string, keyframeId: string, easing: KeyframeEasing, bezier?: [number, number, number, number]) => void;
   setKeyframeValue: (trackId: string, property: string, keyframeId: string, value: any) => void;
   togglePropertyKeyframing: (trackId: string, property: string, currentValue?: any) => void;
   jumpToKeyframe: (direction: 'prev' | 'next') => void;

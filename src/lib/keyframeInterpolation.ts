@@ -57,6 +57,7 @@ export const EASING_OPTIONS: { id: KeyframeEasing; label: string; description: s
   { id: 'spring', label: 'Spring', description: 'Natural physics harmonic spring oscillation' },
   { id: 'bounce', label: 'Bounce', description: 'Elastic bounce settle effect' },
   { id: 'overshoot', label: 'Overshoot', description: 'Snaps past the value and eases back' },
+  { id: 'bezier', label: 'Bezier', description: 'Custom cubic-bezier(x1, y1, x2, y2) curve' },
   { id: 'step', label: 'Step / Hold', description: 'Holds current value until the next keyframe' },
 ];
 
@@ -243,6 +244,8 @@ export interface ResolvedTrackKeyframeState {
   };
   fontSize?: number;
   color?: string;
+  lineHeight?: number;
+  cornerRadius?: number;
   values: Record<string, any>;
 }
 
@@ -294,6 +297,16 @@ export function resolveTrackKeyframeState(
     color = evaluateColorKeyframes(kfs['color'] as unknown as Keyframe<string>[], frame, track.color);
   }
 
+  let lineHeight = track.lineHeight;
+  if (kfs?.['lineHeight']) {
+    lineHeight = evaluateNumericKeyframes(kfs['lineHeight'], frame, track.lineHeight ?? 120);
+  }
+
+  let cornerRadius = track.cornerRadius;
+  if (kfs?.['cornerRadius']) {
+    cornerRadius = evaluateNumericKeyframes(kfs['cornerRadius'], frame, track.cornerRadius ?? 0);
+  }
+
   // Template values interpolation (e.g. values.spacing, values.speed, values.fov)
   const resolvedValues: Record<string, any> = { ...track.values };
   if (kfs) {
@@ -313,6 +326,8 @@ export function resolveTrackKeyframeState(
     transform: { x, y, scale, rotation },
     fontSize,
     color,
+    lineHeight,
+    cornerRadius,
     values: resolvedValues,
   };
 }

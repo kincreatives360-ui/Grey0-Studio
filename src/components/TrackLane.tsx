@@ -5,7 +5,7 @@ import { useSceneStore } from '@/store/useSceneStore';
 import { templateList, getTemplate } from '@/templates';
 import { trackWindow, type MotionTrack, type Keyframe } from '@/lib/tracks';
 import { selectTracksLosingWebglFidelity } from './PreviewStage';
-import { ChevronRight, ChevronDown, Plus } from 'lucide-react';
+import { ChevronRight, ChevronDown, Plus, GripVertical } from 'lucide-react';
 import KeyframePopover from './KeyframePopover';
 import { KeyframeChannelRow } from './timeline/KeyframeChannelRow';
 
@@ -63,12 +63,17 @@ export default function TrackLane({
   const isExpanded = expandedTrackIds.includes(track.id);
 
   const isText = track.kind === 'text';
+  const isImage = track.kind === 'image';
   const templateMeta = useMemo(
-    () => (!isText && track.templateId ? templateList.find((t) => t.meta.id === track.templateId)?.meta : null),
-    [track.templateId, isText],
+    () => (!isText && !isImage && track.templateId ? templateList.find((t) => t.meta.id === track.templateId)?.meta : null),
+    [track.templateId, isText, isImage],
   );
-  const templateName = isText ? (track.text ? `"${track.text}"` : 'Heading') : (templateMeta?.name ?? track.templateId);
-  const isWebgl = !isText && templateMeta?.engine === 'webgl';
+  const templateName = isText
+    ? (track.text ? `"${track.text}"` : 'Heading')
+    : isImage
+      ? (track.name || 'Image')
+      : (templateMeta?.name ?? track.templateId);
+  const isWebgl = !isText && !isImage && templateMeta?.engine === 'webgl';
 
   const losingWebglFidelityIds = useSceneStore((s) => selectTracksLosingWebglFidelity(s.tracks));
   const losesFidelity = isWebgl && losingWebglFidelityIds.includes(track.id);
@@ -78,11 +83,13 @@ export default function TrackLane({
   const activeChannels = useMemo(() => {
     const keys = Object.keys(keyframes);
     const standard = isText
-      ? ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity', 'fontSize', 'color']
-      : ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity'];
+      ? ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity', 'fontSize', 'lineHeight', 'color']
+      : isImage
+        ? ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity', 'cornerRadius']
+        : ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'opacity'];
 
     const templateControls: string[] = [];
-    if (!isText && track.templateId) {
+    if (!isText && !isImage && track.templateId) {
       try {
         const tpl = getTemplate(track.templateId);
         if (tpl?.controls) {
@@ -210,6 +217,8 @@ export default function TrackLane({
     if (prop === 'transform.scale') return track.transform?.scale ?? 1;
     if (prop === 'transform.rotation') return track.transform?.rotation ?? 0;
     if (prop === 'fontSize') return track.fontSize ?? 48;
+    if (prop === 'lineHeight') return track.lineHeight ?? 120;
+    if (prop === 'cornerRadius') return track.cornerRadius ?? 0;
     if (prop === 'color') return track.color ?? '#ffffff';
     if (prop.startsWith('values.')) return track.values?.[prop.replace('values.', '')] ?? 0;
     return 0;
@@ -222,6 +231,8 @@ export default function TrackLane({
     if (prop === 'transform.rotation') return 'Rotation';
     if (prop === 'opacity') return 'Opacity';
     if (prop === 'fontSize') return 'Font Size';
+    if (prop === 'lineHeight') return 'Line Height';
+    if (prop === 'cornerRadius') return 'Corner Radius';
     if (prop === 'color') return 'Color';
     if (prop.startsWith('values.')) {
       const raw = prop.replace('values.', '');
@@ -230,14 +241,54 @@ export default function TrackLane({
     return prop;
   };
 
+  const [draggingLane, setDraggingLane] = useState(false);
+
+  const onReorderGripPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const btn = e.currentTarget;
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    setDraggingLane(true);
+    const onMove = (ev: PointerEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-track-index]');
+      if (!el) return;
+      const targetIdx = Number(el.dataset.trackIndex);
+      if (Number.isInteger(targetIdx) && targetIdx !== index) {
+        onReorder(index, targetIdx);
+      }
+    };
+    const onUp = () => {
+      setDraggingLane(false);
+      try { btn.releasePointerCapture(e.pointerId); } catch {}
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   return (
-    <div className={`tl-track-group ${active ? 'is-active-track' : ''}`}>
+    <div
+      data-track-index={index}
+      className={`tl-track-group ${active ? 'is-active-track' : ''} ${draggingLane ? 'opacity-60' : ''}`}
+    >
       {/* Main Track Lane Header / Bar */}
       <div
         className={`tl-lane tl-lane--${track.kind === 'text' ? 'text' : track.kind === 'adjustment' ? 'adjustment' : 'media'} ${active ? 'active' : ''} ${track.visible ? '' : 'hidden'}`}
         onPointerDown={() => setActiveTrack(track.id)}
       >
         <div className="tl-lane-gutter">
+          <button
+            type="button"
+            className="tl-lane-btn cursor-grab active:cursor-grabbing"
+            title="Drag to reorder layer"
+            aria-label={`Drag to reorder ${track.name}`}
+            onPointerDown={onReorderGripPointerDown}
+          >
+            <GripVertical size={12} />
+          </button>
           {/* Expand / Collapse Keyframes Sub-Lanes Toggle */}
           <button
             type="button"

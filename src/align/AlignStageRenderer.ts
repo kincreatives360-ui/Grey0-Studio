@@ -2,7 +2,10 @@ import type { CardSlotBounds, IRenderer } from '@/lib/rendererTypes';
 import { getLivePreviewScale } from '@/lib/renderer3d/helpers';
 import { useSceneStore } from '@/store/useSceneStore';
 import type { SceneState } from '@/store/sceneTypes';
-import { resolveTrackKeyframeState, resolveTrackTime, type MotionTrack } from '@/lib/tracks';
+import { DEFAULT_KINETIC_SETTINGS, applyEntrance2D, applyExit2D, resolveTrackKeyframeState, resolveTrackTime, type MotionTrack } from '@/lib/tracks';
+import { resolveEasing } from '@/lib/easing';
+import { layoutKineticUnits } from '@/lib/textLayout';
+import { applyKineticModifiers, sampleTextCharacter } from '@/lib/textCharacterAnimations';
 import { getEffect, effectDefaults } from '@/effects';
 import { passesOf, webgl2Fragment } from '@/effects/adapters/glsl';
 import { advancedRasterSize, gradientRasterMaxEdge, gradientSignature, normalizeGradientSpec, paintGradientCanvas } from '@/lib/gradient';
@@ -71,6 +74,7 @@ export class AlignStageRenderer implements IRenderer {
   private bgImageCanvas: HTMLCanvasElement | null = null;
   private logoUrl = '';
   private logoImg: HTMLImageElement | null = null;
+  private imageLayerCache = new Map<string, HTMLImageElement>();
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
     if (this.destroyed) return;
@@ -611,8 +615,8 @@ export class AlignStageRenderer implements IRenderer {
 
   private syncTextOverlay(s: SceneState, frame: number, rw: number, rh: number): boolean {
     const totalFrames = Math.max(1, Math.round(s.duration * s.fps));
-    const activeTexts = s.tracks.filter(
-      (t) => t.visible && t.kind === 'text' && resolveTrackTime(t, frame, totalFrames).active,
+    const activeHudTracks = s.tracks.filter(
+      (t) => t.visible && (t.kind === 'text' || t.kind === 'image') && resolveTrackTime(t, frame, totalFrames).active,
     );
     const hasLogo = Boolean(s.logo?.url);
     if (s.logo?.url && s.logo.url !== this.logoUrl) {
@@ -633,7 +637,7 @@ export class AlignStageRenderer implements IRenderer {
       this.logoImg = null;
     }
 
-    if (activeTexts.length === 0 && !s.safeArea && !(hasLogo && this.logoImg)) return false;
+    if (activeHudTracks.length === 0 && !s.safeArea && !(hasLogo && this.logoImg)) return false;
 
     if (!this.labelCanvas) this.labelCanvas = document.createElement('canvas');
     if (this.labelCanvas.width !== rw || this.labelCanvas.height !== rh) {
@@ -669,27 +673,241 @@ export class AlignStageRenderer implements IRenderer {
       ctx.drawImage(this.logoImg, lx, ly, lw, lh);
     }
 
-    for (const tr of activeTexts) {
+    for (const tr of activeHudTracks) {
+      const time = resolveTrackTime(tr, frame, totalFrames);
       const kf = resolveTrackKeyframeState(tr, frame, totalFrames);
+
+      if (tr.kind === 'image') {
+        const url = tr.imageUrl;
+        if (!url) continue;
+        let img = this.imageLayerCache.get(url);
+        if (!img) {
+          img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.src = url;
+          this.imageLayerCache.set(url, img);
+          img.decode().then(() => {
+            if (!this.destroyed) this.onDirty?.();
+          }).catch(() => {});
+        }
+        if (!img.complete || !img.naturalWidth || !img.naturalHeight) continue;
+
+        const fit = tr.imageFit ?? 'contain';
+        const boxW = Math.min(s.width * 0.7, 560);
+        const boxH = Math.min(s.height * 0.7, 560);
+        let drawW = boxW * sx;
+        let drawH = boxH * sy;
+        if (fit === 'fill') {
+          drawW = rw;
+          drawH = rh;
+        } else if (fit === 'fit') {
+          const sc = Math.max(rw / img.naturalWidth, rh / img.naturalHeight);
+          drawW = img.naturalWidth * sc;
+          drawH = img.naturalHeight * sc;
+        } else {
+          const sc = Math.min((boxW * sx) / img.naturalWidth, (boxH * sy) / img.naturalHeight);
+          drawW = img.naturalWidth * sc;
+          drawH = img.naturalHeight * sc;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, kf.opacity * time.envelope));
+        if (tr.blend && tr.blend !== 'normal') {
+          ctx.globalCompositeOperation = tr.blend as GlobalCompositeOperation;
+        }
+        ctx.translate(rw * 0.5 + kf.transform.x * sx, rh * 0.5 + kf.transform.y * sy);
+        ctx.rotate((kf.transform.rotation * Math.PI) / 180);
+        ctx.scale(kf.transform.scale, kf.transform.scale);
+        const corner = kf.cornerRadius ?? tr.cornerRadius ?? 0;
+        const r = (corner / 100) * Math.min(drawW, drawH);
+        if (r > 0.5) {
+          ctx.beginPath();
+          ctx.roundRect(-drawW * 0.5, -drawH * 0.5, drawW, drawH, r);
+          ctx.clip();
+        }
+        ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+        ctx.restore();
+        continue;
+      }
+
       const content = tr.text ?? '';
       if (!content.trim()) continue;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, kf.opacity));
-      ctx.translate(rw * 0.5 + kf.transform.x * sx, rh * 0.5 + kf.transform.y * sy);
-      ctx.rotate((kf.transform.rotation * Math.PI) / 180);
-      ctx.scale(kf.transform.scale, kf.transform.scale);
-      const fontSize = Math.max(12, Math.round((tr.fontSize || 56) * sy));
-      const weight = tr.style === 'Bold' ? 700 : tr.style === 'Medium' ? 500 : tr.style === 'Light' ? 300 : 400;
-      ctx.font = `${weight} ${fontSize}px ${tr.font || 'Inter, sans-serif'}`;
-      ctx.fillStyle = tr.color || '#ffffff';
-      ctx.textAlign = (tr.align || 'center') as CanvasTextAlign;
-      ctx.textBaseline = 'middle';
-      const lines = content.split('\n');
-      const lh = fontSize * ((tr.lineHeight || 120) / 100);
-      const startY = -((lines.length - 1) * lh) * 0.5;
-      for (let li = 0; li < lines.length; li++) {
-        ctx.fillText(lines[li], 0, startY + li * lh);
+
+      const kinetic = tr.kinetic ?? DEFAULT_KINETIC_SETTINGS;
+      const mode = kinetic.mode ?? 'none';
+      const fontSize = Math.max(12, Math.round((kf.fontSize ?? tr.fontSize ?? 48) * sy));
+      const weight = tr.style === 'Bold' ? '700' : tr.style === 'Medium' ? '500' : tr.style === 'Light' ? '300' : '400';
+      const fontFamily = tr.font ? (tr.font.includes(' ') && !tr.font.includes('"') ? `"${tr.font}", sans-serif` : `${tr.font}, sans-serif`) : 'Inter, sans-serif';
+      const colorHex = `#${(kf.color || tr.color || 'ffffff').replace(/^#/, '')}`;
+      const lineHeightPct = kf.lineHeight ?? tr.lineHeight ?? 120;
+      const lineHeightPx = fontSize * (lineHeightPct / 100);
+      const align = tr.align ?? 'center';
+
+      let baseX = rw * 0.5 + kf.transform.x * sx;
+      let baseY = rh * 0.5 + kf.transform.y * sy;
+      let baseScale = kf.transform.scale;
+      let baseRot = (kf.transform.rotation * Math.PI) / 180;
+      let baseAlpha = Math.max(0, Math.min(1, kf.opacity * time.envelope));
+
+      const trackDurSec = time.localTotal / Math.max(1, s.fps);
+      const trackLinSec = (time.linearFrame ?? 0) / Math.max(1, s.fps);
+      if (tr.entrance && tr.entrance.preset !== 'none') {
+        const ep = applyEntrance2D({ x: 0, y: 0, scale: baseScale, rotation: baseRot, alpha: baseAlpha, depth: 0 }, tr.entrance, 0, 1, trackLinSec, trackDurSec);
+        baseX += ep.x * sx;
+        baseY += ep.y * sy;
+        baseScale = ep.scale;
+        baseRot = ep.rotation;
+        baseAlpha = ep.alpha;
       }
+      if (tr.exit && tr.exit.preset !== 'none') {
+        const xp = applyExit2D({ x: 0, y: 0, scale: baseScale, rotation: baseRot, alpha: baseAlpha, depth: 0 }, tr.exit, 0, 1, trackLinSec, trackDurSec);
+        baseX += xp.x * sx;
+        baseY += xp.y * sy;
+        baseScale = xp.scale;
+        baseRot = xp.rotation;
+        baseAlpha = xp.alpha;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, baseAlpha));
+      if (tr.blend && tr.blend !== 'normal') {
+        ctx.globalCompositeOperation = tr.blend as GlobalCompositeOperation;
+      }
+      ctx.translate(baseX, baseY);
+      ctx.rotate(baseRot);
+      ctx.scale(baseScale, baseScale);
+      ctx.font = `${weight} ${fontSize}px ${fontFamily}`;
+      ctx.textBaseline = 'middle';
+
+      if (mode === 'none') {
+        ctx.fillStyle = colorHex;
+        ctx.textAlign = align as CanvasTextAlign;
+        const lines = content.split('\n');
+        const startY = -((lines.length - 1) * lineHeightPx) * 0.5;
+        for (let li = 0; li < lines.length; li++) {
+          ctx.fillText(lines[li], 0, startY + li * lineHeightPx);
+        }
+      } else {
+        const layout = layoutKineticUnits(
+          content,
+          mode,
+          fontFamily,
+          weight,
+          fontSize,
+          lineHeightPx,
+          align,
+          kinetic.order ?? 'ltr',
+        );
+        const delaySec = Math.max(0, kinetic.delay ?? 0);
+        const tSec = Math.max(0, trackLinSec - delaySec);
+        const stagger = Math.max(0, kinetic.stagger ?? 0.04);
+        const dur = Math.max(0.001, kinetic.duration ?? 0.5);
+        const dist = (kinetic.distance ?? 36) * sy;
+        const easingFn = resolveEasing(kinetic.easing ?? { id: 'cubicOut' });
+        const preset = kinetic.preset ?? 'fadeUp';
+        const totalUnits = layout.units.length;
+        const accentHex = `#${String(kinetic.sweepColor || '00e5ff').replace(/^#/, '')}`;
+
+        for (let i = 0; i < totalUnits; i++) {
+          const u = layout.units[i];
+          const startTime = u.timingIndex * stagger;
+          const rawProgress = (tSec - startTime) / dur;
+          const p = easingFn(Math.max(0, Math.min(1, rawProgress)));
+          const character = sampleTextCharacter({
+            preset,
+            unit: u,
+            index: i,
+            totalUnits,
+            rawProgress,
+            localTime: tSec,
+            fontSize,
+            color: colorHex,
+            accent: accentHex,
+            distance: dist,
+            easedProgress: p,
+          });
+          if (character) {
+            const mod = applyKineticModifiers(
+              {
+                x: character.x,
+                y: character.y,
+                alpha: character.alpha,
+                scaleX: character.scaleX,
+                scaleY: character.scaleY,
+                rotation: character.rotation,
+              },
+              {
+                index: i,
+                totalUnits,
+                easedP: p,
+                localTime: tSec,
+                fade: kinetic.fade,
+                tracking: kinetic.tracking,
+                skew: kinetic.skew,
+                waveAmp: kinetic.waveAmp,
+                waveSpeed: kinetic.waveSpeed,
+                loopMotion: kinetic.loopMotion,
+              },
+            );
+            if (mod.alpha <= 0.005) continue;
+            ctx.save();
+            ctx.globalAlpha *= Math.max(0, Math.min(1, mod.alpha));
+            ctx.translate(mod.x, mod.y);
+            if (mod.rotation) ctx.rotate(mod.rotation);
+            if (mod.skewX) ctx.transform(1, 0, Math.tan(mod.skewX), 1, 0, 0);
+            ctx.scale(mod.scaleX, mod.scaleY);
+            if (character.blur > 0.5 && 'filter' in ctx) ctx.filter = `blur(${character.blur.toFixed(1)}px)`;
+            ctx.fillStyle = character.color;
+            ctx.textAlign = 'center';
+            ctx.fillText(character.text, 0, 0);
+            ctx.restore();
+            continue;
+          }
+
+          let ux = u.restX;
+          let uy = u.restY;
+          let uScaleX = 1;
+          let uScaleY = 1;
+          let uAlpha = 1;
+          let uColor = colorHex;
+          if (preset === 'fadeUp') { uy += (1 - p) * dist; uAlpha = p; }
+          else if (preset === 'fadeDown') { uy -= (1 - p) * dist; uAlpha = p; }
+          else if (preset === 'popIn' || preset === 'punchPop') { const s = 0.25 + 0.75 * p; uScaleX = s; uScaleY = s; uAlpha = p; }
+          else if (preset === 'slideInLeft') { ux += (1 - p) * dist; uAlpha = p; }
+          else if (preset === 'slideInRight') { ux -= (1 - p) * dist; uAlpha = p; }
+          else if (preset === 'typewriter') { uAlpha = rawProgress >= 0 ? 1 : 0; }
+          else if (preset === 'colorSweep') { uColor = p > 0.35 && p < 0.85 ? accentHex : colorHex; }
+          else { uy += (1 - p) * dist; uAlpha = p; }
+
+          const mod = applyKineticModifiers(
+            { x: ux, y: uy, alpha: uAlpha, scaleX: uScaleX, scaleY: uScaleY, rotation: 0 },
+            {
+              index: i,
+              totalUnits,
+              easedP: p,
+              localTime: tSec,
+              fade: kinetic.fade,
+              tracking: kinetic.tracking,
+              skew: kinetic.skew,
+              waveAmp: kinetic.waveAmp,
+              waveSpeed: kinetic.waveSpeed,
+              loopMotion: kinetic.loopMotion,
+            },
+          );
+          if (mod.alpha <= 0.005 || mod.scaleX <= 0.005) continue;
+          ctx.save();
+          ctx.globalAlpha *= Math.max(0, Math.min(1, mod.alpha));
+          ctx.translate(mod.x, mod.y);
+          if (mod.rotation) ctx.rotate(mod.rotation);
+          if (mod.skewX) ctx.transform(1, 0, Math.tan(mod.skewX), 1, 0, 0);
+          ctx.scale(mod.scaleX, mod.scaleY);
+          ctx.fillStyle = uColor;
+          ctx.textAlign = 'center';
+          ctx.fillText(u.text, 0, 0);
+          ctx.restore();
+        }
+      }
+
       ctx.restore();
     }
     return true;
