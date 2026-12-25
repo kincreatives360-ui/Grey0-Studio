@@ -213,39 +213,54 @@ export class Grey0Composer {
     this.renderer.render(opaqueScene, camera);
     this.passOrder.push('opaque-depth');
 
-    this.blitTo(this.refractionTarget, this.opaqueTarget.texture);
-    this.renderer.setRenderTarget(this.compositeTarget);
-    this.renderer.setClearColor(this.backgroundColor, this.backgroundAlpha);
-    this.renderer.clear(true, true, true);
-    this.blitToCurrentTarget(this.opaqueTarget.texture);
+    let hasTransmissive = false;
     for (const child of transmissiveScene.children) {
+      if (!child.visible) continue;
       child.traverse((object) => {
-        if (!(object instanceof Mesh)) return;
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        for (const material of materials) {
-          const uniforms = (material as ShaderMaterial).uniforms;
-          if (!uniforms) continue;
-          if (uniforms.uGrey0RefractionMap) uniforms.uGrey0RefractionMap.value = this.refractionTarget.texture;
-          if (uniforms.uGrey0DepthTexture) uniforms.uGrey0DepthTexture.value = this.opaqueTarget.depthTexture;
-          if (uniforms.uGrey0Resolution) uniforms.uGrey0Resolution.value.set(this.width, this.height);
-          if (uniforms.uGrey0TimeSec) uniforms.uGrey0TimeSec.value = timeSec;
-          if (uniforms.uGrey0DepthTexture) this.depthTextureSamples += 1;
-        }
+        if (object instanceof Mesh && object.visible) hasTransmissive = true;
       });
+      if (hasTransmissive) break;
     }
-    this.renderer.render(transmissiveScene, camera);
-    if (frame?.flare) {
-      updateGrey0OpticalFlareMaterial(this.flareMaterial, frame);
+
+    let sceneOutputTexture = this.opaqueTarget.texture;
+    if (hasTransmissive || frame?.flare) {
+      this.blitTo(this.refractionTarget, this.opaqueTarget.texture);
       this.renderer.setRenderTarget(this.compositeTarget);
-      this.renderer.render(this.flareScene, this.blitCamera);
+      this.renderer.setClearColor(this.backgroundColor, this.backgroundAlpha);
+      this.renderer.clear(true, true, true);
+      this.blitToCurrentTarget(this.opaqueTarget.texture);
+      if (hasTransmissive) {
+        for (const child of transmissiveScene.children) {
+          child.traverse((object) => {
+            if (!(object instanceof Mesh)) return;
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            for (const material of materials) {
+              const uniforms = (material as ShaderMaterial).uniforms;
+              if (!uniforms) continue;
+              if (uniforms.uGrey0RefractionMap) uniforms.uGrey0RefractionMap.value = this.refractionTarget.texture;
+              if (uniforms.uGrey0DepthTexture) uniforms.uGrey0DepthTexture.value = this.opaqueTarget.depthTexture;
+              if (uniforms.uGrey0Resolution) uniforms.uGrey0Resolution.value.set(this.width, this.height);
+              if (uniforms.uGrey0TimeSec) uniforms.uGrey0TimeSec.value = timeSec;
+              if (uniforms.uGrey0DepthTexture) this.depthTextureSamples += 1;
+            }
+          });
+        }
+        this.renderer.render(transmissiveScene, camera);
+      }
+      if (frame?.flare) {
+        updateGrey0OpticalFlareMaterial(this.flareMaterial, frame);
+        this.renderer.setRenderTarget(this.compositeTarget);
+        this.renderer.render(this.flareScene, this.blitCamera);
+      }
+      sceneOutputTexture = this.compositeTarget.texture;
+      this.passOrder.push('refraction-transmission');
     }
-    this.passOrder.push('refraction-transmission');
 
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(this.backgroundColor, this.backgroundAlpha);
     this.renderer.clear(true, true, true);
     if (frame?.postPasses?.length) {
-      let source = this.compositeTarget.texture;
+      let source = sceneOutputTexture;
       let target = this.postTargetA;
       for (const pass of sortGrey0PostPasses(frame.postPasses)) {
         const effect = findGrey0Effect(pass.id);
@@ -271,6 +286,10 @@ export class Grey0Composer {
           material.uniforms.uGrey0Far.value = (camera as Camera & { far?: number }).far ?? 100;
           material.uniforms.uGrey0FocusDistance.value = Number(parameters.focusDistance ?? 10);
           material.uniforms.uGrey0Strength.value = Number(parameters.strength ?? 0.6);
+          material.uniforms.uGrey0TiltShift.value = pass.id === 'grey0-tilt-shift-depth' ? 1 : 0;
+          material.uniforms.uGrey0TiltCenter.value = Number(parameters.tiltCenter ?? 0.5);
+          material.uniforms.uGrey0TiltBand.value = Number(parameters.tiltBand ?? 0.18);
+          material.uniforms.uGrey0HasMask.value = pass.maskAssetId ? 1 : 0;
         } else if (colorPass) {
           const color = applyGrey0ColorSettings((pass.parameters ?? {}) as import('./colorPass').Grey0ColorSettings);
           material.uniforms.uGrey0Exposure.value = color.exposure;
@@ -278,6 +297,7 @@ export class Grey0Composer {
           material.uniforms.uGrey0Temperature.value = color.temperature;
           material.uniforms.uGrey0Saturation.value = color.saturation;
           material.uniforms.uGrey0ToneMode.value = color.toneMapping === 'none' ? 0 : color.toneMapping === 'reinhard' ? 1 : 2;
+          material.uniforms.uGrey0HasMask.value = pass.maskAssetId ? 1 : 0;
         } else {
           const values = Object.fromEntries(effect!.controls.map((control) => [control.key, control.default]));
           Object.assign(values, pass.parameters ?? {});
@@ -285,7 +305,7 @@ export class Grey0Composer {
           material.uniforms.uGrey0TimeSec.value = timeSec;
           for (const [name, value] of Object.entries(mapped)) if (material.uniforms[name.replace(/^u/, 'uGrey0')]) material.uniforms[name.replace(/^u/, 'uGrey0')].value = value;
         }
-        if (pass.maskAssetId) material.uniforms.uGrey0Mask.value = this.masks.get(pass.maskAssetId);
+        if (pass.maskAssetId && material.uniforms.uGrey0Mask) material.uniforms.uGrey0Mask.value = this.masks.get(pass.maskAssetId);
         this.renderer.setRenderTarget(target);
         this.renderer.clear(true, true, true);
         this.postQuad.material = material;
@@ -297,12 +317,12 @@ export class Grey0Composer {
       this.renderer.setRenderTarget(null);
       this.blitToCurrentTarget(source);
     } else if (frame) {
-      this.postMaterial.uniforms.uGrey0Scene.value = this.compositeTarget.texture;
-      this.postMaterial.uniforms.uGrey0Label.value = this.compositeTarget.texture;
+      this.postMaterial.uniforms.uGrey0Scene.value = sceneOutputTexture;
+      this.postMaterial.uniforms.uGrey0Label.value = sceneOutputTexture;
       updateGrey0OpticalPostMaterial(this.postMaterial, frame);
       this.renderer.render(this.postScene, this.blitCamera);
     } else {
-      this.blitToCurrentTarget(this.compositeTarget.texture);
+      this.blitToCurrentTarget(sceneOutputTexture);
     }
     this.passOrder.push('screen-output');
     this.checkRenderTargets();

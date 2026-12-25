@@ -140,4 +140,60 @@ test.describe('Grey0 Studio 3A subsystems', () => {
     expect(result.outsideMasked).toEqual(result.outsideBaseline);
     expect(result.gl).toBe(0); expect(result.after).toEqual({ geometries: 0, textures: 0, materials: 0 });
   });
+
+  test('masked depth-of-field, tilt-shift-depth, and color-grade passes render without crashing', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const e = window.grey0Studio!;
+      const maskCanvas = document.createElement('canvas'); maskCanvas.width = maskCanvas.height = 64;
+      const ctx = maskCanvas.getContext('2d')!; ctx.fillStyle = 'black'; ctx.fillRect(0, 0, 64, 64); ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 32, 64);
+      e.registerMaskAsset('grey0-painted-mask', new (window as any).THREE.CanvasTexture(maskCanvas));
+      e.createSurfaceCard('grey0-paper-pbr');
+      const baseFrame = { timeSec: 0.5, loopProgress: 0.5, viewport: { width: 640, height: 480, aspect: 4 / 3 }, camera: { fovRadians: Math.PI / 4, position: [0, 0, 6] as [number, number, number], target: [0, 0, 0] as [number, number, number] }, background: { mode: 1, colors: [[0.1, 0.12, 0.18], [0.85, 0.35, 0.2]], phase: 0, cycles: 1, scale: 1, angleRadians: 0, amount: 1, transparent: false }, nodes: [], shadow: { enabled: false, alpha: 0, softness: 0, offset: 0, color: [0, 0, 0] }, flare: null, postFx: {}, postPasses: [], diagnostics: [] as string[] };
+      e.renderAt({ timeSec: 0.5, frame: baseFrame });
+      const outsideBaseline = e.readCanvasPixel(520, 240);
+      e.renderAt({
+        timeSec: 0.5,
+        frame: {
+          ...baseFrame,
+          postPasses: [
+            { id: 'grey0-depth-of-field', enabled: true, order: 0, maskAssetId: 'grey0-painted-mask', parameters: { focusDistance: 3, strength: 1 } },
+            { id: 'grey0-tilt-shift-depth', enabled: true, order: 1, maskAssetId: 'grey0-painted-mask', parameters: { focusDistance: 3, strength: 0.8, tiltBand: 0.15 } },
+            { id: 'grey0-color-grade', enabled: true, order: 2, maskAssetId: 'grey0-painted-mask', parameters: { exposure: 2.0, contrast: 1.5, saturation: 0.2 } },
+          ],
+        },
+      });
+      const outsideMasked = e.readCanvasPixel(520, 240);
+      const gl = e.getComposerDiagnostics().glError;
+      return { outsideBaseline, outsideMasked, gl, diagnostics: baseFrame.diagnostics };
+    });
+    expect(result.diagnostics).toEqual([]);
+    expect(result.outsideMasked).toEqual(result.outsideBaseline);
+    expect(result.gl).toBe(0);
+  });
+
+  test('Grey0Frame dispatches surface cards, crystal mesh, text, and particles', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const e = window.grey0Studio!;
+      const frame = {
+        timeSec: 0.8, loopProgress: 0.4, viewport: { width: 640, height: 480, aspect: 4 / 3 },
+        camera: { fovRadians: Math.PI / 4, position: [0, 0, 6] as [number, number, number], target: [0, 0, 0] as [number, number, number] },
+        background: { mode: 0, colors: [[0.06, 0.08, 0.12]], phase: 0, cycles: 1, scale: 1, angleRadians: 0, amount: 0, transparent: false },
+        nodes: [
+          { id: 'grey0-card-mercury', kind: 'card' as const, transform: { position: [-1.4, 0, 0] as [number, number, number], rotation: [0, 0.2, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] }, material: { id: 'grey0-liquid-mercury', parameters: {} }, geometry: { width: 1, height: 1.3, depth: 0.04, radius: 0.08 }, opacity: 1, fallbackFeatures: [] },
+          { id: 'grey0-mesh-crystal', kind: 'mesh' as const, assetId: 'crystal', transform: { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] }, material: { id: 'grey0-holographic-foil', parameters: {} }, geometry: { width: 1, height: 1, depth: 0.24, radius: 0 }, opacity: 1, fallbackFeatures: [] },
+          { id: 'grey0-text-title', kind: 'text' as const, transform: { position: [0, 1.3, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [0.5, 0.5, 0.5] as [number, number, number] }, material: { id: 'grey0-text', parameters: { text: 'GREY0', animation: 'charWave' } }, geometry: { width: 1, height: 1, depth: 0, radius: 0 }, opacity: 1, fallbackFeatures: [] },
+          { id: 'grey0-particles-bg', kind: 'particles' as const, transform: { position: [0, 0, -1] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] }, material: { id: 'grey0-particles', parameters: { count: 40 } }, geometry: { width: 1, height: 1, depth: 1, radius: 0 }, opacity: 1, fallbackFeatures: [] },
+        ],
+        shadow: { enabled: false, alpha: 0, softness: 0, offset: 0, color: [0, 0, 0] }, flare: null, postFx: {}, diagnostics: [] as string[],
+      };
+      e.renderAt({ timeSec: 0.8, frame });
+      const gl = e.getComposerDiagnostics().glError;
+      const center = e.readCanvasPixel(320, 240);
+      e.dispose();
+      return { gl, center, after: e.getResourceCounts() };
+    });
+    expect(result.gl).toBe(0);
+    expect(result.center[3]).toBeGreaterThan(0);
+    expect(result.after).toEqual({ geometries: 0, textures: 0, materials: 0 });
+  });
 });

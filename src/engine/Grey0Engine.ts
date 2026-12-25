@@ -37,7 +37,9 @@ export class Grey0Engine {
   private readonly materialRegistry = new Grey0MaterialRegistry();
   private readonly composer: Grey0Composer;
   private readonly glassScene = new Scene();
-  private readonly frameNodes = new Map<string, Mesh>();
+  private readonly frameNodes = new Map<string, Object3D>();
+  private readonly frameParticleSystems = new Map<string, Grey0ParticleSystem>();
+  private readonly pendingFrameModels = new Set<string>();
   private frameActive = false;
   private frameTexture: ReturnType<Grey0AssetManager['createCardTexture']> | null = null;
   private viewport: Grey0Viewport;
@@ -240,24 +242,112 @@ export class Grey0Engine {
     const texture = this.frameTexture ?? (this.frameTexture = this.assetManager.createCardTexture());
     const activeIds = new Set<string>();
     for (const node of frame.nodes) {
-      if (node.kind !== 'card') continue;
       activeIds.add(node.id);
-      let mesh = this.frameNodes.get(node.id);
-      if (!mesh) {
-        mesh = this.geometryPool.createTexturedCard(texture, node.geometry);
-        mesh.name = node.id;
-        this.scene.add(mesh);
-        this.frameNodes.set(node.id, mesh);
+      let object = this.frameNodes.get(node.id);
+      if (!object) {
+        if (node.kind === 'card') {
+          const materialId = node.material.id || 'grey0-optical-card';
+          if (materialId === 'grey0-liquid-glass') {
+            const glassCard = this.geometryPool.createCard(this.composer.createLiquidGlassMaterial(), node.id, false);
+            this.glassScene.add(glassCard);
+            object = glassCard;
+          } else if (materialId !== 'grey0-optical-card' && materialId in GREY0_SURFACE_CATALOG) {
+            const surfaceMaterial = this.materialRegistry.create(
+              materialId as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>,
+              node.material.parameters,
+            );
+            const surfaceCard = this.geometryPool.createCard(surfaceMaterial, node.id);
+            this.scene.add(surfaceCard);
+            object = surfaceCard;
+          } else {
+            const card = this.geometryPool.createTexturedCard(texture, node.geometry);
+            card.name = node.id;
+            this.scene.add(card);
+            object = card;
+          }
+        } else if (node.kind === 'mesh') {
+          const materialId = (node.material.id && node.material.id in GREY0_SURFACE_CATALOG
+            ? node.material.id
+            : 'grey0-holographic-foil') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
+          if (node.assetId === 'crystal' || node.assetId === 'grey0-crystal') {
+            const crystal = this.geometryPool.createGrey0CrystalMesh(
+              this.materialRegistry.create(materialId, node.material.parameters),
+              node.geometry.width || 1.2,
+              node.geometry.depth || 0.24,
+            );
+            crystal.name = node.id;
+            this.scene.add(crystal);
+            object = crystal;
+          } else if (node.assetId === 'ribbon' || node.assetId === 'grey0-ribbon') {
+            const ribbon = this.geometryPool.createGrey0RibbonMesh(
+              this.materialRegistry.create(materialId, node.material.parameters),
+            );
+            ribbon.name = node.id;
+            this.scene.add(ribbon);
+            object = ribbon;
+          } else if (node.assetId && /\.(glb|gltf)$/i.test(node.assetId) && !this.pendingFrameModels.has(node.id)) {
+            this.pendingFrameModels.add(node.id);
+            void this.assetManager.loadGrey0Model(node.assetId).then((model) => {
+              this.pendingFrameModels.delete(node.id);
+              if (this.disposed) return;
+              model.name = node.id;
+              model.position.fromArray(node.transform.position);
+              model.quaternion.fromArray(node.transform.rotation);
+              model.scale.fromArray(node.transform.scale);
+              this.scene.add(model);
+              this.frameNodes.set(node.id, model);
+            }).catch((error) => {
+              this.pendingFrameModels.delete(node.id);
+              frame.diagnostics.push(`Failed to load model ${node.assetId}: ${error instanceof Error ? error.message : String(error)}`);
+            });
+            continue;
+          } else {
+            continue;
+          }
+        } else if (node.kind === 'text') {
+          const textValue = String(node.material.parameters.text ?? node.assetId ?? 'GREY0');
+          const animation = (node.material.parameters.animation as 'charWave' | 'trackingSpread' | 'lineMask' | 'punchPop') ?? 'charWave';
+          const group = this.createKineticText(textValue, {
+            fontFamily: node.material.parameters.fontFamily as string | undefined,
+            fontSize: Number(node.material.parameters.fontSize ?? 48),
+            color: node.material.parameters.color as string | undefined,
+          }, animation);
+          group.name = node.id;
+          object = group;
+        } else if (node.kind === 'particles') {
+          const count = Number(node.material.parameters.count ?? GREY0_DEFAULT_PARTICLE_CONFIG.count);
+          const color = String(node.material.parameters.color ?? GREY0_DEFAULT_PARTICLE_CONFIG.color);
+          const system = this.geometryPool.createGrey0ParticleSystem(Math.max(1, count), color);
+          system.mesh.name = node.id;
+          this.scene.add(system.mesh);
+          this.frameParticleSystems.set(node.id, system);
+          object = system.mesh;
+        } else {
+          continue;
+        }
+        this.frameNodes.set(node.id, object);
       }
-      mesh.visible = true;
-      mesh.renderOrder = grey0DepthOrder.get(node.id) ?? 0;
-      mesh.position.fromArray(node.transform.position);
-      mesh.quaternion.fromArray(node.transform.rotation);
-      mesh.scale.fromArray(node.transform.scale);
-      mesh.updateMatrix();
+      object.visible = true;
+      object.renderOrder = grey0DepthOrder.get(node.id) ?? 0;
+      object.position.fromArray(node.transform.position);
+      object.quaternion.fromArray(node.transform.rotation);
+      object.scale.fromArray(node.transform.scale);
+      object.updateMatrix();
+      if (node.kind === 'text' && object instanceof Group) {
+        this.updateKineticText(object, frame.timeSec);
+      } else if (node.kind === 'particles') {
+        const system = this.frameParticleSystems.get(node.id);
+        system?.update(frame.timeSec, {
+          ...GREY0_DEFAULT_PARTICLE_CONFIG,
+          ...(node.material.parameters as Partial<Grey0ParticleEmitterConfig>),
+        });
+      }
+      if (!(object instanceof Mesh)) continue;
+      const mesh = object;
       const faceMaterial = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
       const uniforms = (faceMaterial as import('three').ShaderMaterial).uniforms;
       if (uniforms) {
+        if (uniforms.uGrey0Time) uniforms.uGrey0Time.value = frame.timeSec;
         if (uniforms.uGrey0Size) uniforms.uGrey0Size.value.set(node.geometry.width, node.geometry.height);
         if (uniforms.uGrey0Radius) uniforms.uGrey0Radius.value = node.geometry.radius;
         if (uniforms.uGrey0Opacity) uniforms.uGrey0Opacity.value = node.opacity;
@@ -349,6 +439,9 @@ export class Grey0Engine {
     this.disposed = true;
     this.scene.clear();
     this.glassScene.clear();
+    this.frameNodes.clear();
+    this.frameParticleSystems.clear();
+    this.pendingFrameModels.clear();
     this.geometryPool.dispose();
     this.assetManager.dispose();
     this.composer.dispose();

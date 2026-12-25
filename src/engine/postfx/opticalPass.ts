@@ -11,14 +11,19 @@ export function createGrey0DepthOfFieldMaterial(depthTexture: unknown, width: nu
     glslVersion: GLSL3,
     vertexShader: 'out vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
     fragmentShader: `precision highp float;
-      uniform sampler2D uGrey0InputTexture; uniform sampler2D uGrey0DepthTexture;
+      uniform sampler2D uGrey0InputTexture; uniform sampler2D uGrey0DepthTexture; uniform sampler2D uGrey0Mask;
       uniform vec2 uGrey0Resolution; uniform float uGrey0Near; uniform float uGrey0Far;
-      uniform float uGrey0FocusDistance; uniform float uGrey0Strength; in vec2 vUv; out vec4 outColor;
+      uniform float uGrey0FocusDistance; uniform float uGrey0Strength;
+      uniform float uGrey0TiltShift; uniform float uGrey0TiltCenter; uniform float uGrey0TiltBand;
+      uniform float uGrey0HasMask;
+      in vec2 vUv; out vec4 outColor;
       float grey0LinearDepth(float d){float z=d*2.0-1.0;return (2.0*uGrey0Near*uGrey0Far)/(uGrey0Far+uGrey0Near-z*(uGrey0Far-uGrey0Near));}
-      void main(){vec4 center=texture(uGrey0InputTexture,vUv);float depth=grey0LinearDepth(texture(uGrey0DepthTexture,vUv).x);float coc=clamp(abs(depth-uGrey0FocusDistance)/max(uGrey0FocusDistance,0.05)*uGrey0Strength,0.0,1.0);vec2 px=1.0/max(uGrey0Resolution,vec2(1.0));vec4 sum=center*2.0;float w=2.0;for(int i=0;i<8;i++){float a=float(i)*0.785398;vec2 o=vec2(cos(a),sin(a))*px*4.0*coc;sum+=texture(uGrey0InputTexture,vUv+o);sum+=texture(uGrey0InputTexture,vUv-o);w+=2.0;}outColor=mix(center,sum/w,coc);}`,
+      void main(){vec4 center=texture(uGrey0InputTexture,vUv);float depth=grey0LinearDepth(texture(uGrey0DepthTexture,vUv).x);float coc=clamp(abs(depth-uGrey0FocusDistance)/max(uGrey0FocusDistance,0.05)*uGrey0Strength,0.0,1.0);if(uGrey0TiltShift>0.5){float band=smoothstep(uGrey0TiltBand*0.5,uGrey0TiltBand*1.5,abs(vUv.y-uGrey0TiltCenter));coc=clamp(mix(band*uGrey0Strength,coc,0.35),0.0,1.0);}vec2 px=1.0/max(uGrey0Resolution,vec2(1.0));vec4 sum=center*2.0;float w=2.0;for(int i=0;i<8;i++){float a=float(i)*0.785398;vec2 o=vec2(cos(a),sin(a))*px*4.0*coc;sum+=texture(uGrey0InputTexture,vUv+o);sum+=texture(uGrey0InputTexture,vUv-o);w+=2.0;}vec4 blurred=mix(center,sum/w,coc);float mask=uGrey0HasMask>0.5?texture(uGrey0Mask,vUv).r:1.0;outColor=mix(center,blurred,mask);}`,
     uniforms: {
-      uGrey0InputTexture: { value: null }, uGrey0DepthTexture: { value: depthTexture }, uGrey0Resolution: { value: new Vector2(width, height) },
+      uGrey0InputTexture: { value: null }, uGrey0DepthTexture: { value: depthTexture }, uGrey0Mask: { value: null },
+      uGrey0Resolution: { value: new Vector2(width, height) },
       uGrey0Near: { value: 0.1 }, uGrey0Far: { value: 100 }, uGrey0FocusDistance: { value: 10 }, uGrey0Strength: { value: 0.6 },
+      uGrey0TiltShift: { value: 0 }, uGrey0TiltCenter: { value: 0.5 }, uGrey0TiltBand: { value: 0.18 }, uGrey0HasMask: { value: 0 },
     },
     depthTest: false, depthWrite: false, toneMapped: false,
   });
