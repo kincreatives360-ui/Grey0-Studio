@@ -1,0 +1,1118 @@
+{
+ "name": "Solar 543",
+ "type": "quint-composition",
+ "version": 1,
+ "savedAt": 1796308165532,
+ "defs": {
+  "universe": {
+   "id": "universe",
+   "name": "Solar",
+   "kind": "motion-component",
+   "version": 1,
+   "layout": {
+    "type": "universe",
+    "frames": 1
+   },
+   "pose": {
+    "tilt": {
+     "x": -4.5,
+     "y": 0,
+     "z": 0
+    },
+    "stagger": {
+     "radial": 0,
+     "vertical": 0
+    }
+   },
+   "behaviour": {
+    "type": "universe",
+    "tone": "core"
+   },
+   "timing": {
+    "loop": true
+   },
+   "easing": {
+    "source": "master",
+    "curve": [
+     0.7,
+     0,
+     0,
+     1
+    ]
+   },
+   "animationIn": {
+    "type": "Fade"
+   },
+   "content": {
+    "kind": "image",
+    "count": 4,
+    "matte": true,
+    "aspect": "4:5"
+   },
+   "params": {
+    "cardSize": {
+     "value": 4,
+     "range": [
+      2,
+      6
+     ],
+     "step": 0.04,
+     "default": 4,
+     "scope": "user",
+     "domain": "design",
+     "label": "Image size"
+    },
+    "corner": {
+     "value": 0.12,
+     "range": [
+      0,
+      1
+     ],
+     "step": 0.01,
+     "default": 0.1,
+     "scope": "user",
+     "domain": "design",
+     "label": "Corner"
+    },
+    "uniDir": {
+     "value": "left+up",
+     "default": "right",
+     "scope": "user",
+     "domain": "motion",
+     "label": "Direction"
+    },
+    "uniStep": {
+     "value": 1,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Motion"
+    },
+    "uniSpeed": {
+     "value": 28,
+     "range": [
+      5,
+      100
+     ],
+     "step": 1,
+     "default": 30,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Speed"
+    },
+    "uniTrans": {
+     "value": 2.7,
+     "range": [
+      0.6,
+      4
+     ],
+     "step": 0.1,
+     "default": 2,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Transition"
+    },
+    "uniHold": {
+     "value": 1.4,
+     "range": [
+      0.2,
+      5
+     ],
+     "step": 0.1,
+     "default": 1.8,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Hold"
+    },
+    "uniDrift": {
+     "value": 31,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 25,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Drift"
+    },
+    "uniFloat": {
+     "value": 25,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 25,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Float"
+    },
+    "uniFade": {
+     "value": 33,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 30,
+     "scope": "user",
+     "domain": "design",
+     "label": "Depth fade"
+    },
+    "cardBend": {
+     "value": 2,
+     "range": [
+      0,
+      2
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend"
+    },
+    "heroBendMode": {
+     "value": "point",
+     "default": "h",
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend shape"
+    },
+    "heroBendX": {
+     "value": -0.5,
+     "range": [
+      -0.5,
+      0.5
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend from X"
+    },
+    "heroBendY": {
+     "value": 0.5,
+     "range": [
+      -0.5,
+      0.5
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend from Y"
+    },
+    "uniCount": {
+     "value": 3,
+     "range": [
+      0,
+      20
+     ],
+     "step": 1,
+     "default": 3,
+     "scope": "user",
+     "domain": "design",
+     "label": "Elements"
+    },
+    "uniDepth": {
+     "value": 63,
+     "range": [
+      0,
+      250
+     ],
+     "step": 1,
+     "default": 50,
+     "scope": "user",
+     "domain": "design",
+     "label": "Depth"
+    },
+    "uniSpread": {
+     "value": 50,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 50,
+     "scope": "user",
+     "domain": "design",
+     "label": "Spread X"
+    },
+    "uniSpreadY": {
+     "value": 50,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 50,
+     "scope": "user",
+     "domain": "design",
+     "label": "Spread Y"
+    },
+    "uniElSize": {
+     "value": 100,
+     "range": [
+      50,
+      180
+     ],
+     "step": 1,
+     "default": 100,
+     "scope": "user",
+     "domain": "design",
+     "label": "Element size"
+    },
+    "uniDist": {
+     "value": "mixed",
+     "default": "mixed",
+     "scope": "user",
+     "domain": "design",
+     "label": "Distribute"
+    },
+    "uniKinds": {
+     "value": {
+      "pill": 1,
+      "text": 1,
+      "shape": 1,
+      "logo": 1
+     },
+     "scope": "user",
+     "domain": "design",
+     "label": "Element types"
+    },
+    "uniSeed": {
+     "value": 0,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Arrangement"
+    },
+    "uniPillLook": {
+     "value": "",
+     "default": "",
+     "scope": "user",
+     "domain": "design",
+     "label": "Pill style"
+    },
+    "uniShapeFill": {
+     "value": "colour",
+     "default": "colour",
+     "scope": "user",
+     "domain": "design",
+     "label": "Shape style"
+    },
+    "uniStyles": {
+     "value": {
+      "pill": {
+       "iconOn": false,
+       "iconSide": "leading",
+       "iconGap": 1,
+       "iconTint": "auto",
+       "well": false,
+       "wellColor": null,
+       "font": "Inter",
+       "weight": "400",
+       "size": 30,
+       "tracking": -0.035,
+       "color": "#ffffff",
+       "psize": 100,
+       "radius": 100,
+       "stroke": false,
+       "strokeW": 3,
+       "strokeColor": null,
+       "fill": "glass",
+       "fillColor": "#ffffff",
+       "fillGrad": {
+        "g": true,
+        "c1": "#7ee8a2",
+        "c2": "#21bdff",
+        "ang": 135,
+        "range": 1
+       },
+       "fillOpacity": 1,
+       "glass": {
+        "refraction": 0.55,
+        "bevel": 0.36,
+        "depth": 0.53,
+        "dispersion": 0.49,
+        "frost": 0.11,
+        "tint": 0,
+        "rim": 0.5
+       },
+       "pillWidth": 1.3900000000000001,
+       "uScale": 126
+      },
+      "text": {
+       "font": "Inter",
+       "weight": "500",
+       "tracking": -0.065,
+       "leading": 1.1,
+       "align": "center",
+       "role": "headline",
+       "color": "#2565FF",
+       "uScale": 222
+      }
+     },
+     "scope": "user",
+     "domain": "design",
+     "label": "Element styles"
+    },
+    "uniLayers": {
+     "value": [
+      {
+       "id": "u10",
+       "slot": 0,
+       "kind": "pill",
+       "pos": {
+        "x": -1,
+        "y": -0.604
+       },
+       "front": true,
+       "scale": 126,
+       "o": {
+        "text": "Brand",
+        "textAuto": false,
+        "on": true,
+        "icon": "/surface-mark.svg",
+        "iconOn": false,
+        "iconSide": "leading",
+        "iconGap": 1,
+        "iconTint": "auto",
+        "well": false,
+        "wellColor": null,
+        "font": "Inter",
+        "weight": "400",
+        "size": 30,
+        "tracking": -0.035,
+        "color": "#ffffff",
+        "psize": 100,
+        "radius": 100,
+        "stroke": false,
+        "strokeW": 3,
+        "strokeColor": null,
+        "fill": "glass",
+        "fillColor": "#ffffff",
+        "fillGrad": {
+         "g": true,
+         "c1": "#7ee8a2",
+         "c2": "#21bdff",
+         "ang": 135,
+         "range": 1
+        },
+        "fillOpacity": 1,
+        "glass": {
+         "refraction": 0.55,
+         "bevel": 0.36,
+         "depth": 0.53,
+         "dispersion": 0.49,
+         "frost": 0.11,
+         "tint": 0,
+         "rim": 0.5
+        },
+        "x": 50,
+        "y": 50,
+        "depth": "front",
+        "anim": "static",
+        "dur": 1,
+        "fade": 0.45,
+        "delay": 0,
+        "pillWidth": 1.3900000000000001,
+        "uScale": 126,
+        "wheel": false
+       },
+       "zs": 0.45,
+       "ok": "pill",
+       "baked": 1
+      },
+      {
+       "id": "u11",
+       "slot": 1,
+       "kind": "pill",
+       "pos": {
+        "x": 0.908,
+        "y": 0.641
+       },
+       "front": true,
+       "scale": 126,
+       "o": {
+        "text": "Motion",
+        "textAuto": false,
+        "on": true,
+        "icon": "/surface-mark.svg",
+        "iconOn": false,
+        "iconSide": "leading",
+        "iconGap": 1,
+        "iconTint": "auto",
+        "well": false,
+        "wellColor": null,
+        "font": "Inter",
+        "weight": "400",
+        "size": 30,
+        "tracking": -0.035,
+        "color": "#ffffff",
+        "psize": 100,
+        "radius": 100,
+        "stroke": false,
+        "strokeW": 3,
+        "strokeColor": null,
+        "fill": "glass",
+        "fillColor": "#ffffff",
+        "fillGrad": {
+         "g": true,
+         "c1": "#7ee8a2",
+         "c2": "#21bdff",
+         "ang": 135,
+         "range": 1
+        },
+        "fillOpacity": 1,
+        "glass": {
+         "refraction": 0.55,
+         "bevel": 0.36,
+         "depth": 0.53,
+         "dispersion": 0.49,
+         "frost": 0.11,
+         "tint": 0,
+         "rim": 0.5
+        },
+        "x": 50,
+        "y": 50,
+        "depth": "front",
+        "anim": "static",
+        "dur": 1,
+        "fade": 0.45,
+        "delay": 0,
+        "pillWidth": 1.3900000000000001,
+        "uScale": 126,
+        "wheel": false
+       },
+       "zs": 0.3,
+       "ok": "pill",
+       "baked": 1
+      },
+      {
+       "id": "u12",
+       "slot": 2,
+       "kind": "text",
+       "pos": {
+        "x": 0,
+        "y": 0
+       },
+       "front": true,
+       "scale": 193,
+       "o": {
+        "text": "Design",
+        "font": "Inter",
+        "weight": "500",
+        "tracking": -0.065,
+        "leading": 1.1,
+        "align": "center",
+        "role": "headline",
+        "color": "#ffffff",
+        "uScale": 222
+       },
+       "zs": 1,
+       "ok": "text",
+       "baked": 1
+      }
+     ],
+     "scope": "user",
+     "domain": "design",
+     "label": "Layers"
+    },
+    "uniInit": {
+     "value": 1,
+     "default": 0,
+     "scope": "structure",
+     "domain": "design"
+    },
+    "cardTiltX": {
+     "value": 0,
+     "range": [
+      -180,
+      180
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Card tilt X"
+    },
+    "cardTiltY": {
+     "value": 0,
+     "range": [
+      -180,
+      180
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Card tilt Y"
+    },
+    "cardTiltZ": {
+     "value": 0,
+     "range": [
+      -180,
+      180
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Card tilt Z"
+    },
+    "cardStagger": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Tilt stagger"
+    },
+    "cardStaggerStep": {
+     "value": 5,
+     "range": [
+      0,
+      30
+     ],
+     "step": 1,
+     "default": 5,
+     "scope": "user",
+     "domain": "design",
+     "label": "Stagger step"
+    },
+    "posX": {
+     "value": 0,
+     "range": [
+      -12,
+      12
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Position X"
+    },
+    "posY": {
+     "value": 0,
+     "range": [
+      -12,
+      12
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Position Y"
+    },
+    "viewScale": {
+     "value": 1.28,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.01,
+     "default": 1,
+     "scope": "user",
+     "domain": "design",
+     "label": "Scale"
+    },
+    "dispZ": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Displace Z"
+    },
+    "dispY": {
+     "value": 0,
+     "range": [
+      0,
+      3
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Displace Y"
+    },
+    "dispSpeed": {
+     "value": 1,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Speed"
+    },
+    "dispOffset": {
+     "value": 0.4,
+     "range": [
+      0,
+      2
+     ],
+     "step": 0.02,
+     "default": 0.4,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Offset"
+    },
+    "waveDepth": {
+     "value": 0,
+     "range": [
+      0,
+      1.5
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Depth"
+    },
+    "waveFreq": {
+     "value": 1,
+     "range": [
+      0.25,
+      4
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Frequency"
+    },
+    "waveSpeed": {
+     "value": 1,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Speed"
+    },
+    "waveRadial": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Style"
+    },
+    "waveVert": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Direction"
+    },
+    "freeOrbit": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Free orbit"
+    },
+    "orbitX": {
+     "value": 0,
+     "range": [
+      -3,
+      3
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Spin X"
+    },
+    "orbitY": {
+     "value": 1,
+     "range": [
+      -3,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Spin Y"
+    },
+    "orbitZ": {
+     "value": 0,
+     "range": [
+      -3,
+      3
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Spin Z"
+    },
+    "panX": {
+     "value": 0,
+     "range": [
+      0,
+      6
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Pan X"
+    },
+    "panZ": {
+     "value": 0,
+     "range": [
+      0,
+      6
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Pan Z"
+    },
+    "panSpeed": {
+     "value": 1,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Pan speed"
+    },
+    "scaleRamp": {
+     "value": 0,
+     "range": [
+      0,
+      2
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Scale ramp"
+    },
+    "rampFocus": {
+     "value": 90,
+     "range": [
+      0,
+      360
+     ],
+     "step": 1,
+     "default": 90,
+     "scope": "user",
+     "domain": "design",
+     "label": "Ramp focus"
+    },
+    "rampCycle": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Ramp cycle"
+    },
+    "continuous": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Mode"
+    },
+    "uniOverlap": {
+     "value": 40,
+     "range": [
+      0,
+      80
+     ],
+     "step": 1,
+     "default": 40,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Overlap"
+    },
+    "uniFace": {
+     "value": "face",
+     "default": "face",
+     "scope": "user",
+     "domain": "design",
+     "label": "Layers"
+    },
+    "uniHero": {
+     "value": "show",
+     "default": "show",
+     "scope": "user",
+     "domain": "design",
+     "label": "Hero image"
+    },
+    "uniSets": {
+     "value": {},
+     "scope": "user",
+     "domain": "design",
+     "label": "Image sets"
+    }
+   },
+   "bindings": {
+    "easing": "brand",
+    "timing": "component",
+    "tone": "brand"
+   }
+  }
+ },
+ "preset": "universe",
+ "brand": {
+  "curve": [
+   0.7,
+   0,
+   0,
+   1
+  ],
+  "speed": 0.5,
+  "customCurves": []
+ },
+ "frameAspect": "16:9",
+ "frameRound": false,
+ "bgMode": "grey",
+ "bgCustom": "#ff4b1b",
+ "bgImage": {
+  "src": null,
+  "scale": 1,
+  "x": 50,
+  "y": 50,
+  "opacity": 1,
+  "blur": 0,
+  "saturation": 1
+ },
+ "bg": "#d2d2d2",
+ "grad": {
+  "on": true,
+  "opacity": 0.04,
+  "side": "both",
+  "opacityBack": 0.73
+ },
+ "shadow": {
+  "on": true,
+  "angle": 135,
+  "distance": 0.56,
+  "blur": 0.11,
+  "density": 0.1,
+  "color": "#000000"
+ },
+ "imgFlip": false,
+ "effects": {
+  "shade": {
+   "on": false,
+   "mode": "custom",
+   "shape": "linear",
+   "falloff": 0.55,
+   "over": "component",
+   "top": 0.6,
+   "bottom": 0,
+   "left": 0,
+   "right": 0,
+   "color": "#7a8d94"
+  },
+  "blur": {
+   "on": false,
+   "shape": "linear",
+   "falloff": 0.61,
+   "amount": 0.01,
+   "over": "all",
+   "top": 0.8,
+   "bottom": 0,
+   "left": 1,
+   "right": 1
+  },
+  "glass": {
+   "on": false,
+   "width": 0.19,
+   "refraction": 0.55,
+   "curve": 1,
+   "dispersion": 0.5,
+   "soften": 0.5,
+   "feather": 0,
+   "over": "component",
+   "edges": "all",
+   "top": 0.48,
+   "bottom": 0.5,
+   "left": 0,
+   "right": 0
+  }
+ },
+ "grid": {
+  "on": false,
+  "cols": 12,
+  "rows": 12,
+  "color": "",
+  "_gcAuto": true
+ },
+ "texts": [],
+ "textsOn": true,
+ "logos": [
+  {
+   "src": null,
+   "on": false,
+   "box": "center",
+   "vpos": "middle",
+   "voff": 0,
+   "size": 1
+  },
+  {
+   "src": null,
+   "on": false,
+   "box": "center",
+   "vpos": "middle",
+   "voff": 0,
+   "size": 1
+  },
+  {
+   "src": null,
+   "on": false,
+   "box": "center",
+   "vpos": "middle",
+   "voff": 0,
+   "size": 1
+  }
+ ],
+ "pills": [],
+ "shapes": [],
+ "componentOn": true,
+ "images": {
+  "vids": [],
+  "lib": [
+   "/banks/system/system-210.jpg",
+   "/banks/system/system-202.jpg",
+   "/banks/system/system-234.jpg",
+   "/banks/system/system-237.jpg",
+   "/banks/system/system-220.jpg",
+   "/templates/universe/img/15328fda.webp",
+   "/banks/system/system-245.jpg"
+  ],
+  "off": [
+   true,
+   false,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "backOn": false,
+  "backColor": "#2565FF",
+  "svgColor": null,
+  "color": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "fill": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "pad": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "fit": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "cscale": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "pos": [
+   null,
+   null,
+   null,
+   null,
+   {
+    "x": 0,
+    "y": 56
+   },
+   null,
+   null
+  ],
+  "logo": [
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ]
+ }
+}

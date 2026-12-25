@@ -69,8 +69,8 @@ import { scrollAndStacksTemplates } from './horizonx/scrollAndStacks';
 import { carouselsAndSlidersTemplates } from './horizonx/carouselsAndSliders';
 import { ringsWheelsAndEntrancesTemplates } from './horizonx/ringsWheelsAndEntrances';
 import { clothTemplates } from './cloth';
-import { buildAlignTemplates } from '@/align/alignTemplateAdapter';
-import { byIdOrNull as alignByIdOrNull } from '@/align/templates/registry';
+import { buildAlignTemplates } from '@/engine/generators/choreography/templateAdapter';
+import { findGrey0ChoreographyTemplateOrNull as alignByIdOrNull } from '@/engine/generators/choreography/templates/registry';
 
 
 // The reference's complete "3D & Perspective" shelf (12 templates).

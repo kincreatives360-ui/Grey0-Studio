@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { defaultsFor, easingFor, getAlignRawTemplate, templates } from '@/templates';
 import { resolveReferencePresetLayout } from '@/templates/referenceDurations';
-import { defaults as alignTemplateDefaults } from '@/align/templates/params';
-import { durationRef as alignDurationRef } from '@/align/engine/timing';
-import { flareDuration as alignFlareDuration } from '@/align/engine/flare';
-import { mergeAlignTemplateEffects, syncAlignValueToEffects, trackPatchForEffectToggle } from '@/align/alignEffectsSync';
+import { defaults as alignTemplateDefaults } from '@/engine/generators/choreography/templates/params';
+import { durationRef as alignDurationRef } from '@/engine/generators/choreography/engine/timing';
+const alignFlareDuration = (p: Record<string, unknown>, n: number) =>
+  Math.max(0.5, ((Number(p.hold ?? 0) + Number(p.antic ?? 0) + Number(p.sweep ?? 0) + Number(p.settle ?? 0)) * n) / Math.max(0.05, Number(p.speed ?? 1)));
+import { mergeAlignTemplateEffects, syncAlignValueToEffects, trackPatchForEffectToggle } from '@/engine/generators/choreography/styleSync';
 import { getRendererInstance } from '@/lib/rendererInstance';
 import { isDemoAssetSource } from '@/lib/demoAssets';
 import { idbPut, idbGet } from '@/lib/assetDb';

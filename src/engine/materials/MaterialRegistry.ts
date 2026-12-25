@@ -16,7 +16,8 @@ import {
 import { buildGrey0CustomFragmentShader, GREY0_DEFAULT_CUSTOM_GLSL } from './customShader';
 import { CARD_MAT_COMMON_VERT } from '../../lib/materials/shaderUtils';
 import { createLiquidGlassUniforms } from '../../lib/materials/liquidGlass';
-import { GREY0_SURFACE_CATALOG, GREY0_SURFACE_KINDS, type Grey0MaterialKind, type Grey0SurfaceKind } from './surfaceCatalog';
+import { GREY0_SURFACE_CATALOG, GREY0_SURFACE_KINDS, GREY0_VOLUMETRIC_KINDS, type Grey0MaterialKind } from './surfaceCatalog';
+import { createGrey0VolumetricHoloMaterial, isGrey0VolumetricKind, type Grey0VolumetricParameters } from './volumetricHolo';
 
 export interface Grey0MaterialParameters {
   map?: Texture | null;
@@ -93,6 +94,9 @@ function grey0ShaderUniforms(kind: Grey0MaterialKind, parameters: Grey0MaterialP
 }
 
 export function createGrey0Material(kind: Grey0MaterialKind, parameters: Grey0MaterialParameters = {}, side: Side = DoubleSide): Material {
+  if (isGrey0VolumetricKind(kind)) {
+    return createGrey0VolumetricHoloMaterial(kind, parameters as Grey0VolumetricParameters, side);
+  }
   if (kind === 'grey0-paper-pbr') {
     const pbr = GREY0_SURFACE_CATALOG[kind].pbrDefaults!;
     return new MeshStandardMaterial({
@@ -203,7 +207,7 @@ export async function validateGrey0Material(renderer: WebGLRenderer, material: M
 }
 
 export class Grey0MaterialRegistry {
-  readonly kinds = [...GREY0_SURFACE_KINDS, 'grey0-custom-glsl'] as Grey0MaterialKind[];
+  readonly kinds = [...GREY0_SURFACE_KINDS, ...GREY0_VOLUMETRIC_KINDS, 'grey0-custom-glsl'] as Grey0MaterialKind[];
 
   create(kind: Grey0MaterialKind, parameters: Grey0MaterialParameters = {}): Material {
     return createGrey0Material(kind, parameters);

@@ -1,0 +1,343 @@
+{
+  "id": "elevator",
+  "name": "Elevator 03",
+  "kind": "motion-component",
+  "version": 1,
+  "layout": {
+    "type": "helix",
+    "count": 60,
+    "cols": 4,
+    "gap": 1.8,
+    "width": 1.9000000000000001,
+    "twist": 0,
+    "scatter": 0
+  },
+  "pose": {
+    "tilt": {
+      "x": 31.589843749999982,
+      "y": 134.38671875,
+      "z": 32
+    },
+    "stagger": {
+      "radial": 0,
+      "vertical": 0
+    }
+  },
+  "behaviour": {
+    "type": "helix",
+    "direction": "forward",
+    "tone": "core"
+  },
+  "timing": {
+    "speed": 0.43,
+    "hold": 1,
+    "transition": 0.5,
+    "loop": true
+  },
+  "easing": {
+    "source": "master"
+  },
+  "animationIn": {
+    "type": "Fade"
+  },
+  "content": {
+    "kind": "image",
+    "count": 40,
+    "matte": true,
+    "aspect": "4:5"
+  },
+  "params": {
+    "count": {
+      "value": 60,
+      "range": [
+        4,
+        60
+      ],
+      "step": 1,
+      "default": 40,
+      "scope": "structure",
+      "domain": "design",
+      "label": "Cards"
+    },
+    "cardSize": {
+      "value": 2.34,
+      "range": [
+        0.3,
+        4
+      ],
+      "step": 0.01,
+      "default": 1,
+      "scope": "structure",
+      "domain": "design"
+    },
+    "corner": {
+      "value": 0.06,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0.06,
+      "scope": "user",
+      "domain": "design",
+      "label": "Corner"
+    },
+    "cardTiltX": {
+      "value": -90,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": -90,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt X"
+    },
+    "cardTiltY": {
+      "value": 0,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt Y"
+    },
+    "cardTiltZ": {
+      "value": 180,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": -45,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt Z"
+    },
+    "cardStagger": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Tilt stagger"
+    },
+    "cardStaggerStep": {
+      "value": 11,
+      "range": [
+        0,
+        30
+      ],
+      "step": 1,
+      "default": 5,
+      "scope": "user",
+      "domain": "design",
+      "label": "Stagger step"
+    },
+    "posX": {
+      "value": 0,
+      "range": [
+        -6,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Position X"
+    },
+    "posY": {
+      "value": 0,
+      "range": [
+        -6,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Position Y"
+    },
+    "viewScale": {
+      "value": 1.2374453125,
+      "range": [
+        0.2,
+        3
+      ],
+      "step": 0.01,
+      "default": 1,
+      "scope": "user",
+      "domain": "design",
+      "label": "Scale"
+    },
+    "dispZ": {
+      "value": 0,
+      "range": [
+        0,
+        3
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Displace Z"
+    },
+    "dispY": {
+      "value": 0,
+      "range": [
+        0,
+        3
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Displace Y"
+    },
+    "dispSpeed": {
+      "value": 1,
+      "range": [
+        0.1,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Speed"
+    },
+    "dispOffset": {
+      "value": 0.4,
+      "range": [
+        0,
+        2
+      ],
+      "step": 0.02,
+      "default": 0.4,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Offset"
+    },
+    "freeOrbit": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Free orbit"
+    },
+    "orbitSpeed": {
+      "value": 1,
+      "range": [
+        0.2,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Orbit speed"
+    },
+    "orbitRange": {
+      "value": 360,
+      "range": [
+        0,
+        360
+      ],
+      "step": 5,
+      "default": 360,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Orbit range"
+    },
+    "panX": {
+      "value": 0,
+      "range": [
+        0,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan X"
+    },
+    "panZ": {
+      "value": 0,
+      "range": [
+        0,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan Z"
+    },
+    "panSpeed": {
+      "value": 1,
+      "range": [
+        0.1,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan speed"
+    },
+    "scaleRamp": {
+      "value": 0,
+      "range": [
+        0,
+        2
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Scale ramp"
+    },
+    "rampFocus": {
+      "value": 90,
+      "range": [
+        0,
+        360
+      ],
+      "step": 1,
+      "default": 90,
+      "scope": "user",
+      "domain": "design",
+      "label": "Ramp focus"
+    },
+    "continuous": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Mode"
+    }
+  },
+  "bindings": {
+    "easing": "brand",
+    "timing": "component",
+    "tone": "brand"
+  }
+}

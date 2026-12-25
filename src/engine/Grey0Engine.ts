@@ -8,7 +8,9 @@ import {
   Texture,
   PCFShadowMap,
   PerspectiveCamera,
+  Raycaster,
   Scene,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
@@ -19,20 +21,24 @@ import type { Grey0RenderContext, Grey0ResourceCounts, Grey0Viewport } from './i
 import type { Grey0Frame, Grey0Node } from './ir/types';
 import { Grey0Composer, type Grey0ComposerDiagnostics } from './postfx/Grey0Composer';
 import { Grey0MaterialRegistry, validateGrey0Material, type Grey0CustomMaterialPreset, type Grey0MaterialCompileResult, type Grey0MaterialParameters } from './materials/MaterialRegistry';
-import { GREY0_SURFACE_CATALOG, type Grey0MaterialKind } from './materials/surfaceCatalog';
+import { GREY0_SURFACE_CATALOG, GREY0_VOLUMETRIC_KINDS, type Grey0MaterialKind } from './materials/surfaceCatalog';
+import { isGrey0VolumetricKind } from './materials/volumetricHolo';
 import { createGrey0TextGlyphTexture, layoutGrey0TextGlyphs, updateGrey0KineticText, type Grey0TextStyle } from './geometry/textGeometry';
 import { GREY0_DEFAULT_PARTICLE_CONFIG, type Grey0ParticleEmitterConfig, type Grey0ParticleSystem } from './geometry/proceduralMeshes';
 import {
   bakeGrey0PaperSync,
   createGrey0ClothMaterial,
+  createGrey0FlagGeometry,
   createGrey0PaperGeometry,
   getGrey0ClothGeometry,
+  updateGrey0FlagWaveGeometry,
   updateGrey0PaperGeometry,
 } from './modifiers/physicsDriver';
 
 export class Grey0Engine {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
+  private readonly raycaster = new Raycaster();
   private readonly camera = new PerspectiveCamera(
     GREY0_ENGINE_DEFAULTS.cameraFieldOfView,
     1,
@@ -131,6 +137,11 @@ export class Grey0Engine {
     return this.assetManager.loadGrey0Texture(url, colorSpace);
   }
 
+  async loadVolume(url: string) {
+    this.assertActive();
+    return this.assetManager.loadGrey0Volume(url);
+  }
+
   createMaterial(kind: Grey0MaterialKind, parameters: Grey0MaterialParameters = {}): Material {
     this.assertActive();
     if (kind === 'grey0-custom-glsl') throw new Error('Use createValidatedCustomMaterial for user GLSL.');
@@ -213,7 +224,10 @@ export class Grey0Engine {
   }
 
   getSurfaceCatalog() {
-    return Object.values(GREY0_SURFACE_CATALOG).map(({ id, label, group, needsSubdivision }) => ({ id, label, group, needsSubdivision }));
+    return [
+      ...Object.values(GREY0_SURFACE_CATALOG).map(({ id, label, group, needsSubdivision }) => ({ id, label, group, needsSubdivision })),
+      ...GREY0_VOLUMETRIC_KINDS.map((id) => ({ id, label: id.replace('grey0-volumetric-', 'Volumetric '), group: 'volumetric' as const, needsSubdivision: false })),
+    ];
   }
 
   registerMaskAsset(id: string, texture: Texture): void {
@@ -265,7 +279,7 @@ export class Grey0Engine {
             const glassCard = this.geometryPool.createCard(this.composer.createLiquidGlassMaterial(), node.id, false);
             this.glassScene.add(glassCard);
             object = glassCard;
-          } else if (materialId !== 'grey0-optical-card' && materialId in GREY0_SURFACE_CATALOG) {
+          } else if (materialId !== 'grey0-optical-card' && (materialId in GREY0_SURFACE_CATALOG || isGrey0VolumetricKind(materialId))) {
             const surfaceMaterial = this.materialRegistry.create(
               materialId as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>,
               node.material.parameters,
@@ -280,7 +294,7 @@ export class Grey0Engine {
             object = card;
           }
         } else if (node.kind === 'mesh') {
-          const materialId = (node.material.id && node.material.id in GREY0_SURFACE_CATALOG
+          const materialId = (node.material.id && (node.material.id in GREY0_SURFACE_CATALOG || isGrey0VolumetricKind(node.material.id))
             ? node.material.id
             : 'grey0-holographic-foil') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
           if (node.assetId === 'crystal' || node.assetId === 'grey0-crystal') {
@@ -320,13 +334,22 @@ export class Grey0Engine {
           }
         } else if (node.kind === 'deformable-sheet') {
           const solver = String(node.material.parameters.solver ?? node.assetId ?? 'paper-pbd');
-          if (solver === 'cloth' || solver === 'flag-wave') {
+          if (solver === 'cloth') {
             const clothMat = createGrey0ClothMaterial();
             clothMat.uniforms.uMap.value = texture;
             const clothMesh = this.geometryPool.createTrackedMesh(getGrey0ClothGeometry(), clothMat, node.id, false);
             clothMesh.scale.set(node.geometry.width || 1.25, node.geometry.height || 1.65, 1);
             this.scene.add(clothMesh);
             object = clothMesh;
+          } else if (solver === 'flag-wave') {
+            const flagGeom = createGrey0FlagGeometry(node.geometry.width || 1.6, node.geometry.height || 1.1);
+            const materialId = (node.material.id && (node.material.id in GREY0_SURFACE_CATALOG || isGrey0VolumetricKind(node.material.id))
+              ? node.material.id
+              : 'grey0-paper-pbr') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
+            const flagMat = this.materialRegistry.create(materialId, { ...node.material.parameters, map: texture });
+            const flagMesh = this.geometryPool.createTrackedMesh(flagGeom, flagMat, node.id, true);
+            this.scene.add(flagMesh);
+            object = flagMesh;
           } else {
             const aspect = (node.geometry.width || 1.25) / Math.max(0.1, node.geometry.height || 1.65);
             const bake = bakeGrey0PaperSync({
@@ -369,6 +392,7 @@ export class Grey0Engine {
         object.userData.grey0GeomKey = geomKey;
         this.frameNodes.set(node.id, object);
       }
+      object.userData.grey0ClickUrl = node.clickUrl;
       object.visible = true;
       object.renderOrder = grey0DepthOrder.get(node.id) ?? 0;
       object.position.fromArray(node.transform.position);
@@ -377,7 +401,7 @@ export class Grey0Engine {
       object.updateMatrix();
       if (node.kind === 'deformable-sheet' && object instanceof Mesh) {
         const solver = String(node.material.parameters.solver ?? node.assetId ?? 'paper-pbd');
-        if (solver === 'cloth' || solver === 'flag-wave') {
+        if (solver === 'cloth') {
           const clothUniforms = (object.material as import('three').ShaderMaterial).uniforms;
           if (clothUniforms) {
             if (clothUniforms.uTime) clothUniforms.uTime.value = frame.timeSec;
@@ -386,6 +410,20 @@ export class Grey0Engine {
             if (clothUniforms.uFlutter) clothUniforms.uFlutter.value = Number(node.material.parameters.flutter ?? 0.5);
             if (clothUniforms.uOpacity) clothUniforms.uOpacity.value = node.opacity;
           }
+        } else if (solver === 'flag-wave') {
+          updateGrey0FlagWaveGeometry(
+            object.geometry,
+            frame.timeSec,
+            {
+              seed: Number(node.material.parameters.seed ?? 1),
+              windSpeed: Number(node.material.parameters.windSpeed ?? 3.2),
+              waveAmp: Number(node.material.parameters.waveAmp ?? 0.16),
+              waveFreq: Number(node.material.parameters.waveFreq ?? 5.5),
+              flutter: Number(node.material.parameters.flutter ?? 0.05),
+            },
+            node.geometry.width || 1.6,
+            node.geometry.height || 1.1,
+          );
         } else if (object.userData.grey0PaperBake) {
           updateGrey0PaperGeometry(
             object.geometry,
@@ -491,6 +529,26 @@ export class Grey0Engine {
       textures: assetResources.textures + composerResources.textures,
       materials: geometryResources.materials + composerResources.materials + assetResources.materials,
     };
+  }
+
+  pickNode(ndcX: number, ndcY: number): { id: string; clickUrl?: string } | null {
+    this.assertActive();
+    this.camera.updateMatrixWorld(true);
+    this.raycaster.setFromCamera(new Vector2(ndcX, ndcY), this.camera);
+    const hits = this.raycaster.intersectObjects([...this.scene.children, ...this.glassScene.children], true);
+    for (const hit of hits) {
+      let cur: Object3D | null = hit.object;
+      while (cur) {
+        if (cur.name && cur.name.startsWith('grey0-')) {
+          return {
+            id: cur.name,
+            clickUrl: typeof cur.userData.grey0ClickUrl === 'string' ? cur.userData.grey0ClickUrl : undefined,
+          };
+        }
+        cur = cur.parent;
+      }
+    }
+    return null;
   }
 
   getComposerDiagnostics(): Grey0ComposerDiagnostics {

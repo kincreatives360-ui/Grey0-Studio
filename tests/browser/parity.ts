@@ -1,6 +1,4 @@
-import { SceneRenderer } from '@/lib/renderer';
-import { SceneRenderer3D } from '@/lib/renderer3d';
-import { StudioRenderer3D } from '@/lib/studio/studioRenderer';
+import { Grey0StageAdapter, Grey0StudioAdapter } from '@/engine/Grey0StageAdapter';
 import { createStudioComposition, createStudioLayer } from '@/lib/studio/defaults';
 import { deconstructTemplateToShotFrame } from '@/lib/studio/templateDeconstructor';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -44,9 +42,9 @@ async function run() {
   store.setActiveTemplate('orbit-01');
   const scene = useSceneStore.getState();
   const pixiCanvas = canvasFor('pixi'), threeCanvas = canvasFor('three'), studioCanvas = canvasFor('studio');
-  const pixi = new SceneRenderer(), three = new SceneRenderer3D(), studio = new StudioRenderer3D();
+  const pixi = new Grey0StageAdapter(), three = new Grey0StageAdapter(), studio = new Grey0StudioAdapter();
   await pixi.init(pixiCanvas); await three.init(threeCanvas); studio.init(studioCanvas, width, height);
-  pixi.syncAssets(true); three.syncAssets(true);
+  pixi.syncAssets(); three.syncAssets();
   const comp = { ...createStudioComposition('Parity'), width, height };
   const shot = comp.shots[0];
   shot.durationSec = scene.duration;

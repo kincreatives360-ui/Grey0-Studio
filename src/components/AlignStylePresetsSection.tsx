@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { getAlignRawTemplate, getTemplate } from '@/templates';
-import { ALIGN_STYLE_PRESETS, type AlignStylePreset } from '@/align/alignEffectsSync';
+import { ALIGN_STYLE_PRESETS, type AlignStylePreset } from '@/engine/generators/choreography/styleSync';
 import CollapsibleSection from './CollapsibleSection';
 
 function PresetThumb({ preset }: { preset: AlignStylePreset }) {

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "npm run gen:export-sources && vite build",
+    "build:player": "vite build --config vite.player.config.ts",
+    "check:naming": "tsx scripts/check-grey0-naming.ts",
     "preview": "vite preview",
     "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
     "postinstall": "node scripts/patch-three.js",

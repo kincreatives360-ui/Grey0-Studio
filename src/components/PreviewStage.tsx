@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { SceneRenderer } from '@/lib/renderer';
+import { Grey0StageAdapter } from '@/engine/Grey0StageAdapter';
 import type { CardSlotBounds, IRenderer } from '@/lib/rendererTypes';
 import { setRendererInstance } from '@/lib/rendererInstance';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -214,19 +214,7 @@ export default function PreviewStage() {
     (async () => {
       let localRenderer: IRenderer | null = null;
       try {
-        if (engine === 'hybrid') {
-          const { HybridStageRenderer } = await import('@/lib/HybridStageRenderer');
-          localRenderer = new HybridStageRenderer();
-        } else if (engine === 'align') {
-          const { AlignStageRenderer } = await import('@/align/AlignStageRenderer');
-          localRenderer = new AlignStageRenderer();
-        } else if (engine === 'webgl') {
-          // three stays out of the bundle for 2D-only sessions
-          const { SceneRenderer3D } = await import('@/lib/renderer3d');
-          localRenderer = new SceneRenderer3D();
-        } else {
-          localRenderer = new SceneRenderer();
-        }
+        localRenderer = new Grey0StageAdapter();
         if (!mounted || initGeneration !== initGenerationRef.current) {
           localRenderer.destroy();
           return;

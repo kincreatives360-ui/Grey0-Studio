@@ -30,6 +30,56 @@ export interface Grey0ClothParams {
   fold?: number;
 }
 
+export interface Grey0FlagWaveParams {
+  seed?: number;
+  windSpeed?: number;
+  waveAmp?: number;
+  waveFreq?: number;
+  flutter?: number;
+}
+
+export function createGrey0FlagGeometry(width = 1.6, height = 1.1, segX = 28, segY = 18): PlaneGeometry {
+  return new PlaneGeometry(width, height, segX, segY);
+}
+
+export function updateGrey0FlagWaveGeometry(
+  geometry: BufferGeometry,
+  timeSec: number,
+  params: Grey0FlagWaveParams,
+  width = 1.6,
+  height = 1.1,
+): void {
+  const posAttr = geometry.getAttribute('position') as BufferAttribute | undefined;
+  const uvAttr = geometry.getAttribute('uv') as BufferAttribute | undefined;
+  if (!posAttr || !uvAttr) return;
+
+  const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
+  const seed = Number(params.seed ?? 1) * 0.37;
+  const windSpeed = Number(params.windSpeed ?? 3.2);
+  const waveAmp = Number(params.waveAmp ?? 0.16);
+  const waveFreq = Number(params.waveFreq ?? 5.5);
+  const flutter = Number(params.flutter ?? 0.05);
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const u = uvAttr.getX(i);
+    const v = uvAttr.getY(i);
+    const pin = Math.min(1, Math.max(0, u / 0.18));
+    const pinSmooth = pin * pin * (3 - 2 * pin);
+    const primary = Math.sin(u * waveFreq - safeTime * windSpeed + seed + v * 1.4) * waveAmp;
+    const secondary = Math.cos(u * waveFreq * 2.1 - safeTime * windSpeed * 1.7 + v * 3.2 + seed) * flutter;
+    const droop = -u * u * 0.06;
+
+    posAttr.setXYZ(
+      i,
+      (u - 0.5) * width,
+      (v - 0.5) * height + droop * pinSmooth,
+      (primary + secondary) * pinSmooth,
+    );
+  }
+  posAttr.needsUpdate = true;
+  geometry.computeVertexNormals();
+}
+
 const samplerCache = new WeakMap<PaperBakeResult, CrumpleSampler>();
 const PAPER_LIGHT_DIR = new Vector3(-2.5, 3.5, 5).normalize();
 

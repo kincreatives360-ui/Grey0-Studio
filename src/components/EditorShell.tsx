@@ -19,7 +19,6 @@ import { flushWorkspace, startWorkspaceAutosave } from '@/lib/workspacePersist';
 import ProjectConflictBanner from '@/components/ProjectConflictBanner';
 import { captureProjectDocument } from '@/lib/projectDocuments';
 import { saveRecovery } from '@/lib/projectRecovery';
-import { detectWebGPUSupport } from '@/lib/webgpu';
 import { StudioCollabSession } from '@/lib/collab/crdtSync';
 
 const MobileEditor = lazy(() => import('@/components/MobileEditor'));
@@ -101,7 +100,6 @@ export default function EditorShell({ children }: { children?: React.ReactNode }
   }, []);
 
   useEffect(() => {
-    void detectWebGPUSupport();
     useUIStore.getState().hydratePreferences();
     useProjectStore.getState().bootstrap();
     const stopHistory = useHistoryStore.getState().start();

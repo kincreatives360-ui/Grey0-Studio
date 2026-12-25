@@ -5,7 +5,7 @@
    fully square corners. Dark theme kept under [data-theme="dark"].
    ============================================================ */
 :root {
-  /* ---- Surfaces (AlignCanvas + Movo hybrid, Light) ---- */
+  /* ---- Surfaces (Grey0 Light) ---- */
   --stage:      #eeeef0;   /* canvas area behind the preview */
   --stage-dot:  rgba(0,0,0,0.075);
   --stage-edge: rgba(0,0,0,0.14);
@@ -57,7 +57,7 @@
   --gz-neg-fill:  rgba(16, 19, 26, 0.55);  /* hollow balls, readable on any wall */
   --gz-label:     #0f1319;                 /* letters on the filled balls */
 
-  /* ---- Concentric Radii (Movo + AlignCanvas) ---- */
+  /* ---- Concentric Radii (Grey0) ---- */
   --r-panel: 14px;    /* main workspace panels & floating bars */
   --r-card:  12px;    /* outer panel frames & inspector cards */
   --r-ctrl:  10px;    /* inputs, controls, buttons, fields, searchbox */

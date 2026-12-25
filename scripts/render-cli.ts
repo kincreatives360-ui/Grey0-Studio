@@ -12,6 +12,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { evaluateGrey0Choreography, GREY0_DEFAULT_STYLE } from '../src/engine/generators/choreography/Grey0ChoreographyGenerator';
 import {
   createBatchRenderJobs,
   createStudioComposition,
@@ -113,13 +114,29 @@ function main() {
     }
   }
 
+  const grey0Frame = evaluateGrey0Choreography({
+    project: {
+      templateId: 'grey0-placeholder',
+      params: {},
+      animation: { duration: 0, alternate: false, movement: 'continuous', direction: 'forward', speed: 1, window: 0.65, tilt: false, easingIntensity: 1, easingCurve: 'default', inOut: false },
+      composition: { padding: 0, displacement: 'normal', distribution: { enabled: false, axis: 'horizontal', fill: false, gap: 0.12, columns: 3, symmetry: 1, fade: 0, x: 0, y: 0, z: 0 } },
+      media: { seed: 4201 },
+      style: GREY0_DEFAULT_STYLE,
+    },
+    timeSec: 0,
+    width: comp.width,
+    height: comp.height,
+  });
+
   const manifest = {
     generator: 'grey0-headless-cli',
+    engine: 'Grey0Engine',
     compositionId: comp.id,
     name: comp.name,
     fps: comp.fps,
     totalFrames: timeline.totalFrames,
     durationSec: Number((timeline.totalFrames / Math.max(1, comp.fps)).toFixed(3)),
+    grey0NodeCount: grey0Frame.nodes.length,
     jobs: jobs.map(({ id, label, aspect, width, height, fps, format }) => ({
       id, label, aspect, width, height, fps, format,
     })),

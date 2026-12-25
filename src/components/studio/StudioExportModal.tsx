@@ -20,7 +20,8 @@ import {
   type StudioExportFormat,
   type StudioExportScope,
 } from '@/lib/studio';
-import { StudioRenderer3D } from '@/lib/studio/studioRenderer';
+import { Grey0StudioAdapter } from '@/engine/Grey0StageAdapter';
+import { generateGrey0EmbedSnippet, serializeGrey0Recipe } from '@/engine/export/playerBundle';
 import { encodeWebmWebCodecs } from '@/lib/webmExport';
 import { supportsWebCodecs } from '@/lib/webcodecsExport';
 import AppDropdown from '@/components/AppDropdown';
@@ -120,7 +121,7 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
       const canvas = document.createElement('canvas');
       canvas.width = job.width;
       canvas.height = job.height;
-      const renderer = new StudioRenderer3D();
+      const renderer = new Grey0StudioAdapter();
       let stream: MediaStream | null = null;
       let recorder: MediaRecorder | null = null;
 
@@ -455,6 +456,48 @@ export default function StudioExportModal({ onClose }: StudioExportModalProps) {
             }}
           >
             Clear Queue
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              const recipe = {
+                version: 1 as const,
+                kind: 'studio' as const,
+                templateId: composition.id || 'grey0-studio',
+                durationSec: resolveCompositionTimeline(composition).totalSec,
+                width: composition.width,
+                height: composition.height,
+                interactive: { pointerTilt: true, dragOrbit: true, scrollScrub: true, clickUrls: true },
+              };
+              const blob = new Blob([serializeGrey0Recipe(recipe)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${composition.name || 'grey0-recipe'}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            Recipe JSON
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              const snippet = generateGrey0EmbedSnippet({
+                version: 1,
+                kind: 'studio',
+                templateId: composition.id || 'grey0-studio',
+                durationSec: resolveCompositionTimeline(composition).totalSec,
+                width: composition.width,
+                height: composition.height,
+                interactive: { pointerTilt: true, dragOrbit: true, scrollScrub: true, clickUrls: true },
+              });
+              void navigator.clipboard?.writeText(snippet);
+            }}
+          >
+            Copy Embed
           </button>
           <div style={{ flex: 1 }} />
           <button type="button" className="btn" onClick={onClose}>

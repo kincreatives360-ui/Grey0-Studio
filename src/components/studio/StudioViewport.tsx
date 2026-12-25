@@ -12,7 +12,7 @@ import {
   Compass,
   Eye,
 } from 'lucide-react';
-import { StudioRenderer3D, type GizmoMode } from '@/lib/studio/studioRenderer';
+import { Grey0StudioAdapter, type Grey0GizmoMode as GizmoMode } from '@/engine/Grey0StageAdapter';
 import { resolveCompositionFrame, resolveCompositionTimeline } from '@/lib/studio';
 import { useStudioStore } from '@/store/useStudioStore';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -36,7 +36,7 @@ interface StudioViewportProps {
 export default function StudioViewport(props: StudioViewportProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const rendererRef = useRef<StudioRenderer3D | null>(null);
+  const rendererRef = useRef<Grey0StudioAdapter | null>(null);
   const dragRef = useRef<{ x: number; y: number; moved: boolean; pan: boolean } | null>(null);
   const wipeDragRef = useRef(false);
 
@@ -118,7 +118,7 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
   const gizmoSuppressedRef = useRef(false);
 
   const syncCurrentGizmo = useCallback(
-    (r: StudioRenderer3D) => {
+    (r: Grey0StudioAdapter) => {
       const shot = composition.shots.find((sh) => sh.id === composition.activeShotId) ?? composition.shots[0];
       if (!shot) return;
       const selLayer = shot.layers.find((l) => l.id === selectedLayerId);
@@ -169,7 +169,7 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const renderNow = useCallback((r: StudioRenderer3D) => {
+  const renderNow = useCallback((r: Grey0StudioAdapter) => {
     const s = useStudioStore.getState();
     const comp = effectiveCompRef.current;
     const shot = comp.shots.find((sh) => sh.id === comp.activeShotId) ?? comp.shots[0];
@@ -189,11 +189,11 @@ export default function StudioViewport(props: StudioViewportProps = {}) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const r = new StudioRenderer3D();
+    const r = new Grey0StudioAdapter();
     try {
       r.init(canvas, effectiveCompRef.current.width, effectiveCompRef.current.height);
     } catch (err) {
-      console.warn('StudioRenderer3D WebGL init failed:', err);
+      console.warn('Grey0StudioAdapter WebGL init failed:', err);
       r.destroy();
       return;
     }

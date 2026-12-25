@@ -1,6 +1,8 @@
 export interface Grey0RenderContext {
   timeSec: number;
   frame?: Grey0Frame;
+  scrollProgress?: number;
+  pointer?: { x: number; y: number; down: boolean };
   audioBands?: { bass: number; mid: number; treble: number; rms: number; peak?: number };
 }
 
@@ -46,6 +48,7 @@ export interface Grey0Node {
   material: Grey0MaterialBinding;
   geometry: { width: number; height: number; depth: number; radius: number };
   assetId?: string;
+  clickUrl?: string;
   opacity: number;
   fallbackFeatures: string[];
 }

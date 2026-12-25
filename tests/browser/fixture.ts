@@ -1,6 +1,4 @@
-import { SceneRenderer } from '@/lib/renderer';
-import { SceneRenderer3D } from '@/lib/renderer3d';
-import { StudioRenderer3D } from '@/lib/studio/studioRenderer';
+import { Grey0StageAdapter, Grey0StudioAdapter } from '@/engine/Grey0StageAdapter';
 import { createStudioComposition, createStudioLayer, createStudioTransform } from '@/lib/studio/defaults';
 import { useSceneStore } from '@/store/useSceneStore';
 
@@ -21,7 +19,7 @@ async function run() {
   let capture: (f: number) => string;
   let destroy: () => void;
   if (engine === 'studio') {
-    const renderer = new StudioRenderer3D();
+    const renderer = new Grey0StudioAdapter();
     renderer.init(canvas, 640, 360);
     const comp = { ...createStudioComposition('Fixture'), width: 640, height: 360 };
     const shot = comp.shots[0];
@@ -35,9 +33,9 @@ async function run() {
     capture = (f) => { render(f); return canvas.toDataURL('image/png'); };
     destroy = () => renderer.destroy();
   } else {
-    const renderer = engine === 'three' ? new SceneRenderer3D() : new SceneRenderer();
+    const renderer = new Grey0StageAdapter();
     await renderer.init(canvas);
-    renderer.syncAssets(true);
+    renderer.syncAssets();
     render = (f) => renderer.renderFrame(f);
     capture = (f) => renderer.captureFrame(f, 'png');
     destroy = () => renderer.destroy();

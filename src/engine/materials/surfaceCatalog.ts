@@ -13,6 +13,8 @@ import { metallicFoilMaterial } from '../../lib/materials/metallicFoil';
 import { risographPrintMaterial } from '../../lib/materials/risographPrint';
 import { softJellyMaterial } from '../../lib/materials/softJelly';
 
+import { GREY0_VOLUMETRIC_KINDS, type Grey0VolumetricKind } from './volumetricHolo';
+
 export type Grey0MaterialKind =
   | 'grey0-acrylic-sleeve'
   | 'grey0-brushed-metal'
@@ -28,9 +30,10 @@ export type Grey0MaterialKind =
   | 'grey0-risograph-print'
   | 'grey0-soft-jelly'
   | 'grey0-paper-pbr'
+  | Grey0VolumetricKind
   | 'grey0-custom-glsl';
 
-export type Grey0SurfaceKind = Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
+export type Grey0SurfaceKind = Exclude<Grey0MaterialKind, 'grey0-custom-glsl' | Grey0VolumetricKind>;
 
 export interface Grey0MaterialShaderSource {
   sourceId: string;
@@ -78,3 +81,4 @@ export const GREY0_SURFACE_CATALOG: Record<Grey0SurfaceKind, Grey0SurfaceDefinit
 };
 
 export const GREY0_SURFACE_KINDS = Object.keys(GREY0_SURFACE_CATALOG) as Grey0SurfaceKind[];
+export { GREY0_VOLUMETRIC_KINDS, type Grey0VolumetricKind };

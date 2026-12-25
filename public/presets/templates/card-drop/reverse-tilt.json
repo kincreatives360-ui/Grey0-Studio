@@ -1,0 +1,447 @@
+{
+  "id": "card-drop",
+  "name": "Card drop",
+  "kind": "motion-component",
+  "version": 1,
+  "layout": {
+    "type": "stack",
+    "count": 6,
+    "gap": 3,
+    "falloff": 0
+  },
+  "pose": {
+    "tilt": {
+      "x": -23,
+      "y": 0,
+      "z": 0
+    },
+    "stagger": {
+      "radial": 0,
+      "vertical": 0
+    }
+  },
+  "behaviour": {
+    "type": "drop",
+    "direction": "reverse",
+    "tone": "core"
+  },
+  "timing": {
+    "hold": 0.4,
+    "transition": 0.75,
+    "loop": true
+  },
+  "easing": {
+    "source": "master"
+  },
+  "animationIn": {
+    "type": "Fade"
+  },
+  "content": {
+    "kind": "image",
+    "count": 5,
+    "matte": true,
+    "aspect": "4:5"
+  },
+  "params": {
+    "count": {
+      "value": 6,
+      "range": [
+        3,
+        20
+      ],
+      "step": 1,
+      "default": 5,
+      "scope": "structure",
+      "domain": "design",
+      "label": "Cards"
+    },
+    "gap": {
+      "value": 3,
+      "range": [
+        0.2,
+        4
+      ],
+      "step": 0.01,
+      "default": 0.55,
+      "scope": "structure",
+      "domain": "design",
+      "label": "Z gap"
+    },
+    "falloff": {
+      "value": 0,
+      "range": [
+        0,
+        0.2
+      ],
+      "step": 0.005,
+      "default": 0,
+      "scope": "structure",
+      "domain": "design",
+      "label": "Scale falloff"
+    },
+    "cardSize": {
+      "value": 3.19,
+      "range": [
+        0.2,
+        4
+      ],
+      "step": 0.01,
+      "default": 2.2,
+      "scope": "structure",
+      "domain": "design"
+    },
+    "corner": {
+      "value": 0.12,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0.12,
+      "scope": "user",
+      "domain": "design",
+      "label": "Corner"
+    },
+    "drop": {
+      "value": 4.800000000000001,
+      "range": [
+        2,
+        9
+      ],
+      "step": 0.05,
+      "default": 5.5,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Drop"
+    },
+    "fall": {
+      "value": 3.45,
+      "range": [
+        1,
+        3.5
+      ],
+      "step": 0.05,
+      "default": 2.2,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Fall"
+    },
+    "hold": {
+      "value": 0.4,
+      "range": [
+        0.4,
+        4
+      ],
+      "step": 0.1,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Hold"
+    },
+    "transition": {
+      "value": 0.75,
+      "range": [
+        0.1,
+        1.5
+      ],
+      "step": 0.05,
+      "default": 0.6,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Transition"
+    },
+    "stepSize": {
+      "value": 1,
+      "range": [
+        0.25,
+        4
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Step size"
+    },
+    "cardTiltX": {
+      "value": 0,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt X"
+    },
+    "cardTiltY": {
+      "value": 0,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt Y"
+    },
+    "cardTiltZ": {
+      "value": 0,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt Z"
+    },
+    "cardStagger": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Tilt stagger"
+    },
+    "cardStaggerStep": {
+      "value": 10,
+      "range": [
+        0,
+        30
+      ],
+      "step": 1,
+      "default": 5,
+      "scope": "user",
+      "domain": "design",
+      "label": "Stagger step"
+    },
+    "posX": {
+      "value": 0,
+      "range": [
+        -6,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Position X"
+    },
+    "posY": {
+      "value": -1.35,
+      "range": [
+        -6,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Position Y"
+    },
+    "viewScale": {
+      "value": 0.75,
+      "range": [
+        0.2,
+        3
+      ],
+      "step": 0.01,
+      "default": 1,
+      "scope": "user",
+      "domain": "design",
+      "label": "Scale"
+    },
+    "dispZ": {
+      "value": 0,
+      "range": [
+        0,
+        3
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Displace Z"
+    },
+    "dispY": {
+      "value": 0,
+      "range": [
+        0,
+        3
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Displace Y"
+    },
+    "dispSpeed": {
+      "value": 0.9,
+      "range": [
+        0.1,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Speed"
+    },
+    "dispOffset": {
+      "value": 0.4,
+      "range": [
+        0,
+        2
+      ],
+      "step": 0.02,
+      "default": 0.4,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Offset"
+    },
+    "freeOrbit": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Free orbit"
+    },
+    "orbitSpeed": {
+      "value": 0.7000000000000001,
+      "range": [
+        0.2,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Orbit speed"
+    },
+    "orbitRange": {
+      "value": 15,
+      "range": [
+        0,
+        360
+      ],
+      "step": 5,
+      "default": 360,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Orbit range"
+    },
+    "panX": {
+      "value": 0,
+      "range": [
+        0,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan X"
+    },
+    "panZ": {
+      "value": 0,
+      "range": [
+        0,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan Z"
+    },
+    "panSpeed": {
+      "value": 0.4,
+      "range": [
+        0.1,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan speed"
+    },
+    "scaleRamp": {
+      "value": 0,
+      "range": [
+        0,
+        2
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Scale ramp"
+    },
+    "rampFocus": {
+      "value": 90,
+      "range": [
+        0,
+        360
+      ],
+      "step": 1,
+      "default": 90,
+      "scope": "user",
+      "domain": "design",
+      "label": "Ramp focus"
+    },
+    "continuous": {
+      "value": 1,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Mode"
+    },
+    "dropTurn": {
+      "value": 0,
+      "range": [
+        0,
+        360
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Drop turn"
+    },
+    "dropTumble": {
+      "value": 0,
+      "range": [
+        -360,
+        360
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Drop tumble"
+    }
+  },
+  "bindings": {
+    "easing": "brand",
+    "timing": "component",
+    "tone": "brand"
+  }
+}

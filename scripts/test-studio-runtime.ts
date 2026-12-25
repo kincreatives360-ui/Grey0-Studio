@@ -41,7 +41,7 @@ import {
 import { buildSheet } from '../src/lib/paper/sheetBuilder';
 import { bakePaperLayout } from '../src/lib/paper/pbdSolver';
 import { validateWebSourceSecurity } from '../src/lib/webCompile';
-import { resolvePreferredBackend } from '../src/lib/webgpu';
+import { GREY0_ENGINE_DEFAULTS } from '../src/engine/constants';
 import { extractFFTBands } from '../src/lib/audio/fftAnalyzer';
 import { DEFAULT_PARTICLE_CONFIG, evaluateParticleAtTime } from '../src/lib/studio/particleSystem';
 import { parseCubeLut, sampleCubeLut } from '../src/lib/color/colorPipeline';
@@ -377,7 +377,7 @@ assert.ok(validateWebSourceSecurity('const c = document.cookie;') !== null, 'mus
 assert.equal(validateWebSourceSecurity('export default function Card() { return <div className="p-4">Hi</div>; }'), null, 'safe JSX must pass');
 
 // 14. WebGPU probe, Audio FFT + Node Graph, Particles, 3D LUT, CRDT
-assert.ok(['webgpu', 'webgl2', 'webgl'].includes(resolvePreferredBackend()), 'backend resolver must return valid backend');
+assert.ok(GREY0_ENGINE_DEFAULTS.pixelRatioLimit >= 1, 'Grey0 engine defaults must be valid');
 
 const fakeBins = new Uint8Array(256);
 fakeBins[1] = 255; // bass

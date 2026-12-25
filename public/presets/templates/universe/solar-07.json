@@ -1,0 +1,1250 @@
+{
+ "name": "Solar 545",
+ "type": "quint-composition",
+ "version": 1,
+ "savedAt": 1796308526507,
+ "defs": {
+  "universe": {
+   "id": "universe",
+   "name": "Solar",
+   "kind": "motion-component",
+   "version": 1,
+   "layout": {
+    "type": "universe",
+    "frames": 1
+   },
+   "pose": {
+    "tilt": {
+     "x": -4.114453125,
+     "y": -0.15468749999999998,
+     "z": 0
+    },
+    "stagger": {
+     "radial": 0,
+     "vertical": 0
+    }
+   },
+   "behaviour": {
+    "type": "universe",
+    "tone": "core"
+   },
+   "timing": {
+    "loop": true
+   },
+   "easing": {
+    "source": "master",
+    "curve": [
+     0.25,
+     0,
+     0,
+     1
+    ]
+   },
+   "animationIn": {
+    "type": "Fade"
+   },
+   "content": {
+    "kind": "image",
+    "count": 4,
+    "matte": true,
+    "aspect": "4:5"
+   },
+   "params": {
+    "cardSize": {
+     "value": 4.4,
+     "range": [
+      2,
+      6
+     ],
+     "step": 0.04,
+     "default": 4,
+     "scope": "user",
+     "domain": "design",
+     "label": "Image size"
+    },
+    "corner": {
+     "value": 0.14,
+     "range": [
+      0,
+      1
+     ],
+     "step": 0.01,
+     "default": 0.1,
+     "scope": "user",
+     "domain": "design",
+     "label": "Corner"
+    },
+    "uniDir": {
+     "value": "right+up",
+     "default": "right",
+     "scope": "user",
+     "domain": "motion",
+     "label": "Direction"
+    },
+    "uniStep": {
+     "value": 1,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Motion"
+    },
+    "uniSpeed": {
+     "value": 30,
+     "range": [
+      5,
+      100
+     ],
+     "step": 1,
+     "default": 30,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Speed"
+    },
+    "uniTrans": {
+     "value": 2,
+     "range": [
+      0.6,
+      4
+     ],
+     "step": 0.1,
+     "default": 2,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Transition"
+    },
+    "uniHold": {
+     "value": 1.8,
+     "range": [
+      0.2,
+      5
+     ],
+     "step": 0.1,
+     "default": 1.8,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Hold"
+    },
+    "uniDrift": {
+     "value": 25,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 25,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Drift"
+    },
+    "uniFloat": {
+     "value": 56,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 25,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Float"
+    },
+    "uniFade": {
+     "value": 0,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 30,
+     "scope": "user",
+     "domain": "design",
+     "label": "Depth fade"
+    },
+    "cardBend": {
+     "value": 0,
+     "range": [
+      0,
+      2
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend"
+    },
+    "heroBendMode": {
+     "value": "point",
+     "default": "h",
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend shape"
+    },
+    "heroBendX": {
+     "value": -0.5,
+     "range": [
+      -0.5,
+      0.5
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend from X"
+    },
+    "heroBendY": {
+     "value": 0.5,
+     "range": [
+      -0.5,
+      0.5
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Bend from Y"
+    },
+    "uniCount": {
+     "value": 7,
+     "range": [
+      0,
+      12
+     ],
+     "step": 1,
+     "default": 3,
+     "scope": "user",
+     "domain": "design",
+     "label": "Elements"
+    },
+    "uniDepth": {
+     "value": 97,
+     "range": [
+      0,
+      250
+     ],
+     "step": 1,
+     "default": 50,
+     "scope": "user",
+     "domain": "design",
+     "label": "Depth"
+    },
+    "uniSpread": {
+     "value": 5,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 50,
+     "scope": "user",
+     "domain": "design",
+     "label": "Spread X"
+    },
+    "uniElSize": {
+     "value": 132,
+     "range": [
+      50,
+      180
+     ],
+     "step": 1,
+     "default": 100,
+     "scope": "user",
+     "domain": "design",
+     "label": "Element size"
+    },
+    "uniDist": {
+     "value": "front",
+     "default": "mixed",
+     "scope": "user",
+     "domain": "design",
+     "label": "Distribute"
+    },
+    "uniKinds": {
+     "value": {
+      "pill": 2,
+      "text": 1,
+      "shape": 2,
+      "logo": 0,
+      "image": 1
+     },
+     "scope": "user",
+     "domain": "design",
+     "label": "Element types"
+    },
+    "uniSeed": {
+     "value": 23,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Arrangement"
+    },
+    "uniPillLook": {
+     "value": "",
+     "default": "",
+     "scope": "user",
+     "domain": "design",
+     "label": "Pill style"
+    },
+    "uniShapeFill": {
+     "value": "colour",
+     "default": "colour",
+     "scope": "user",
+     "domain": "design",
+     "label": "Shape style"
+    },
+    "uniLayers": {
+     "value": [
+      {
+       "id": "umwt6zmwm1463",
+       "slot": 1,
+       "kind": "image",
+       "pos": {
+        "x": 2.185,
+        "y": 2.068
+       },
+       "front": false,
+       "scale": 168,
+       "o": {
+        "radius": 11,
+        "uScale": 123,
+        "src": "/templates/universe/img/298518d6.jpg"
+       },
+       "ok": "image",
+       "zs": 0.351,
+       "baked": 1
+      },
+      {
+       "id": "umwt6zn9l2783",
+       "slot": 2,
+       "kind": "pill",
+       "pos": {
+        "x": 0,
+        "y": 1.347
+       },
+       "front": true,
+       "scale": 72,
+       "o": {
+        "text": "Product",
+        "textAuto": false,
+        "on": true,
+        "icon": "/surface-mark.svg",
+        "iconOn": true,
+        "iconSide": "leading",
+        "iconGap": 1,
+        "iconTint": "auto",
+        "well": false,
+        "wellColor": null,
+        "font": "Inter",
+        "weight": "400",
+        "size": 30,
+        "tracking": -0.035,
+        "color": "#ffffff",
+        "psize": 100,
+        "radius": 100,
+        "stroke": false,
+        "strokeW": 3,
+        "strokeColor": null,
+        "fill": "glass",
+        "fillColor": "#ffffff",
+        "fillGrad": {
+         "g": true,
+         "c1": "#7ee8a2",
+         "c2": "#21bdff",
+         "ang": 135,
+         "range": 1
+        },
+        "fillOpacity": 1,
+        "glass": {
+         "refraction": 1,
+         "bevel": 0.36,
+         "depth": 0.53,
+         "dispersion": 0.49,
+         "frost": 0.44,
+         "tint": 0,
+         "rim": 0.5
+        },
+        "x": 50,
+        "y": 50,
+        "depth": "front",
+        "anim": "static",
+        "dur": 1,
+        "fade": 0.45,
+        "delay": 0,
+        "pillWidth": 0.58,
+        "uScale": 72,
+        "wheel": false
+       },
+       "zs": 0.529,
+       "ok": "pill",
+       "baked": 1
+      },
+      {
+       "id": "umwt6znja4786",
+       "slot": 4,
+       "kind": "pill",
+       "pos": {
+        "x": 1.818,
+        "y": -0.604
+       },
+       "front": true,
+       "scale": 72,
+       "o": {
+        "text": "Strategy",
+        "textAuto": false,
+        "on": true,
+        "icon": "/surface-mark.svg",
+        "iconOn": true,
+        "iconSide": "leading",
+        "iconGap": 1,
+        "iconTint": "auto",
+        "well": false,
+        "wellColor": null,
+        "font": "Inter",
+        "weight": "400",
+        "size": 30,
+        "tracking": -0.035,
+        "color": "#ffffff",
+        "psize": 100,
+        "radius": 100,
+        "stroke": false,
+        "strokeW": 3,
+        "strokeColor": null,
+        "fill": "glass",
+        "fillColor": "#ffffff",
+        "fillGrad": {
+         "g": true,
+         "c1": "#7ee8a2",
+         "c2": "#21bdff",
+         "ang": 135,
+         "range": 1
+        },
+        "fillOpacity": 1,
+        "glass": {
+         "refraction": 1,
+         "bevel": 0.36,
+         "depth": 0.53,
+         "dispersion": 0.49,
+         "frost": 0.44,
+         "tint": 0,
+         "rim": 0.5
+        },
+        "x": 50,
+        "y": 50,
+        "depth": "front",
+        "anim": "static",
+        "dur": 1,
+        "fade": 0.45,
+        "delay": 0,
+        "pillWidth": 0.58,
+        "uScale": 72,
+        "wheel": false
+       },
+       "zs": 0.452,
+       "ok": "pill",
+       "baked": 1
+      },
+      {
+       "id": "umwt78e9l5457",
+       "slot": 5,
+       "kind": "image",
+       "pos": {
+        "x": 0.267,
+        "y": -1.383
+       },
+       "front": true,
+       "scale": 74,
+       "o": {
+        "radius": 11,
+        "uScale": 123,
+        "src": "/banks/system/system-222.jpg"
+       },
+       "ok": "image",
+       "zs": 0.849,
+       "baked": 1
+      },
+      {
+       "id": "umwt7ag066927",
+       "slot": 6,
+       "kind": "text",
+       "pos": {
+        "x": -2.036,
+        "y": -0.318
+       },
+       "front": true,
+       "scale": 90,
+       "o": {
+        "text": "Brand",
+        "font": "Instrument Sans",
+        "weight": "400",
+        "tracking": 0,
+        "leading": 1.1,
+        "align": "center",
+        "role": "headline",
+        "color": "#ffffff",
+        "uScale": 66
+       },
+       "ok": "text",
+       "zs": 0.621,
+       "baked": 1
+      },
+      {
+       "id": "umwtnahp17952",
+       "slot": 7,
+       "kind": "image",
+       "pos": {
+        "x": -1.818,
+        "y": 1.23
+       },
+       "front": true,
+       "scale": 96,
+       "o": {
+        "radius": 11,
+        "uScale": 123,
+        "src": "/templates/universe/img/79d12863.jpg"
+       },
+       "ok": "image",
+       "zs": 0.849,
+       "baked": 1
+      },
+      {
+       "id": "umwv3tjdp0498",
+       "slot": 0,
+       "kind": "text",
+       "pos": {
+        "x": 3.029,
+        "y": 0.555
+       },
+       "front": false,
+       "scale": 90,
+       "o": {
+        "text": "Design",
+        "font": "Instrument Sans",
+        "weight": "400",
+        "tracking": 0,
+        "leading": 1.1,
+        "align": "center",
+        "role": "headline",
+        "color": "#ffffff",
+        "uScale": 66
+       },
+       "ok": "text",
+       "zs": 0.621,
+       "baked": 1
+      }
+     ],
+     "scope": "user",
+     "domain": "design",
+     "label": "Layers"
+    },
+    "uniInit": {
+     "value": 1,
+     "default": 0,
+     "scope": "structure",
+     "domain": "design"
+    },
+    "cardTiltX": {
+     "value": 0,
+     "range": [
+      -180,
+      180
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Card tilt X"
+    },
+    "cardTiltY": {
+     "value": 0,
+     "range": [
+      -180,
+      180
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Card tilt Y"
+    },
+    "cardTiltZ": {
+     "value": 0,
+     "range": [
+      -180,
+      180
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Card tilt Z"
+    },
+    "cardStagger": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Tilt stagger"
+    },
+    "cardStaggerStep": {
+     "value": 5,
+     "range": [
+      0,
+      30
+     ],
+     "step": 1,
+     "default": 5,
+     "scope": "user",
+     "domain": "design",
+     "label": "Stagger step"
+    },
+    "posX": {
+     "value": 0.050624999999998144,
+     "range": [
+      -12,
+      12
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Position X"
+    },
+    "posY": {
+     "value": 0.021328124999999983,
+     "range": [
+      -12,
+      12
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Position Y"
+    },
+    "viewScale": {
+     "value": 0.8013515624999997,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.01,
+     "default": 1,
+     "scope": "user",
+     "domain": "design",
+     "label": "Scale"
+    },
+    "dispZ": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Displace Z"
+    },
+    "dispY": {
+     "value": 0,
+     "range": [
+      0,
+      3
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Displace Y"
+    },
+    "dispSpeed": {
+     "value": 1,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Speed"
+    },
+    "dispOffset": {
+     "value": 0.4,
+     "range": [
+      0,
+      2
+     ],
+     "step": 0.02,
+     "default": 0.4,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Offset"
+    },
+    "waveDepth": {
+     "value": 0,
+     "range": [
+      0,
+      1.5
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Depth"
+    },
+    "waveFreq": {
+     "value": 1,
+     "range": [
+      0.25,
+      4
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Frequency"
+    },
+    "waveSpeed": {
+     "value": 1,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Speed"
+    },
+    "waveRadial": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Style"
+    },
+    "waveVert": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Direction"
+    },
+    "freeOrbit": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Free orbit"
+    },
+    "orbitX": {
+     "value": 0,
+     "range": [
+      -3,
+      3
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Spin X"
+    },
+    "orbitY": {
+     "value": 1,
+     "range": [
+      -3,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Spin Y"
+    },
+    "orbitZ": {
+     "value": 0,
+     "range": [
+      -3,
+      3
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Spin Z"
+    },
+    "panX": {
+     "value": 0,
+     "range": [
+      0,
+      6
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Pan X"
+    },
+    "panZ": {
+     "value": 0,
+     "range": [
+      0,
+      6
+     ],
+     "step": 0.05,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Pan Z"
+    },
+    "panSpeed": {
+     "value": 1,
+     "range": [
+      0.1,
+      3
+     ],
+     "step": 0.05,
+     "default": 1,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Pan speed"
+    },
+    "scaleRamp": {
+     "value": 0,
+     "range": [
+      0,
+      2
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "design",
+     "label": "Scale ramp"
+    },
+    "rampFocus": {
+     "value": 90,
+     "range": [
+      0,
+      360
+     ],
+     "step": 1,
+     "default": 90,
+     "scope": "user",
+     "domain": "design",
+     "label": "Ramp focus"
+    },
+    "rampCycle": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 0.01,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Ramp cycle"
+    },
+    "continuous": {
+     "value": 0,
+     "range": [
+      0,
+      1
+     ],
+     "step": 1,
+     "default": 0,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Mode"
+    },
+    "uniStyles": {
+     "value": {
+      "pill": {
+       "iconOn": true,
+       "iconSide": "leading",
+       "iconGap": 1,
+       "iconTint": "auto",
+       "well": false,
+       "wellColor": null,
+       "font": "Inter",
+       "weight": "400",
+       "size": 30,
+       "tracking": -0.035,
+       "color": "#ffffff",
+       "psize": 100,
+       "radius": 100,
+       "stroke": false,
+       "strokeW": 3,
+       "strokeColor": null,
+       "fill": "glass",
+       "fillColor": "#ffffff",
+       "fillGrad": {
+        "g": true,
+        "c1": "#7ee8a2",
+        "c2": "#21bdff",
+        "ang": 135,
+        "range": 1
+       },
+       "fillOpacity": 1,
+       "glass": {
+        "refraction": 1,
+        "bevel": 0.36,
+        "depth": 0.53,
+        "dispersion": 0.49,
+        "frost": 0.44,
+        "tint": 0,
+        "rim": 0.5
+       },
+       "pillWidth": 0.58,
+       "uScale": 72
+      },
+      "text": {
+       "font": "Instrument Sans",
+       "weight": "400",
+       "tracking": 0,
+       "leading": 1.1,
+       "align": "center",
+       "role": "headline",
+       "color": null,
+       "uScale": 66
+      },
+      "image": {
+       "radius": 11,
+       "uScale": 123
+      }
+     },
+     "scope": "user",
+     "domain": "design",
+     "label": "Element styles"
+    },
+    "uniSpreadY": {
+     "value": 16,
+     "range": [
+      0,
+      100
+     ],
+     "step": 1,
+     "default": 50,
+     "scope": "user",
+     "domain": "design",
+     "label": "Spread Y"
+    },
+    "uniOverlap": {
+     "value": 10,
+     "range": [
+      0,
+      80
+     ],
+     "step": 1,
+     "default": 40,
+     "scope": "user",
+     "domain": "motion",
+     "label": "Overlap"
+    },
+    "uniFace": {
+     "value": "face",
+     "default": "face",
+     "scope": "user",
+     "domain": "design",
+     "label": "Layers"
+    },
+    "uniSets": {
+     "value": {},
+     "scope": "user",
+     "domain": "design",
+     "label": "Image sets"
+    },
+    "uniHero": {
+     "value": "show",
+     "default": "show",
+     "scope": "user",
+     "domain": "design",
+     "label": "Hero image"
+    }
+   },
+   "bindings": {
+    "easing": "brand",
+    "timing": "component",
+    "tone": "brand"
+   }
+  }
+ },
+ "preset": "universe",
+ "brand": {
+  "curve": [
+   0.7,
+   0,
+   0,
+   1
+  ],
+  "speed": 0.5,
+  "customCurves": []
+ },
+ "frameAspect": "9:16",
+ "frameRound": false,
+ "bgMode": "dark",
+ "bgCustom": "#000000",
+ "bgImage": {
+  "src": null,
+  "scale": 1,
+  "x": 50,
+  "y": 50,
+  "opacity": 1,
+  "blur": 0,
+  "saturation": 1
+ },
+ "bg": "#0c0c0e",
+ "grad": {
+  "on": true,
+  "opacity": 0.04,
+  "side": "both",
+  "opacityBack": 0.73
+ },
+ "shadow": {
+  "on": true,
+  "angle": 135,
+  "distance": 0.56,
+  "blur": 0.11,
+  "density": 0.23,
+  "color": "#000000"
+ },
+ "imgFlip": false,
+ "effects": {
+  "shade": {
+   "on": false,
+   "mode": "custom",
+   "shape": "linear",
+   "falloff": 0.55,
+   "over": "component",
+   "top": 0.6,
+   "bottom": 0,
+   "left": 0,
+   "right": 0,
+   "color": "#7a8d94"
+  },
+  "blur": {
+   "on": false,
+   "shape": "linear",
+   "falloff": 0.61,
+   "amount": 0.01,
+   "over": "all",
+   "top": 0.8,
+   "bottom": 0,
+   "left": 1,
+   "right": 1
+  },
+  "glass": {
+   "on": false,
+   "width": 0.19,
+   "refraction": 0.55,
+   "curve": 1,
+   "dispersion": 0.5,
+   "soften": 0.5,
+   "feather": 0,
+   "over": "component",
+   "edges": "all",
+   "top": 0.48,
+   "bottom": 0.5,
+   "left": 0,
+   "right": 0
+  }
+ },
+ "grid": {
+  "on": false,
+  "cols": 12,
+  "rows": 12,
+  "color": "",
+  "_gcAuto": true
+ },
+ "texts": [
+  {
+   "text": "Introducing",
+   "box": "left",
+   "align": "center",
+   "vpos": "bottom",
+   "depth": "front",
+   "embed": false,
+   "size": 19,
+   "weight": "400",
+   "font": "Inter",
+   "color": "#ffffff",
+   "anim": "static",
+   "tracking": 0.005,
+   "leading": 1.1,
+   "dur": 0.6,
+   "name": "Text Layer 01",
+   "voff": 0,
+   "textL": "Introducing",
+   "textR": "Solar",
+   "layout": "pair"
+  }
+ ],
+ "textsOn": true,
+ "logos": [
+  {
+   "src": "/surface-mark.svg",
+   "on": true,
+   "box": "left",
+   "vpos": "top",
+   "voff": 0,
+   "size": 0.25,
+   "spin": false,
+   "spinDir": 1,
+   "spinEase": false,
+   "spinDur": 3,
+   "embed": false,
+   "name": "Logotype 01"
+  },
+  {
+   "src": null,
+   "on": false,
+   "box": "center",
+   "vpos": "middle",
+   "voff": 0,
+   "size": 1
+  },
+  {
+   "src": null,
+   "on": false,
+   "box": "center",
+   "vpos": "middle",
+   "voff": 0,
+   "size": 1
+  },
+  {
+   "src": null,
+   "on": false,
+   "box": "center",
+   "vpos": "middle",
+   "voff": 0,
+   "size": 1
+  }
+ ],
+ "pills": [],
+ "shapes": [],
+ "componentOn": true,
+ "images": {
+  "vids": [],
+  "lib": [
+   "/banks/system/system-210.jpg",
+   "/banks/system/system-202.jpg",
+   "/banks/system/system-234.jpg",
+   "/banks/system/system-237.jpg",
+   "/banks/system/system-220.jpg",
+   "/templates/universe/img/15328fda.webp",
+   "/templates/universe/img/a48227ce.webp",
+   "/templates/universe/img/ef5e6cc5.webp"
+  ],
+  "off": [
+   true,
+   true,
+   true,
+   false,
+   true,
+   true,
+   true,
+   true
+  ],
+  "backOn": false,
+  "backColor": "#2565FF",
+  "svgColor": null,
+  "color": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "fill": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "pad": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "fit": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "cscale": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "pos": [
+   null,
+   null,
+   null,
+   null,
+   {
+    "x": 0,
+    "y": 56
+   },
+   null,
+   null,
+   null
+  ],
+  "logo": [
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ]
+ }
+}

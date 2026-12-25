@@ -1,0 +1,149 @@
+{
+  "id": "globe",
+  "name": "Global",
+  "kind": "motion-component",
+  "version": 1,
+  "layout": {
+    "type": "globe",
+    "frames": 10
+  },
+  "pose": {
+    "tilt": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "stagger": {
+      "radial": 0,
+      "vertical": 0
+    }
+  },
+  "behaviour": {
+    "type": "globe",
+    "tone": "core"
+  },
+  "timing": {
+    "loop": true
+  },
+  "easing": {
+    "source": "master"
+  },
+  "animationIn": {
+    "type": "Fade"
+  },
+  "content": {
+    "kind": "image",
+    "count": 10,
+    "matte": true,
+    "aspect": "1:1"
+  },
+  "params": {
+    "corner": {
+      "value": 0.1,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0.1,
+      "scope": "user",
+      "domain": "design",
+      "label": "Corner"
+    },
+    "globeShape": {
+      "value": "ring",
+      "default": "ring",
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeWord": {
+      "value": "S",
+      "default": "S",
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeArr": {
+      "value": "uniform",
+      "default": "uniform",
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeCards": {
+      "value": "set",
+      "default": "set",
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeSpeed": {
+      "value": 26,
+      "default": 26,
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeDir": {
+      "value": "down",
+      "default": "down",
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeCount": {
+      "value": 240,
+      "default": 240,
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeRows": {
+      "value": 3,
+      "default": 3,
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeDepth": {
+      "value": 35,
+      "default": 35,
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeSize": {
+      "value": 100,
+      "default": 100,
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeFace": {
+      "value": 1,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeMoment": {
+      "value": "off",
+      "default": "off",
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeMorph": {
+      "value": "off",
+      "default": "off",
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeEvery": {
+      "value": 3.6,
+      "default": 3.6,
+      "scope": "user",
+      "domain": "motion"
+    },
+    "globeHold": {
+      "value": 2.4,
+      "default": 2.4,
+      "scope": "user",
+      "domain": "motion"
+    }
+  },
+  "bindings": {
+    "easing": "brand",
+    "timing": "component",
+    "tone": "brand"
+  }
+}

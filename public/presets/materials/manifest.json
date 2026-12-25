@@ -1,0 +1,171 @@
+﻿{
+    "source":  "https://github.com/dmitrykurash/holospot",
+    "license":  "MIT",
+    "presets":  [
+                    {
+                        "file":  "card-nebula.json",
+                        "entity":  "card",
+                        "material":  "nebula"
+                    },
+                    {
+                        "file":  "card-prism.json",
+                        "entity":  "card",
+                        "material":  "prism"
+                    },
+                    {
+                        "file":  "card-shatter.json",
+                        "entity":  "card",
+                        "material":  "shatter"
+                    },
+                    {
+                        "file":  "card-sparkle.json",
+                        "entity":  "card",
+                        "material":  "sparkle"
+                    },
+                    {
+                        "file":  "card-volume.json",
+                        "entity":  "card",
+                        "material":  "volume"
+                    },
+                    {
+                        "file":  "card-vortex.json",
+                        "entity":  "card",
+                        "material":  "vortex"
+                    },
+                    {
+                        "file":  "cloth-emboss.json",
+                        "entity":  "cloth",
+                        "material":  "emboss"
+                    },
+                    {
+                        "file":  "cloth-nebula.json",
+                        "entity":  "cloth",
+                        "material":  "nebula"
+                    },
+                    {
+                        "file":  "cloth-prism.json",
+                        "entity":  "cloth",
+                        "material":  "prism"
+                    },
+                    {
+                        "file":  "cloth-shatter.json",
+                        "entity":  "cloth",
+                        "material":  "shatter"
+                    },
+                    {
+                        "file":  "cloth-sparkle.json",
+                        "entity":  "cloth",
+                        "material":  "sparkle"
+                    },
+                    {
+                        "file":  "cloth-volume.json",
+                        "entity":  "cloth",
+                        "material":  "volume"
+                    },
+                    {
+                        "file":  "cloth-vortex.json",
+                        "entity":  "cloth",
+                        "material":  "vortex"
+                    },
+                    {
+                        "file":  "flag-emboss.json",
+                        "entity":  "flag",
+                        "material":  "emboss"
+                    },
+                    {
+                        "file":  "flag-nebula.json",
+                        "entity":  "flag",
+                        "material":  "nebula"
+                    },
+                    {
+                        "file":  "flag-prism.json",
+                        "entity":  "flag",
+                        "material":  "prism"
+                    },
+                    {
+                        "file":  "flag-shatter.json",
+                        "entity":  "flag",
+                        "material":  "shatter"
+                    },
+                    {
+                        "file":  "flag-sparkle.json",
+                        "entity":  "flag",
+                        "material":  "sparkle"
+                    },
+                    {
+                        "file":  "flag-volume.json",
+                        "entity":  "flag",
+                        "material":  "volume"
+                    },
+                    {
+                        "file":  "flag-vortex.json",
+                        "entity":  "flag",
+                        "material":  "vortex"
+                    },
+                    {
+                        "file":  "image-emboss.json",
+                        "entity":  "image",
+                        "material":  "emboss"
+                    },
+                    {
+                        "file":  "object-nebula.json",
+                        "entity":  "object",
+                        "material":  "nebula"
+                    },
+                    {
+                        "file":  "object-prism.json",
+                        "entity":  "object",
+                        "material":  "prism"
+                    },
+                    {
+                        "file":  "object-shatter.json",
+                        "entity":  "object",
+                        "material":  "shatter"
+                    },
+                    {
+                        "file":  "object-sparkle.json",
+                        "entity":  "object",
+                        "material":  "sparkle"
+                    },
+                    {
+                        "file":  "object-volume.json",
+                        "entity":  "object",
+                        "material":  "volume"
+                    },
+                    {
+                        "file":  "object-vortex.json",
+                        "entity":  "object",
+                        "material":  "vortex"
+                    },
+                    {
+                        "file":  "stickers-nebula.json",
+                        "entity":  "stickers",
+                        "material":  "nebula"
+                    },
+                    {
+                        "file":  "stickers-prism.json",
+                        "entity":  "stickers",
+                        "material":  "prism"
+                    },
+                    {
+                        "file":  "stickers-shatter.json",
+                        "entity":  "stickers",
+                        "material":  "shatter"
+                    },
+                    {
+                        "file":  "stickers-sparkle.json",
+                        "entity":  "stickers",
+                        "material":  "sparkle"
+                    },
+                    {
+                        "file":  "stickers-volume.json",
+                        "entity":  "stickers",
+                        "material":  "volume"
+                    },
+                    {
+                        "file":  "stickers-vortex.json",
+                        "entity":  "stickers",
+                        "material":  "vortex"
+                    }
+                ]
+}

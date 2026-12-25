@@ -1,0 +1,449 @@
+{
+  "id": "feed",
+  "name": "Feed",
+  "kind": "motion-component",
+  "version": 1,
+  "layout": {
+    "type": "feed",
+    "axis": "vertical",
+    "gap": 0,
+    "scatter": 1
+  },
+  "pose": {
+    "tilt": {
+      "x": -35.58515624999998,
+      "y": 2.0859375000000018,
+      "z": 0
+    },
+    "stagger": {
+      "radial": 0,
+      "vertical": 0
+    }
+  },
+  "behaviour": {
+    "type": "feed",
+    "direction": "reverse",
+    "tone": "core"
+  },
+  "timing": {
+    "speed": 0.25,
+    "hold": 0.4,
+    "transition": 1.5,
+    "loop": true
+  },
+  "easing": {
+    "source": "master"
+  },
+  "animationIn": {
+    "type": "Fade"
+  },
+  "content": {
+    "kind": "image",
+    "count": 24,
+    "matte": true,
+    "aspect": "4:5"
+  },
+  "params": {
+    "feedCols": {
+      "value": 3,
+      "range": [
+        1,
+        12
+      ],
+      "step": 1,
+      "default": 4,
+      "scope": "structure",
+      "domain": "design",
+      "label": "Columns"
+    },
+    "corner": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Corner"
+    },
+    "feedVar": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Size variance"
+    },
+    "feedOffset": {
+      "value": 0.93,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Offset"
+    },
+    "feedSpeed": {
+      "value": 0.91,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Speed"
+    },
+    "feedParallax": {
+      "value": 0.5,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Parallax"
+    },
+    "feedStep": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Type"
+    },
+    "feedStagger": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Stagger"
+    },
+    "feedDrift": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Drift"
+    },
+    "feedOrbit": {
+      "value": 0.14,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Orbit"
+    },
+    "cardTiltX": {
+      "value": 0,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt X"
+    },
+    "cardTiltY": {
+      "value": 0,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt Y"
+    },
+    "cardTiltZ": {
+      "value": 0,
+      "range": [
+        -180,
+        180
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Card tilt Z"
+    },
+    "cardStagger": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Tilt stagger"
+    },
+    "cardStaggerStep": {
+      "value": 5,
+      "range": [
+        0,
+        30
+      ],
+      "step": 1,
+      "default": 5,
+      "scope": "user",
+      "domain": "design",
+      "label": "Stagger step"
+    },
+    "posX": {
+      "value": 0,
+      "range": [
+        -12,
+        12
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Position X"
+    },
+    "posY": {
+      "value": 0,
+      "range": [
+        -12,
+        12
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Position Y"
+    },
+    "viewScale": {
+      "value": 1,
+      "range": [
+        0.2,
+        3
+      ],
+      "step": 0.01,
+      "default": 1,
+      "scope": "user",
+      "domain": "design",
+      "label": "Scale"
+    },
+    "dispZ": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Displace Z"
+    },
+    "dispY": {
+      "value": 0,
+      "range": [
+        0,
+        3
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Displace Y"
+    },
+    "dispSpeed": {
+      "value": 1,
+      "range": [
+        0.1,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Speed"
+    },
+    "dispOffset": {
+      "value": 0.4,
+      "range": [
+        0,
+        2
+      ],
+      "step": 0.02,
+      "default": 0.4,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Offset"
+    },
+    "freeOrbit": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Free orbit"
+    },
+    "orbitX": {
+      "value": 0,
+      "range": [
+        -3,
+        3
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Spin X"
+    },
+    "orbitY": {
+      "value": 1,
+      "range": [
+        -3,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Spin Y"
+    },
+    "orbitZ": {
+      "value": 0,
+      "range": [
+        -3,
+        3
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Spin Z"
+    },
+    "panX": {
+      "value": 0,
+      "range": [
+        0,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan X"
+    },
+    "panZ": {
+      "value": 0,
+      "range": [
+        0,
+        6
+      ],
+      "step": 0.05,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan Z"
+    },
+    "panSpeed": {
+      "value": 1,
+      "range": [
+        0.1,
+        3
+      ],
+      "step": 0.05,
+      "default": 1,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Pan speed"
+    },
+    "scaleRamp": {
+      "value": 0,
+      "range": [
+        0,
+        2
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "design",
+      "label": "Scale ramp"
+    },
+    "rampFocus": {
+      "value": 90,
+      "range": [
+        0,
+        360
+      ],
+      "step": 1,
+      "default": 90,
+      "scope": "user",
+      "domain": "design",
+      "label": "Ramp focus"
+    },
+    "rampCycle": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 0.01,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Ramp cycle"
+    },
+    "continuous": {
+      "value": 0,
+      "range": [
+        0,
+        1
+      ],
+      "step": 1,
+      "default": 0,
+      "scope": "user",
+      "domain": "motion",
+      "label": "Mode"
+    }
+  },
+  "bindings": {
+    "easing": "brand",
+    "timing": "component",
+    "tone": "brand"
+  }
+}
