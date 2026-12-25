@@ -13,7 +13,7 @@ import {
   type Material,
   type Side,
 } from 'three';
-import { buildCustomFragmentShader, DEFAULT_CUSTOM_GLSL } from '../../lib/materials/customShader';
+import { buildGrey0CustomFragmentShader, GREY0_DEFAULT_CUSTOM_GLSL } from './customShader';
 import { CARD_MAT_COMMON_VERT } from '../../lib/materials/shaderUtils';
 import { createLiquidGlassUniforms } from '../../lib/materials/liquidGlass';
 import { GREY0_SURFACE_CATALOG, GREY0_SURFACE_KINDS, type Grey0MaterialKind, type Grey0SurfaceKind } from './surfaceCatalog';
@@ -124,7 +124,7 @@ export function createGrey0Material(kind: Grey0MaterialKind, parameters: Grey0Ma
 }
 
 export function createGrey0CustomMaterial(preset: Grey0CustomMaterialPreset): ShaderMaterial {
-  const fragmentShader = buildCustomFragmentShader({ ...preset, customGlsl: preset.customGlsl ?? DEFAULT_CUSTOM_GLSL });
+  const fragmentShader = buildGrey0CustomFragmentShader({ ...preset, customGlsl: preset.customGlsl ?? GREY0_DEFAULT_CUSTOM_GLSL });
   return new ShaderMaterial({
     vertexShader: grey0ShaderNames(CARD_MAT_COMMON_VERT),
     fragmentShader: grey0ShaderNames(fragmentShader),
@@ -214,7 +214,7 @@ export class Grey0MaterialRegistry {
   }
 
   async createValidatedCustom(renderer: WebGLRenderer, preset: Grey0CustomMaterialPreset): Promise<Grey0MaterialCompileResult> {
-    const snippetError = validateGrey0CustomSnippet(renderer, preset.customGlsl ?? DEFAULT_CUSTOM_GLSL);
+    const snippetError = validateGrey0CustomSnippet(renderer, preset.customGlsl ?? GREY0_DEFAULT_CUSTOM_GLSL);
     if (snippetError) {
       const fallback = createGrey0Material('grey0-paper-pbr');
       return { ok: false, material: fallback, fallbackUsed: true, error: snippetError };

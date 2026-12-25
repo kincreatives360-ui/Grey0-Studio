@@ -114,6 +114,17 @@ export class Grey0GeometryPool {
     return mesh;
   }
 
+  createTrackedMesh(geometry: BufferGeometry, material: Material, name: string, ownsGeometry = true): Mesh {
+    this.assertActive();
+    if (ownsGeometry) this.trackGeometry(geometry);
+    this.trackMaterial(material);
+    const mesh = new Mesh(geometry, material);
+    mesh.name = name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
   getResourceCounts(): { geometries: number; materials: number } {
     return { geometries: this.geometries.size, materials: this.materials.size };
   }

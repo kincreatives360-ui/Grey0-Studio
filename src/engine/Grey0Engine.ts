@@ -22,6 +22,13 @@ import { Grey0MaterialRegistry, validateGrey0Material, type Grey0CustomMaterialP
 import { GREY0_SURFACE_CATALOG, type Grey0MaterialKind } from './materials/surfaceCatalog';
 import { createGrey0TextGlyphTexture, layoutGrey0TextGlyphs, updateGrey0KineticText, type Grey0TextStyle } from './geometry/textGeometry';
 import { GREY0_DEFAULT_PARTICLE_CONFIG, type Grey0ParticleEmitterConfig, type Grey0ParticleSystem } from './geometry/proceduralMeshes';
+import {
+  bakeGrey0PaperSync,
+  createGrey0ClothMaterial,
+  createGrey0PaperGeometry,
+  getGrey0ClothGeometry,
+  updateGrey0PaperGeometry,
+} from './modifiers/physicsDriver';
 
 export class Grey0Engine {
   private readonly renderer: WebGLRenderer;
@@ -311,6 +318,33 @@ export class Grey0Engine {
           } else {
             continue;
           }
+        } else if (node.kind === 'deformable-sheet') {
+          const solver = String(node.material.parameters.solver ?? node.assetId ?? 'paper-pbd');
+          if (solver === 'cloth' || solver === 'flag-wave') {
+            const clothMat = createGrey0ClothMaterial();
+            clothMat.uniforms.uMap.value = texture;
+            const clothMesh = this.geometryPool.createTrackedMesh(getGrey0ClothGeometry(), clothMat, node.id, false);
+            clothMesh.scale.set(node.geometry.width || 1.25, node.geometry.height || 1.65, 1);
+            this.scene.add(clothMesh);
+            object = clothMesh;
+          } else {
+            const aspect = (node.geometry.width || 1.25) / Math.max(0.1, node.geometry.height || 1.65);
+            const bake = bakeGrey0PaperSync({
+              aspect,
+              density: Number(node.material.parameters.density ?? 10),
+              sharpness: Number(node.material.parameters.sharpness ?? 0.55),
+              variants: Number(node.material.parameters.variants ?? 1),
+            });
+            const paperGeom = createGrey0PaperGeometry(bake, node.geometry.width || 1.25, node.geometry.height || 1.65);
+            const materialId = (node.material.id && node.material.id in GREY0_SURFACE_CATALOG
+              ? node.material.id
+              : 'grey0-paper-pbr') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
+            const paperMat = this.materialRegistry.create(materialId, { ...node.material.parameters, map: texture });
+            const paperMesh = this.geometryPool.createTrackedMesh(paperGeom, paperMat, node.id, true);
+            paperMesh.userData.grey0PaperBake = bake;
+            this.scene.add(paperMesh);
+            object = paperMesh;
+          }
         } else if (node.kind === 'text') {
           const textValue = String(node.material.parameters.text ?? node.assetId ?? 'GREY0');
           const animation = (node.material.parameters.animation as 'charWave' | 'trackingSpread' | 'lineMask' | 'punchPop') ?? 'charWave';
@@ -341,6 +375,31 @@ export class Grey0Engine {
       object.quaternion.fromArray(node.transform.rotation);
       object.scale.fromArray(node.transform.scale);
       object.updateMatrix();
+      if (node.kind === 'deformable-sheet' && object instanceof Mesh) {
+        const solver = String(node.material.parameters.solver ?? node.assetId ?? 'paper-pbd');
+        if (solver === 'cloth' || solver === 'flag-wave') {
+          const clothUniforms = (object.material as import('three').ShaderMaterial).uniforms;
+          if (clothUniforms) {
+            if (clothUniforms.uTime) clothUniforms.uTime.value = frame.timeSec;
+            if (clothUniforms.uSeed) clothUniforms.uSeed.value = Number(node.material.parameters.seed ?? 1);
+            if (clothUniforms.uWind) clothUniforms.uWind.value = Number(node.material.parameters.wind ?? 0.75);
+            if (clothUniforms.uFlutter) clothUniforms.uFlutter.value = Number(node.material.parameters.flutter ?? 0.5);
+            if (clothUniforms.uOpacity) clothUniforms.uOpacity.value = node.opacity;
+          }
+        } else if (object.userData.grey0PaperBake) {
+          updateGrey0PaperGeometry(
+            object.geometry,
+            object.userData.grey0PaperBake,
+            {
+              seed: Number(node.material.parameters.seed ?? 0),
+              crumple: Number(node.material.parameters.crumple ?? 0.65),
+              creased: Boolean(node.material.parameters.creased),
+            },
+            node.geometry.width || 1.25,
+            node.geometry.height || 1.65,
+          );
+        }
+      }
       if (node.kind === 'text' && object instanceof Group) {
         this.updateKineticText(object, frame.timeSec);
       } else if (node.kind === 'particles') {

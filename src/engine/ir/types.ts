@@ -1,6 +1,7 @@
 export interface Grey0RenderContext {
   timeSec: number;
   frame?: Grey0Frame;
+  audioBands?: { bass: number; mid: number; treble: number; rms: number; peak?: number };
 }
 
 export interface Grey0Viewport {
