@@ -126,9 +126,9 @@ export class Grey0Composer {
     this.backgroundMaterial.addEventListener('dispose', () => this.ownedMaterials.delete(this.backgroundMaterial));
 
     this.colorType = this.probeColorType();
-    this.opaqueTarget = this.createRenderTarget(this.colorType, true, false);
+    this.opaqueTarget = this.createRenderTarget(this.colorType, true, true);
     this.refractionTarget = this.createRenderTarget(this.colorType, false, true);
-    this.compositeTarget = this.createRenderTarget(this.colorType, true, false);
+    this.compositeTarget = this.createRenderTarget(this.colorType, true, true);
     this.postTargetA = this.createRenderTarget(this.colorType, false, false);
     this.postTargetB = this.createRenderTarget(this.colorType, false, false);
     this.postMaterial = createGrey0OpticalPostMaterial(this.compositeTarget.texture, 1, 1);

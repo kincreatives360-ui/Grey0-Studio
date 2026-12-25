@@ -124,13 +124,13 @@ async function runParity(): Promise<Grey0ParityResult[]> {
   templateCanvas.height = legacyCanvas.height = HEIGHT;
   document.body.append(templateCanvas, legacyCanvas);
   const engine = new Grey0Engine(templateCanvas);
-  const legacyRenderer = new Grey0LegacyRenderer(legacyCanvas);
   await engine.initialize();
   engine.resize(WIDTH, HEIGHT, 1);
   const results: Grey0ParityResult[] = [];
 
   try {
     for (const legacyTemplateId of SAMPLE_IDS) {
+      const legacyRenderer = new Grey0LegacyRenderer(legacyCanvas);
       const legacyTemplate = findLegacyTemplate(legacyTemplateId);
       if (!legacyTemplate) throw new Error(`Legacy template missing: ${legacyTemplateId}`);
       const legacyProject = newProject();
@@ -256,6 +256,7 @@ async function runParity(): Promise<Grey0ParityResult[]> {
       }
       const legacyPixels = await pixels(legacyCanvas);
       const grey0Pixels = await pixels(templateCanvas);
+      legacyRenderer.dispose();
       results.push({
         templateId: legacyTemplateId,
         positionDelta,
@@ -267,7 +268,6 @@ async function runParity(): Promise<Grey0ParityResult[]> {
       });
     }
   } finally {
-    legacyRenderer.dispose();
     engine.dispose();
     templateCanvas.remove();
     legacyCanvas.remove();

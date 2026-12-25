@@ -243,7 +243,14 @@ export class Grey0Engine {
     const activeIds = new Set<string>();
     for (const node of frame.nodes) {
       activeIds.add(node.id);
+      const geomKey = `${node.kind}|${node.material.id}|${node.assetId ?? ''}|${node.geometry.width}|${node.geometry.height}|${node.geometry.depth}|${node.geometry.radius}`;
       let object = this.frameNodes.get(node.id);
+      if (object && object.userData.grey0GeomKey !== geomKey) {
+        object.parent?.remove(object);
+        this.frameNodes.delete(node.id);
+        this.frameParticleSystems.delete(node.id);
+        object = undefined;
+      }
       if (!object) {
         if (node.kind === 'card') {
           const materialId = node.material.id || 'grey0-optical-card';
@@ -325,6 +332,7 @@ export class Grey0Engine {
         } else {
           continue;
         }
+        object.userData.grey0GeomKey = geomKey;
         this.frameNodes.set(node.id, object);
       }
       object.visible = true;
