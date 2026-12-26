@@ -347,13 +347,40 @@ export class Grey0Composer {
         material.uniforms.uGrey0Resolution.value.set(this.width, this.height);
         if (depthPass) {
           const parameters = pass.parameters ?? {};
+          const focusMode = String(parameters.focusMode ?? 'auto');
+          let focusDist = Number(parameters.focusDistance ?? 0);
+          if (!focusDist || focusMode !== 'auto') {
+            const cam = frame.camera.position;
+            const tgt = frame.camera.target;
+            const centerDist = Math.hypot(cam[0] - tgt[0], cam[1] - tgt[1], cam[2] - tgt[2]);
+            let minDist = centerDist;
+            let maxDist = centerDist;
+            if (frame.nodes.length > 0) {
+              minDist = Infinity;
+              maxDist = 0;
+              for (const n of frame.nodes) {
+                const p = n.transform.position;
+                const d = Math.hypot(cam[0] - p[0], cam[1] - p[1], cam[2] - p[2]);
+                if (d < minDist) minDist = d;
+                if (d > maxDist) maxDist = d;
+              }
+            }
+            if (focusMode === 'front') focusDist = minDist;
+            else if (focusMode === 'back') focusDist = maxDist;
+            else if (focusMode === 'axis') focusDist = (minDist + maxDist) * 0.5;
+            else focusDist = focusDist || centerDist;
+          }
+          const focusOffset = Number(parameters.focusOffset ?? 0);
           material.uniforms.uGrey0Near.value = (camera as Camera & { near?: number }).near ?? 0.1;
           material.uniforms.uGrey0Far.value = (camera as Camera & { far?: number }).far ?? 100;
-          material.uniforms.uGrey0FocusDistance.value = Number(parameters.focusDistance ?? 10);
+          material.uniforms.uGrey0FocusDistance.value = Math.max(0.05, focusDist + focusOffset);
           material.uniforms.uGrey0Strength.value = Number(parameters.strength ?? 0.6);
           material.uniforms.uGrey0TiltShift.value = pass.id === 'grey0-tilt-shift-depth' ? 1 : 0;
           material.uniforms.uGrey0TiltCenter.value = Number(parameters.tiltCenter ?? 0.5);
           material.uniforms.uGrey0TiltBand.value = Number(parameters.tiltBand ?? 0.18);
+          if (material.uniforms.uGrey0BokehMode) {
+            material.uniforms.uGrey0BokehMode.value = parameters.bokehMode === 'classic' ? 1 : 0;
+          }
           material.uniforms.uGrey0HasMask.value = pass.maskAssetId ? 1 : 0;
         } else if (colorPass) {
           const color = applyGrey0ColorSettings((pass.parameters ?? {}) as import('./colorPass').Grey0ColorSettings);

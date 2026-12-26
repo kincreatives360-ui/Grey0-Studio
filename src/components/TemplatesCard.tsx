@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Grid2X2, List, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Grid2X2, List, Search, X } from 'lucide-react';
 import { useSceneStore } from '@/store/useSceneStore';
 import { catalogTemplateList, getTemplate, templateList } from '@/templates';
 import type { Template } from '@/lib/types';
@@ -59,6 +59,7 @@ export default function TemplatesCard({
   const [presetName, setPresetName] = useState('');
   const [showControls, setShowControls] = useState(false);
   const [templateView, setTemplateView] = useState<'grid' | 'list'>('grid');
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   useEffect(() => {
     if (customPresetsEnabled) loadCustomPresets();
@@ -196,17 +197,37 @@ export default function TemplatesCard({
       </div>
 
       {activeTab === 'templates' && (
-        <div className="tpl-intent-bar" role="group" aria-label="Filter templates by motion">
-          {INTENT_PILLS.map((pill) => (
-            <button
-              key={pill.id}
-              type="button"
-              className={`tpl-intent-pill ${intentFilter === pill.id ? 'active' : ''}`}
-              onClick={() => setIntentFilter(intentFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id)}
-            >
-              {pill.label}
-            </button>
-          ))}
+        <div className="tpl-categories-wrap">
+          <button
+            type="button"
+            className="tpl-categories-toggle"
+            aria-expanded={categoriesOpen}
+            onClick={() => setCategoriesOpen((prev) => !prev)}
+          >
+            <span className="tpl-categories-label">
+              Categories
+              {intentFilter !== 'all' && (
+                <span className="tpl-categories-active">
+                  {INTENT_PILLS.find((p) => p.id === intentFilter)?.label ?? intentFilter}
+                </span>
+              )}
+            </span>
+            {categoriesOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </button>
+          {categoriesOpen && (
+            <div className="tpl-intent-bar" role="group" aria-label="Filter templates by motion">
+              {INTENT_PILLS.map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  className={`tpl-intent-pill ${intentFilter === pill.id ? 'active' : ''}`}
+                  onClick={() => setIntentFilter(intentFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id)}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

@@ -22,6 +22,7 @@ export function buildSheet(
   foldCount = 12,
   seed = 1,
 ): PaperSheetData {
+  const meshRng = mulberry32(1 * 2654435761 + 1013904223);
   const rng = mulberry32(seed * 2654435761 + 1013904223);
   const safeAspect = clamp(sheetAspect, 0.35, 3.0);
   const s = Math.round(clamp(detail / 3.5, 10, 25)); // 17 for detail=60
@@ -44,8 +45,8 @@ export function buildSheet(
     for (let c = 0; c < vxCount; c++) {
       const idx = r * vxCount + c;
       const interior = c > 0 && c < cols && r > 0 && r < rows;
-      const jx = interior ? (rng() - 0.5) * 0.4 * cellW : 0;
-      const jy = interior ? (rng() - 0.5) * 0.4 * cellH : 0;
+      const jx = interior ? (meshRng() - 0.5) * 0.4 * cellW : 0;
+      const jy = interior ? (meshRng() - 0.5) * 0.4 * cellH : 0;
       const x = -halfW + c * cellW + jx;
       const y = -halfH + r * cellH + jy;
       rest[idx * 3] = x;
@@ -66,7 +67,7 @@ export function buildSheet(
       const i10 = i00 + 1;
       const i01 = i00 + vxCount;
       const i11 = i01 + 1;
-      if (rng() > 0.5) {
+      if (meshRng() > 0.5) {
         indices[ti++] = i00; indices[ti++] = i10; indices[ti++] = i11;
         indices[ti++] = i00; indices[ti++] = i11; indices[ti++] = i01;
       } else {

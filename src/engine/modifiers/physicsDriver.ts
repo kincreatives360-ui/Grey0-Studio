@@ -7,6 +7,12 @@ import {
 } from '../../lib/paper/bakeCache';
 import { CrumpleSampler } from '../../lib/paper/crumpleSampler';
 import type { PaperBakeResult } from '../../lib/paper/types';
+import {
+  createPaperMaterial,
+  crumpleKeyIntensity,
+  crumpleRoughness,
+  paperBackMaterialCode,
+} from '../../lib/paper/paperMaterial';
 import { CLOTH_FRAGMENT_SHADER, CLOTH_VERTEX_SHADER, getClothPlaneGeometry } from '../../lib/clothShader';
 import type { Grey0Frame } from '../ir/types';
 
@@ -17,6 +23,8 @@ export interface Grey0PaperParams {
   variants?: number;
   seed?: number;
   crumple?: number;
+  memory?: number;
+  texture?: number;
   creased?: boolean;
 }
 
@@ -121,13 +129,19 @@ export function createGrey0PaperGeometry(bake: PaperBakeResult, width = 1.25, he
   return geometry;
 }
 
+export function createGrey0PaperMaterial(): ShaderMaterial {
+  return createPaperMaterial();
+}
+
+export { crumpleKeyIntensity, crumpleRoughness, paperBackMaterialCode, PAPER_LIGHT_DIR };
+
 export function updateGrey0PaperGeometry(
   geometry: BufferGeometry,
   bake: PaperBakeResult,
   params: Grey0PaperParams,
   width = 1.25,
   height = 1.65,
-): void {
+): number {
   let sampler = samplerCache.get(bake);
   if (!sampler) {
     sampler = new CrumpleSampler(bake);
@@ -135,19 +149,21 @@ export function updateGrey0PaperGeometry(
   }
   const variantIdx = Math.abs(Math.round(params.seed ?? 0)) % Math.max(1, bake.layouts.length);
   const amount = Math.max(0, Math.min(1, params.crumple ?? 0));
-  const memory = params.creased ? 0.5 : 0;
+  const memory = Math.max(0, Math.min(1, params.memory ?? (params.creased ? 0.5 : 0)));
   const sharpness = params.sharpness ?? 0.55;
-  sampler.sampleIntoGeometry(geometry, variantIdx, amount, memory, sharpness, PAPER_LIGHT_DIR, 1.0);
+  const keyIntensity = crumpleKeyIntensity(params.texture ?? 0.35);
+  const meanIrradiance = sampler.sampleIntoGeometry(geometry, variantIdx, amount, memory, sharpness, PAPER_LIGHT_DIR, keyIntensity);
   const posAttr = geometry.getAttribute('position') as BufferAttribute | undefined;
   if (posAttr) {
     const arr = posAttr.array as Float32Array;
-    const scaleY = height / Math.max(0.1, bake.sheetAspect);
     for (let i = 0; i < posAttr.count; i++) {
       arr[i * 3] *= width;
-      arr[i * 3 + 1] *= scaleY;
+      arr[i * 3 + 1] *= height;
+      arr[i * 3 + 2] *= width;
     }
     posAttr.needsUpdate = true;
   }
+  return meanIrradiance;
 }
 
 export function getGrey0ClothGeometry(): PlaneGeometry {

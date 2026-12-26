@@ -21,6 +21,7 @@ import type { Grey0Frame, Grey0RenderContext, Grey0ResourceCounts, Grey0Viewport
 import { Grey0Composer, type Grey0ComposerDiagnostics } from './postfx/Grey0Composer';
 import { Grey0MaterialRegistry, validateGrey0Material, type Grey0CustomMaterialPreset, type Grey0MaterialCompileResult, type Grey0MaterialParameters } from './materials/MaterialRegistry';
 import { GREY0_SURFACE_CATALOG, GREY0_VOLUMETRIC_KINDS, type Grey0MaterialKind } from './materials/surfaceCatalog';
+import { createGrey0UnwovenMaterial } from './materials/unwovenRibbon';
 import { isGrey0VolumetricKind } from './materials/volumetricHolo';
 import { createGrey0TextGlyphTexture, layoutGrey0KineticTextUnits, layoutGrey0TextGlyphs, updateGrey0KineticText, type Grey0TextStyle } from './geometry/textGeometry';
 import type { KineticSettings } from '@/lib/tracks';
@@ -30,7 +31,12 @@ import {
   createGrey0ClothMaterial,
   createGrey0FlagGeometry,
   createGrey0PaperGeometry,
+  createGrey0PaperMaterial,
+  crumpleKeyIntensity,
+  crumpleRoughness,
   getGrey0ClothGeometry,
+  paperBackMaterialCode,
+  PAPER_LIGHT_DIR,
   updateGrey0FlagWaveGeometry,
   updateGrey0PaperGeometry,
 } from './modifiers/physicsDriver';
@@ -322,6 +328,16 @@ export class Grey0Engine {
     if (frame.lightingPreset) {
       this.setLightingPreset(frame.lightingPreset);
     }
+    if (frame.lighting) {
+      const l = frame.lighting;
+      if (l.studio === 'warm') this.setLightingPreset('warm');
+      else if (l.studio === 'contrast') this.setLightingPreset('twilight');
+      else if (l.studio === 'soft' || l.studio === 'bright') this.setLightingPreset('softbox');
+      if (l.keyPosition) this.keyLight.position.set(l.keyPosition[0], l.keyPosition[1], l.keyPosition[2]);
+      if (typeof l.keyIntensity === 'number') this.keyLight.intensity = l.keyIntensity;
+      if (typeof l.ambientIntensity === 'number') this.ambientLight.intensity = l.ambientIntensity;
+      if (typeof l.exposure === 'number') this.renderer.toneMappingExposure = l.exposure;
+    }
     this.composer.setBackgroundFrame(frame.background);
     this.camera.fov = (frame.camera.fovRadians * 180) / Math.PI;
     this.camera.aspect = frame.viewport.aspect;
@@ -347,7 +363,7 @@ export class Grey0Engine {
       const textGeomKey = node.kind === 'text'
         ? `|${node.material.parameters.text ?? ''}|${node.material.parameters.fontFamily ?? ''}|${node.material.parameters.fontSize ?? ''}|${node.material.parameters.lineHeight ?? ''}|${node.material.parameters.letterSpacing ?? ''}|${node.material.parameters.color ?? ''}|${node.material.parameters.align ?? ''}|${node.material.parameters.fontWeight ?? ''}|${node.material.parameters.kineticJson ?? ''}`
         : '';
-      const geomKey = `${node.kind}|${node.material.id}|${node.assetId ?? ''}|${node.geometry.width}|${node.geometry.height}|${node.geometry.depth}|${node.geometry.radius}|${(node.geometry.bend ?? 0).toFixed(4)}|${(node.geometry.bendY ?? 0).toFixed(4)}|${(node.geometry.curl ?? 0).toFixed(3)}|${(node.geometry.cornerPeel ?? 0).toFixed(3)}|${(node.geometry.peelAngle ?? 0).toFixed(3)}|${(node.geometry.peelDirection ?? 0).toFixed(1)}|${(node.geometry.peelSoftness ?? 0).toFixed(2)}|${node.geometry.stickerPeelFront !== undefined ? node.geometry.stickerPeelFront.toFixed(3) : ''}|${(node.geometry.stickerCurlRadius ?? 0).toFixed(3)}${textGeomKey}`;
+      const geomKey = `${node.kind}|${node.material.id}|${node.assetId ?? ''}|${node.geometry.width}|${node.geometry.height}|${node.geometry.depth}|${node.geometry.radius}|${(node.geometry.bend ?? 0).toFixed(4)}|${(node.geometry.bendY ?? 0).toFixed(4)}|${(node.geometry.curl ?? 0).toFixed(3)}|${(node.geometry.cornerPeel ?? 0).toFixed(3)}|${(node.geometry.peelAngle ?? 0).toFixed(3)}|${(node.geometry.peelDirection ?? 0).toFixed(1)}|${(node.geometry.peelSoftness ?? 0).toFixed(2)}|${node.geometry.stickerPeelFront !== undefined ? node.geometry.stickerPeelFront.toFixed(3) : ''}|${(node.geometry.stickerCurlRadius ?? 0).toFixed(3)}|${node.geometry.taper ? `${node.geometry.taper.edge}:${node.geometry.taper.ratio.toFixed(3)}` : ''}${textGeomKey}`;
       let object = this.frameNodes.get(node.id);
       if (object && object.userData.grey0GeomKey !== geomKey) {
         object.parent?.remove(object);
@@ -381,7 +397,16 @@ export class Grey0Engine {
           const materialId = (node.material.id && (node.material.id in GREY0_SURFACE_CATALOG || isGrey0VolumetricKind(node.material.id))
             ? node.material.id
             : 'grey0-holographic-foil') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
-          if (node.assetId === 'crystal' || node.assetId === 'grey0-crystal') {
+          if (node.assetId === 'grey0-voxel-rose') {
+            const rose = this.geometryPool.createGrey0VoxelRoseMesh(
+              this.materialRegistry.create(materialId, node.material.parameters),
+              node.geometry.width || 0.48,
+              node.geometry.depth || 0.08,
+            );
+            rose.name = node.id;
+            this.scene.add(rose);
+            object = rose;
+          } else if (node.assetId === 'crystal' || node.assetId === 'grey0-crystal') {
             const crystal = this.geometryPool.createGrey0CrystalMesh(
               this.materialRegistry.create(materialId, node.material.parameters),
               node.geometry.width || 1.2,
@@ -391,12 +416,32 @@ export class Grey0Engine {
             this.scene.add(crystal);
             object = crystal;
           } else if (node.assetId === 'ribbon' || node.assetId === 'grey0-ribbon') {
-            const ribbon = this.geometryPool.createGrey0RibbonMesh(
-              this.materialRegistry.create(materialId, node.material.parameters),
-            );
-            ribbon.name = node.id;
-            this.scene.add(ribbon);
-            object = ribbon;
+            if (node.material.id === 'grey0-unwoven') {
+              const imgId = typeof node.material.parameters.imageAssetId === 'string' ? node.material.parameters.imageAssetId : '';
+              const unwovenTex = (imgId && this.nodeTextures.get(imgId)) || texture;
+              const unwovenMat = createGrey0UnwovenMaterial(
+                unwovenTex,
+                Number(node.material.parameters.cardWidthPx ?? 330),
+                Number(node.material.parameters.cardHeightPx ?? 440),
+              );
+              const ribbon = this.geometryPool.createGrey0RibbonMesh(
+                unwovenMat,
+                Number(node.material.parameters.threads ?? 26),
+                Number(node.material.parameters.segments ?? 20),
+                node.geometry.width || 0.6,
+                node.geometry.height || 0.8,
+              );
+              ribbon.name = node.id;
+              this.scene.add(ribbon);
+              object = ribbon;
+            } else {
+              const ribbon = this.geometryPool.createGrey0RibbonMesh(
+                this.materialRegistry.create(materialId, node.material.parameters),
+              );
+              ribbon.name = node.id;
+              this.scene.add(ribbon);
+              object = ribbon;
+            }
           } else if (node.assetId && /\.(glb|gltf)$/i.test(node.assetId) && !this.pendingFrameModels.has(node.id)) {
             this.pendingFrameModels.add(node.id);
             void this.assetManager.loadGrey0Model(node.assetId).then((model) => {
@@ -444,11 +489,8 @@ export class Grey0Engine {
               variants: Number(node.material.parameters.variants ?? 1),
             });
             const paperGeom = createGrey0PaperGeometry(bake, node.geometry.width || 1.25, node.geometry.height || 1.65);
-            const materialId = (node.material.id && node.material.id in GREY0_SURFACE_CATALOG
-              ? node.material.id
-              : 'grey0-paper-pbr') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
-            const paperMat = this.materialRegistry.create(materialId, { ...node.material.parameters, map: sheetTexture });
-            const paperMesh = this.geometryPool.createTrackedMesh(paperGeom, paperMat, node.id, true);
+            const paperMat = createGrey0PaperMaterial();
+            const paperMesh = this.geometryPool.createTrackedMesh(paperGeom, paperMat, node.id, false);
             paperMesh.userData.grey0PaperBake = bake;
             this.scene.add(paperMesh);
             object = paperMesh;
@@ -498,13 +540,42 @@ export class Grey0Engine {
       if (node.kind === 'deformable-sheet' && object instanceof Mesh) {
         const solver = String(node.material.parameters.solver ?? node.assetId ?? 'paper-pbd');
         if (solver === 'cloth') {
+          object.scale.set(
+            node.transform.scale[0] * (node.geometry.width || 1.25),
+            node.transform.scale[1] * (node.geometry.height || 1.65),
+            node.transform.scale[2],
+          );
           const clothUniforms = (object.material as import('three').ShaderMaterial).uniforms;
           if (clothUniforms) {
+            const clothTexture = (node.assetId && this.nodeTextures.get(node.assetId)) || texture;
+            if (clothUniforms.uMap) clothUniforms.uMap.value = clothTexture;
+            if (clothUniforms.uMapTransform?.value?.set) {
+              if (clothTexture.flipY) {
+                clothUniforms.uMapTransform.value.identity();
+              } else {
+                clothUniforms.uMapTransform.value.set(1, 0, 0, 0, -1, 1, 0, 0, 1);
+              }
+            }
             if (clothUniforms.uTime) clothUniforms.uTime.value = frame.timeSec;
             if (clothUniforms.uSeed) clothUniforms.uSeed.value = Number(node.material.parameters.seed ?? 1);
             if (clothUniforms.uWind) clothUniforms.uWind.value = Number(node.material.parameters.wind ?? 0.75);
+            if (clothUniforms.uStiffness) clothUniforms.uStiffness.value = Number(node.material.parameters.stiffness ?? 0.85);
+            if (clothUniforms.uCarryLag) clothUniforms.uCarryLag.value = Number(node.material.parameters.carryLag ?? 0.4);
+            if (clothUniforms.uDrape) clothUniforms.uDrape.value = Number(node.material.parameters.drape ?? 0.35);
             if (clothUniforms.uFlutter) clothUniforms.uFlutter.value = Number(node.material.parameters.flutter ?? 0.5);
+            if (clothUniforms.uFold) clothUniforms.uFold.value = Number(node.material.parameters.fold ?? 0.3);
+            if (clothUniforms.uVelocity?.value?.set) {
+              clothUniforms.uVelocity.value.set(
+                Number(node.material.parameters.velocityX ?? 0),
+                Number(node.material.parameters.velocityY ?? 0),
+              );
+            }
+            if (clothUniforms.uWeave) clothUniforms.uWeave.value = Number(node.material.parameters.weave ?? 0.3);
+            if (clothUniforms.uSheen) clothUniforms.uSheen.value = Number(node.material.parameters.sheen ?? 0.4);
+            if (clothUniforms.uGloss) clothUniforms.uGloss.value = Number(node.material.parameters.gloss ?? 0.25);
+            if (clothUniforms.uRadius) clothUniforms.uRadius.value = Number(node.material.parameters.radius ?? 0.04);
             if (clothUniforms.uOpacity) clothUniforms.uOpacity.value = node.opacity;
+            if (clothUniforms.uDim) clothUniforms.uDim.value = Number(node.material.parameters.dim ?? 0);
           }
         } else if (solver === 'flag-wave') {
           updateGrey0FlagWaveGeometry(
@@ -521,17 +592,49 @@ export class Grey0Engine {
             node.geometry.height || 1.1,
           );
         } else if (object.userData.grey0PaperBake) {
-          updateGrey0PaperGeometry(
+          const crumpleAmt = Number(node.material.parameters.crumple ?? 0.65);
+          const memoryAmt = Number(node.material.parameters.memory ?? (node.material.parameters.creased ? 0.5 : 0));
+          const texAmt = Number(node.material.parameters.texture ?? 0.35);
+          const meanIrradiance = updateGrey0PaperGeometry(
             object.geometry,
             object.userData.grey0PaperBake,
             {
               seed: Number(node.material.parameters.seed ?? 0),
-              crumple: Number(node.material.parameters.crumple ?? 0.65),
+              crumple: crumpleAmt,
+              memory: memoryAmt,
+              sharpness: Number(node.material.parameters.sharpness ?? 0.55),
+              texture: texAmt,
               creased: Boolean(node.material.parameters.creased),
             },
             node.geometry.width || 1.25,
             node.geometry.height || 1.65,
           );
+          const paperUniforms = (object.material as import('three').ShaderMaterial).uniforms;
+          if (paperUniforms) {
+            const sheetTexture = (node.assetId && this.nodeTextures.get(node.assetId)) || texture;
+            const faces = String(node.material.parameters.faces ?? 'single');
+            if (paperUniforms.uMap) paperUniforms.uMap.value = sheetTexture;
+            if (paperUniforms.uMapTransform?.value?.set) {
+              if (sheetTexture.flipY) {
+                paperUniforms.uMapTransform.value.identity();
+              } else {
+                paperUniforms.uMapTransform.value.set(1, 0, 0, 0, -1, 1, 0, 0, 1);
+              }
+            }
+            if (paperUniforms.uTime) paperUniforms.uTime.value = frame.timeSec;
+            if (paperUniforms.uPrintedBack) paperUniforms.uPrintedBack.value = faces === 'double' ? 1 : 0;
+            if (paperUniforms.uBackMat) paperUniforms.uBackMat.value = faces === 'material' ? paperBackMaterialCode(String(node.material.parameters.backfaceMaterial ?? '')) : 0;
+            if (paperUniforms.uBackface?.value?.set) paperUniforms.uBackface.value.set(String(node.material.parameters.backfaceColor ?? '#ffffff'));
+            if (paperUniforms.uLightDir?.value?.copy) paperUniforms.uLightDir.value.copy(PAPER_LIGHT_DIR);
+            if (paperUniforms.uKeyIntensity) paperUniforms.uKeyIntensity.value = crumpleKeyIntensity(texAmt);
+            if (paperUniforms.uRoughness) paperUniforms.uRoughness.value = crumpleRoughness(texAmt);
+            if (paperUniforms.uPaperLighting) paperUniforms.uPaperLighting.value = Math.max(0, Math.min(1, Math.max(crumpleAmt, memoryAmt * 0.6) / 0.15));
+            if (paperUniforms.uPaperGain) paperUniforms.uPaperGain.value = meanIrradiance > 1e-4 ? 1 / meanIrradiance : 1;
+            if (paperUniforms.uRadius) paperUniforms.uRadius.value = Math.max(0, Math.min(100, Number(node.material.parameters.cornerRadius ?? 0))) / 200;
+            if (paperUniforms.uSquircle) paperUniforms.uSquircle.value = node.material.parameters.squircle ? 1 : 0;
+            if (paperUniforms.uOpacity) paperUniforms.uOpacity.value = node.opacity;
+            if (paperUniforms.uDim) paperUniforms.uDim.value = Number(node.material.parameters.dim ?? 0);
+          }
         }
       }
       if (node.kind === 'text' && object instanceof Group) {
@@ -548,6 +651,26 @@ export class Grey0Engine {
       const faceMaterial = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
       const uniforms = (faceMaterial as import('three').ShaderMaterial).uniforms;
       if (uniforms) {
+        if (node.material.id === 'grey0-unwoven') {
+          const imgId = typeof node.material.parameters.imageAssetId === 'string' ? node.material.parameters.imageAssetId : '';
+          const unwovenTex = (imgId && this.nodeTextures.get(imgId)) || texture;
+          if (uniforms.uMap) uniforms.uMap.value = unwovenTex;
+          if (uniforms.uFlipY) uniforms.uFlipY.value = unwovenTex.flipY ? 0 : 1;
+          if (uniforms.uTime) uniforms.uTime.value = frame.timeSec;
+          if (uniforms.uHalfWidth) uniforms.uHalfWidth.value = Number(node.material.parameters.halfWidth ?? 0.75);
+          if (uniforms.uZone) uniforms.uZone.value = Number(node.material.parameters.zone ?? 0.2);
+          if (uniforms.uStrength) uniforms.uStrength.value = Number(node.material.parameters.strength ?? 1);
+          if (uniforms.uWobble) uniforms.uWobble.value = Number(node.material.parameters.wobble ?? 1);
+          if (uniforms.uSeed) uniforms.uSeed.value = Number(node.material.parameters.seed ?? 0.731);
+          if (uniforms.uPxToWorld) uniforms.uPxToWorld.value = Number(node.material.parameters.pxToWorld ?? 2 / 1080);
+          if (uniforms.uCardSize) uniforms.uCardSize.value.set(Number(node.material.parameters.cardWidthPx ?? 330), Number(node.material.parameters.cardHeightPx ?? 440));
+          if (uniforms.uRadius) uniforms.uRadius.value = Number(node.material.parameters.radius ?? 18);
+          if (uniforms.uBleach) uniforms.uBleach.value = Number(node.material.parameters.bleach ?? 0.8);
+          if (uniforms.uBgColor && Array.isArray(node.material.parameters.bgColor)) {
+            uniforms.uBgColor.value.set(node.material.parameters.bgColor[0] ?? 1, node.material.parameters.bgColor[1] ?? 1, node.material.parameters.bgColor[2] ?? 1);
+          }
+          if (uniforms.uOpacity) uniforms.uOpacity.value = node.opacity;
+        }
         if (node.assetId) {
           const boundTexture = this.nodeTextures.get(node.assetId);
           if (boundTexture) {
@@ -570,19 +693,33 @@ export class Grey0Engine {
         if (uniforms.uGrey0GlareP) uniforms.uGrey0GlareP.value = node.material.parameters.glarePhase ?? 0;
         if (uniforms.uGrey0BackMix) uniforms.uGrey0BackMix.value = node.material.parameters.backMix ?? 1;
         if (uniforms.uGrey0BackCol) uniforms.uGrey0BackCol.value = node.material.parameters.backColor ?? [0.1, 0.1, 0.12];
-        if (uniforms.uGrey0Tint) uniforms.uGrey0Tint.value = node.material.parameters.tint ?? [1, 1, 1];
+        if (uniforms.uGrey0Tint && Array.isArray(node.material.parameters.tint)) uniforms.uGrey0Tint.value = node.material.parameters.tint;
         if (uniforms.uGrey0TintA) uniforms.uGrey0TintA.value = node.material.parameters.tintAmount ?? 0;
         if (uniforms.uGrey0GlassW) uniforms.uGrey0GlassW.value = node.material.parameters.glassWidth ?? 0;
         if (uniforms.uGrey0GlassR) uniforms.uGrey0GlassR.value = node.material.parameters.glassRefraction ?? 0.5;
         if (uniforms.uGrey0GlassD) uniforms.uGrey0GlassD.value = node.material.parameters.glassDispersion ?? 0.2;
         if (uniforms.uGrey0Weave) uniforms.uGrey0Weave.value = node.material.parameters.weave ?? 0;
         if (uniforms.uGrey0FabricSheen) uniforms.uGrey0FabricSheen.value = node.material.parameters.fabricSheen ?? 0;
+        if (uniforms.uGrey0Squircle) uniforms.uGrey0Squircle.value = node.material.parameters.squircle ? 1 : 0;
+        if (uniforms.uGrey0StrokeW) uniforms.uGrey0StrokeW.value = Number(node.material.parameters.strokeWidth ?? 0);
+        if (uniforms.uGrey0StrokeCol && Array.isArray(node.material.parameters.strokeColor)) {
+          uniforms.uGrey0StrokeCol.value = node.material.parameters.strokeColor;
+        }
+        if (uniforms.uGrey0StrokeA) uniforms.uGrey0StrokeA.value = Number(node.material.parameters.strokeAlpha ?? 1);
+        if (uniforms.uGrey0StrokePos) {
+          const sp = node.material.parameters.strokePosition;
+          uniforms.uGrey0StrokePos.value = sp === 'outside' ? 2 : sp === 'center' ? 1 : 0;
+        }
+        if (uniforms.uGrey0Mirror) uniforms.uGrey0Mirror.value = node.material.parameters.mirror ? 1 : 0;
+        if (uniforms.uGrey0BackHide) uniforms.uGrey0BackHide.value = node.material.parameters.backHide ? 1 : 0;
+        if (uniforms.uGrey0MediaGlow) uniforms.uGrey0MediaGlow.value = Number(node.material.parameters.mediaGlow ?? frame.lighting?.mediaGlow ?? 0);
         if (uniforms.uGrey0Crumple) uniforms.uGrey0Crumple.value = node.material.parameters.crumple ?? 0;
       }
       if (Array.isArray(mesh.material)) {
         const sideUniforms = (mesh.material[1] as import('three').ShaderMaterial).uniforms;
         if (sideUniforms?.uGrey0Cam) sideUniforms.uGrey0Cam.value.copy(this.camera.position);
         if (sideUniforms?.uGrey0Bright) sideUniforms.uGrey0Bright.value = node.material.parameters.brightness ?? 1;
+        if (sideUniforms?.uGrey0Opacity) sideUniforms.uGrey0Opacity.value = node.opacity;
       }
       const shadow = mesh.getObjectByName('Grey0 contact shadow') as Mesh | undefined;
       const shadowUniforms = shadow && (shadow.material as import('three').ShaderMaterial).uniforms;

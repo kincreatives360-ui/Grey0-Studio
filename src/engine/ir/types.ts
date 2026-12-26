@@ -34,6 +34,7 @@ export interface Grey0CardDefinition {
   peelSoftness?: number;
   stickerPeelFront?: number;
   stickerCurlRadius?: number;
+  taper?: { edge: 'top' | 'bottom' | 'left' | 'right'; ratio: number };
 }
 
 export type Grey0Vector3Tuple = [number, number, number];
@@ -69,11 +70,24 @@ export interface Grey0Node {
     peelSoftness?: number;
     stickerPeelFront?: number;
     stickerCurlRadius?: number;
+    taper?: { edge: 'top' | 'bottom' | 'left' | 'right'; ratio: number };
   };
   assetId?: string;
   clickUrl?: string;
   opacity: number;
   fallbackFeatures: string[];
+}
+
+export interface Grey0LightingConfig {
+  mode?: 'basic' | 'pro';
+  studio?: 'soft' | 'bright' | 'contrast' | 'warm';
+  keyPosition?: Grey0Vector3Tuple;
+  keyIntensity?: number;
+  backlightIntensity?: number;
+  ambientIntensity?: number;
+  exposure?: number;
+  mediaGlow?: number;
+  tone?: 'off' | 'cinematic' | 'natural' | 'neutral';
 }
 
 export interface Grey0Frame {
@@ -82,6 +96,7 @@ export interface Grey0Frame {
   viewport: { width: number; height: number; aspect: number };
   camera: { fovRadians: number; position: Grey0Vector3Tuple; target: Grey0Vector3Tuple };
   lightingPreset?: 'softbox' | 'twilight' | 'warm';
+  lighting?: Grey0LightingConfig;
   background: {
     mode: number;
     colors: number[][];

@@ -27,6 +27,7 @@ function twistPose(
   rz: number;
   scale: number;
   bend: number;
+  bendY: number;
   alpha: number;
   depth: number;
 } {
@@ -56,25 +57,30 @@ function twistPose(
   let ry = 0;
   let rz = 0;
   let bend = 0;
+  let bendY = 0;
   let alpha = 1;
 
   if (!isCarousel) {
-    // Twist — Single: active card twists 180° (or returns) to reveal next card
+    // Twist — Single: active card twists to 90° edge-on at local=0.5, hands off to next card which lands upright at 0°
     const slot = ((index - base) % n + n) % n;
     if (slot > 1) {
-      return { x: 0, y: 0, z: -1500, rx: 0, ry: 0, rz: 0, scale: 0, bend: 0, alpha: 0, depth: -1000 };
+      return { x: 0, y: 0, z: -1500, rx: 0, ry: 0, rz: 0, scale: 0, bend: 0, bendY: 0, alpha: 0, depth: -1000 };
     }
     const local = ctx.ease(clamp(rawStep / actFrac, 0, 1));
-    const spin = returnTurn ? Math.sin(local * Math.PI) * Math.PI : local * Math.PI;
-    const angle = spin * dirSign;
     const isCurrent = slot === 0;
-    const effective = isCurrent ? angle : angle - Math.PI * dirSign;
+    const effective = isCurrent
+      ? local * Math.PI * dirSign
+      : returnTurn
+        ? (1 - local) * Math.PI * dirSign
+        : (local - 1) * Math.PI * dirSign;
 
     if (isHorizAxis) rx = effective;
     else ry = effective;
 
     const twistPeak = Math.sin(local * Math.PI);
-    bend = clamp(twistPeak * flex * (naturalTorsion ? 0.34 : 0.22) * dirSign, -0.4, 0.4);
+    const flexAmt = clamp(twistPeak * flex * (naturalTorsion ? 0.34 : 0.22) * dirSign, -0.4, 0.4);
+    if (isHorizAxis) bendY = flexAmt;
+    else bend = flexAmt;
     if (naturalTorsion) rz = twistPeak * 0.14 * flex * dirSign;
     alpha = isCurrent ? (local < 0.5 ? 1 : 0) : (local >= 0.5 ? 1 : 0);
   } else {
@@ -97,10 +103,14 @@ function twistPose(
     y = isHorizTravel ? along * Math.sin(angleDeg) : along * Math.cos(angleDeg);
     z = -Math.abs(d) * sizePx * 0.12;
 
-    const twistAngle = (returnTurn ? Math.sin(local * Math.PI) : local) * Math.PI * dirSign + d * 0.28;
+    const twistAngle = returnTurn
+      ? Math.sin(local * Math.PI) * (Math.PI * 0.45) * dirSign + d * 0.28
+      : (base + local) * Math.PI * dirSign + d * 0.28;
     if (isHorizAxis) rx = twistAngle;
     else ry = twistAngle;
-    bend = clamp(Math.sin(local * Math.PI) * flex * (naturalTorsion ? 0.32 : 0.2), -0.4, 0.4);
+    const flexAmt = clamp(Math.sin(local * Math.PI) * flex * (naturalTorsion ? 0.32 : 0.2), -0.4, 0.4);
+    if (isHorizAxis) bendY = flexAmt;
+    else bend = flexAmt;
     alpha = Math.abs(d) > n * 0.45 ? smooth(clamp((n * 0.5 - Math.abs(d)) / (n * 0.05), 0, 1)) : 1;
   }
 
@@ -118,7 +128,7 @@ function twistPose(
     rz += gz;
   }
 
-  return { x, y, z, rx, ry, rz, scale: sizePx / BASE, bend, alpha, depth: z };
+  return { x, y, z, rx, ry, rz, scale: sizePx / BASE, bend, bendY, alpha, depth: z };
 }
 
 const twistSingle: Template = {
@@ -165,7 +175,7 @@ const twistSingle: Template = {
   transform3d: (frame, index, count, v, ctx): LayerTransform3D => {
     const p = twistPose(frame, index, count, v, ctx, false);
     const q = mulQuat(eulerQuat(0, 0, p.rz), mulQuat(eulerQuat(0, p.ry, 0), eulerQuat(p.rx, 0, 0)));
-    return { x: p.x, y: p.y, z: p.z, quaternion: q, scale: p.scale, bend: p.bend, alpha: p.alpha, shadowStrength: v.shadow === 'on' ? 1 : 0 };
+    return { x: p.x, y: p.y, z: p.z, quaternion: q, scale: p.scale, bend: p.bend, bendY: p.bendY, alpha: p.alpha, shadowStrength: v.shadow === 'on' ? 1 : 0 };
   },
   transform: (frame, index, count, v, ctx): LayerTransform => {
     const p = twistPose(frame, index, count, v, ctx, false);
@@ -202,7 +212,7 @@ const twistCarousel: Template = {
   transform3d: (frame, index, count, v, ctx): LayerTransform3D => {
     const p = twistPose(frame, index, count, v, ctx, true);
     const q = mulQuat(eulerQuat(0, 0, p.rz), mulQuat(eulerQuat(0, p.ry, 0), eulerQuat(p.rx, 0, 0)));
-    return { x: p.x, y: p.y, z: p.z, quaternion: q, scale: p.scale, bend: p.bend, alpha: p.alpha, shadowStrength: v.shadow === 'on' ? 1 : 0 };
+    return { x: p.x, y: p.y, z: p.z, quaternion: q, scale: p.scale, bend: p.bend, bendY: p.bendY, alpha: p.alpha, shadowStrength: v.shadow === 'on' ? 1 : 0 };
   },
   transform: (frame, index, count, v, ctx): LayerTransform => {
     const p = twistPose(frame, index, count, v, ctx, true);

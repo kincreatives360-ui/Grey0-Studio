@@ -296,7 +296,7 @@ function evaluatePoseForTrack(
   const baseCardW = baseCardH * cardAspect;
   const cornerPct = Number.isFinite(Number(mergedValues.cornerRadius))
     ? Number(mergedValues.cornerRadius)
-    : (Number.isFinite(Number(mergedValues.radius)) ? Number(mergedValues.radius) : 6);
+    : (tpl.meta.engine === 'webgl' ? 0 : 6);
   const cardRadius = Math.max(0, Math.min(0.45, cornerPct / 100)) * Math.min(baseCardW, baseCardH);
   const nodes: Grey0Node[] = [];
   const euler = new Euler(0, 0, 0, 'XYZ');
@@ -376,7 +376,23 @@ function evaluatePoseForTrack(
           transform: { position: [posX, posY, posZ], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [sx, sy, s] },
           material: {
             id: resolvedMatId,
-            parameters: { solver: 'cloth', seed: pose3d.cloth.seed, wind: pose3d.cloth.wind, flutter: pose3d.cloth.flutter },
+            parameters: {
+              solver: 'cloth',
+              seed: pose3d.cloth.seed,
+              wind: pose3d.cloth.wind,
+              stiffness: pose3d.cloth.stiffness,
+              carryLag: pose3d.cloth.carryLag,
+              drape: pose3d.cloth.drape,
+              flutter: pose3d.cloth.flutter,
+              fold: pose3d.cloth.fold,
+              weave: pose3d.cloth.weave,
+              sheen: pose3d.cloth.sheen,
+              gloss: pose3d.cloth.gloss,
+              radius: pose3d.cloth.radius / 340,
+              velocityX: pose3d.cloth.velocityX,
+              velocityY: pose3d.cloth.velocityY,
+              dim: pose3d.dim ?? 0,
+            },
           },
           geometry: { width: baseCardW, height: baseCardH, depth: 0.01, radius: 0 },
           assetId,
@@ -390,7 +406,23 @@ function evaluatePoseForTrack(
           transform: { position: [posX, posY, posZ], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [sx, sy, s] },
           material: {
             id: 'grey0-paper-pbr',
-            parameters: { solver: 'paper-pbd', seed: i, crumple: pose3d.paper.amount ?? 0.65, creased: (pose3d.paper.memory ?? 0) > 0.1, density: pose3d.paper.density ?? 10, sharpness: pose3d.paper.sharpness ?? 0.55 },
+            parameters: {
+              solver: 'paper-pbd',
+              seed: pose3d.paper.variantIndex ?? i,
+              crumple: pose3d.paper.amount ?? 0.65,
+              memory: pose3d.paper.memory ?? 0,
+              creased: (pose3d.paper.memory ?? 0) > 0.1,
+              density: pose3d.paper.density ?? 10,
+              sharpness: pose3d.paper.sharpness ?? 0.55,
+              texture: pose3d.paper.texture ?? 0.35,
+              variants: pose3d.paper.variants ?? 6,
+              faces: pose3d.paper.faces ?? 'single',
+              backfaceColor: pose3d.paper.backfaceColor ?? '#ffffff',
+              backfaceMaterial: pose3d.paper.backfaceMaterial,
+              cornerRadius: pose3d.paper.cornerRadius ?? 0,
+              squircle: Boolean(pose3d.paper.squircle),
+              dim: pose3d.dim ?? 0,
+            },
           },
           geometry: { width: baseCardW, height: baseCardH, depth: 0.01, radius: 0 },
           assetId,
@@ -398,22 +430,49 @@ function evaluatePoseForTrack(
           fallbackFeatures: [],
         });
       } else if (pose3d.unwoven) {
+        const cardHpx = Number(values.cardHeight ?? 440);
+        const cardWpx = cardHpx * cardAspect;
+        const uCardW = cardWpx * pxToWorld;
+        const uCardH = cardHpx * pxToWorld;
         nodes.push({
           id: `${nodePrefix}-slot-${i}`,
           kind: 'mesh',
           transform: { position: [posX, posY, posZ], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [sx, sy, s] },
-          material: { id: 'grey0-holographic-foil', parameters: {} },
-          geometry: { width: baseCardW, height: baseCardH, depth: 0.02, radius: 0 },
+          material: {
+            id: 'grey0-unwoven',
+            parameters: {
+              threads: pose3d.unwovenThreads ?? 26,
+              segments: pose3d.unwovenSegments ?? 20,
+              zone: (pose3d.unwovenZone ?? 105) * pxToWorld,
+              halfWidth: (width * 0.5) * pxToWorld,
+              wobble: pose3d.unwovenWobble ?? 1,
+              strength: pose3d.unwovenTearStrength ?? 1,
+              seed: pose3d.unwovenSeed ?? (i + 1) * 0.731,
+              pxToWorld,
+              cardWidthPx: cardWpx,
+              cardHeightPx: cardHpx,
+              radius: pose3d.unwovenRadius ?? 18,
+              bleach: Number(pose3d.unwovenBleach ?? 80) / 100,
+              bgColor: [1, 1, 1],
+              imageAssetId: assetIds.length > 0 ? assetIds[i % assetIds.length] : `__placeholder_${i + 1}`,
+            },
+          },
+          geometry: { width: uCardW, height: uCardH, depth: 0, radius: 0 },
           assetId: 'grey0-ribbon',
           opacity: alpha,
           fallbackFeatures: [],
         });
       } else {
         const useSolidBack = backSide === 'color' || Boolean(pose3d.backfaceColor);
+        const isTunnel = rawId === 'tunnel-01';
+        const tunnelStep = isTunnel ? Math.floor(i / 4) * 0.0008 : 0;
+        const side = i % 4;
+        const adjX = isTunnel ? posX + (side === 0 ? tunnelStep : side === 1 ? -tunnelStep : 0) : posX;
+        const adjY = isTunnel ? posY + (side === 2 ? -tunnelStep : side === 3 ? tunnelStep : 0) : posY;
         nodes.push({
           id: `${nodePrefix}-slot-${i}`,
           kind: 'card',
-          transform: { position: [posX, posY, posZ], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [sx, sy, s] },
+          transform: { position: [adjX, adjY, posZ], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [sx, sy, s] },
           material: {
             id: resolvedMatId,
             parameters: {
@@ -426,6 +485,14 @@ function evaluatePoseForTrack(
               glarePhase: pose3d.glareP ?? 0,
               blur: pose3d.blur ?? 0,
               zBias: pose3d.zBias ?? 0,
+              squircle: String(mergedValues.shape ?? '') === 'squircle',
+              mirror: String(mergedValues.mirror ?? '') === 'inverted',
+              backHide: backSide === 'none' || String(mergedValues.backface ?? '') === 'none',
+              strokeWidth: Number(mergedValues.strokeWeight ?? 0) * pxToWorld,
+              strokeColor: hexToRgb01(String(mergedValues.strokeColor ?? '#000000'), [0, 0, 0]),
+              strokeAlpha: Number(mergedValues.strokeOpacity ?? 100) / 100,
+              strokePosition: String(mergedValues.strokePosition ?? 'inside'),
+              mediaGlow: Number(mergedValues.mediaGlow ?? 0) / 100,
               intensity: Number(mergedValues.materialStrength ?? 75) / 100,
               scale: Number(mergedValues.materialDetail ?? 50) / 100,
             },
@@ -433,7 +500,7 @@ function evaluatePoseForTrack(
           geometry: {
             width: baseCardW,
             height: baseCardH,
-            depth: Math.max(0, (pose3d.thickness ?? 0) * pxToWorld),
+            depth: rawId === 'tunnel-01' ? 0 : Math.max(0, (pose3d.thickness ?? 0) * pxToWorld),
             radius: cardRadius,
             bend: pose3d.bend ?? 0,
             bendY: pose3d.bendY ?? 0,
@@ -470,7 +537,8 @@ function evaluatePoseForTrack(
       const brightness = 1 - Math.max(0, Math.min(1, pose2d.dim ?? 0)) * 0.85;
       const posX = ((Number.isFinite(pose2d.x) ? pose2d.x : 0) * kfState.transform.scale + kfState.transform.x) * pxToWorld;
       const posY = -((Number.isFinite(pose2d.y) ? pose2d.y : 0) * kfState.transform.scale + kfState.transform.y) * pxToWorld;
-      const posZ = (Number.isFinite(pose2d.depth) ? pose2d.depth : 0) * 0.002;
+      const rawDepth = Number.isFinite(pose2d.depth) ? pose2d.depth : 0;
+      const posZ = Math.tanh(rawDepth / 3000) * 0.35;
       nodes.push({
         id: `${nodePrefix}-slot-${i}`,
         kind: 'card',
@@ -483,14 +551,50 @@ function evaluatePoseForTrack(
             brightness,
             backMix: backSide === 'color' ? 0 : 1,
             backColor: hexToRgb01(backColorHex, [0.1, 0.1, 0.12]),
+            squircle: String(mergedValues.shape ?? '') === 'squircle',
+            mirror: String(mergedValues.mirror ?? '') === 'inverted',
+            backHide: backSide === 'none' || String(mergedValues.backface ?? '') === 'none',
+            strokeWidth: Number(mergedValues.strokeWeight ?? 0) * pxToWorld,
+            strokeColor: hexToRgb01(String(mergedValues.strokeColor ?? '#000000'), [0, 0, 0]),
+            strokeAlpha: Number(mergedValues.strokeOpacity ?? 100) / 100,
+            strokePosition: String(mergedValues.strokePosition ?? 'inside'),
+            mediaGlow: Number(mergedValues.mediaGlow ?? 0) / 100,
           },
         },
-        geometry: { width: baseCardW, height: baseCardH, depth: 0.02, radius: cardRadius },
+        geometry: { width: baseCardW, height: baseCardH, depth: 0, radius: cardRadius, taper: pose2d.taper },
         assetId: assetIds.length > 0 ? assetIds[i % assetIds.length] : `__placeholder_${i + 1}`,
         opacity: alpha,
         fallbackFeatures: [],
       });
     }
+  }
+
+  if (rawId.startsWith('k95-') && mergedValues.centerpiece !== 'none') {
+    const sculptSize = Number(mergedValues.sculptSize ?? 260) * pxToWorld;
+    const sculptDepth = Number(mergedValues.sculptDepth ?? 46) * pxToWorld;
+    const sculptSpin = Number(mergedValues.sculptSpin ?? 0.6);
+    const sculptTiltZ = (Number(mergedValues.sculptTiltZ ?? -11.5) * Math.PI) / 180;
+    const sculptTiltX = (Number(mergedValues.sculptTiltX ?? 0) * Math.PI) / 180;
+    const spinY = (frameIndex / Math.max(1, totalFrames)) * Math.PI * 2 * sculptSpin;
+    euler.set(sculptTiltX, spinY, sculptTiltZ);
+    quat.setFromEuler(euler);
+    nodes.push({
+      id: `${nodePrefix}-k95-rose`,
+      kind: 'mesh',
+      transform: {
+        position: [0, Number(mergedValues.sculptYOffset ?? 0) * pxToWorld, 0],
+        rotation: [quat.x, quat.y, quat.z, quat.w],
+        scale: [1, 1, 1],
+      },
+      material: {
+        id: 'grey0-holographic-foil',
+        parameters: { tint: String(mergedValues.sculptTint ?? '#98a3f8'), intensity: 0.7 },
+      },
+      geometry: { width: sculptSize, height: sculptSize, depth: sculptDepth, radius: 0 },
+      assetId: 'grey0-voxel-rose',
+      opacity: Number(mergedValues.sculptOpacity ?? 1),
+      fallbackFeatures: [],
+    });
   }
 
   return {
@@ -675,12 +779,30 @@ export function evaluateGrey0SceneFrame(
     camera.position[1] += Math.cos(timeSec * 23.1) * 0.04 * shakeAmp;
   }
 
+  const hasCustomLighting = primaryValues.lightingMode || primaryValues.studio || primaryValues.keyLight !== undefined || primaryValues.exposure !== undefined || primaryValues.mediaGlow !== undefined;
+  const lighting: Grey0Frame['lighting'] = hasCustomLighting
+    ? {
+        mode: primaryValues.lightingMode === 'pro' ? 'pro' : 'basic',
+        studio: (primaryValues.studio as 'soft' | 'bright' | 'contrast' | 'warm' | undefined) ?? 'soft',
+        keyPosition: primaryValues.lightX !== undefined || primaryValues.lightY !== undefined || primaryValues.lightZ !== undefined
+          ? [Number(primaryValues.lightX ?? 50) * 0.05, Number(primaryValues.lightY ?? 86) * 0.05, Number(primaryValues.lightZ ?? 40) * 0.05]
+          : undefined,
+        keyIntensity: primaryValues.keyLight !== undefined ? Number(primaryValues.keyLight) : undefined,
+        ambientIntensity: primaryValues.ambientLight !== undefined ? Number(primaryValues.ambientLight) : undefined,
+        exposure: primaryValues.exposure !== undefined ? Number(primaryValues.exposure) : undefined,
+        mediaGlow: primaryValues.mediaGlow !== undefined ? Number(primaryValues.mediaGlow) / 100 : undefined,
+        tone: (primaryValues.lightingTone as 'off' | 'cinematic' | 'natural' | 'neutral' | undefined) ?? 'off',
+      }
+    : undefined;
+
+  const shadowOn = primaryValues.shadow === 'on' || primaryValues.shadow === true;
   const frame: Grey0Frame = primaryAlignFrame
     ? {
         ...primaryAlignFrame,
         nodes: allNodes,
         camera,
         lightingPreset: state.studioLighting,
+        lighting,
         background,
       }
     : {
@@ -689,9 +811,10 @@ export function evaluateGrey0SceneFrame(
         viewport: { width, height, aspect: width / height },
         camera,
         lightingPreset: state.studioLighting,
+        lighting,
         background,
         nodes: allNodes,
-        shadow: { enabled: maxShadow > 0 || Boolean(primaryValues.shadow), alpha: Math.max(0.25 * maxShadow, primaryValues.shadow ? 0.25 : 0), softness: 0.18, offset: 0.04, color: [0, 0, 0] },
+        shadow: { enabled: maxShadow > 0 || shadowOn, alpha: Math.max(0.25 * maxShadow, shadowOn ? 0.25 : 0), softness: 0.18, offset: 0.04, color: [0, 0, 0] },
         flare: null,
         postFx: emptyPostFx,
         diagnostics: [],

@@ -5,6 +5,14 @@ float sdRoundBox(vec2 p, vec2 b, float r){
   vec2 q = abs(p) - b + r;
   return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r;
 }
+float sdSquircleBox(vec2 p, vec2 b, float r){
+  r = min(r, min(b.x, b.y));
+  vec2 d = abs(p) - b + r;
+  vec2 q = max(d, 0.);
+  float n = 3.2;
+  float len = (q.x > 0. || q.y > 0.) ? pow(pow(q.x, n) + pow(q.y, n), 1. / n) : 0.;
+  return len + min(max(d.x, d.y), 0.) - r;
+}
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 hue(float h){ return clamp(abs(fract(h + vec3(0., 2., 1.) / 3.) * 6. - 3.) - 1., 0., 1.); }
 // glass dispersion: a tap at wavelength d (-1 violet .. 1 red) adds its colour weighted by spec(d); dividing

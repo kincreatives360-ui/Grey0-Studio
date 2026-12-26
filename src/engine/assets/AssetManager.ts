@@ -114,6 +114,7 @@ export class Grey0AssetManager {
           throw new Error('Grey0AssetManager was disposed while a texture was loading.');
         }
         texture.colorSpace = colorSpace === 'srgb' ? SRGBColorSpace : NoColorSpace;
+        texture.flipY = false;
         texture.needsUpdate = true;
         this.loadedTextureResources.add(texture);
         return texture;

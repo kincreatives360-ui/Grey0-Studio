@@ -77,7 +77,8 @@ uniform vec2 uGrey0Size;
 uniform float uGrey0Radius, uGrey0Opacity, uGrey0Blur, uGrey0Shade, uGrey0Border, uGrey0Glare, uGrey0GlareP, uGrey0BackMix, uGrey0Bright;
 uniform float uGrey0GlassW, uGrey0GlassR, uGrey0GlassD;
 uniform float uGrey0Weave, uGrey0FabricSheen;
-uniform vec3 uGrey0Cam, uGrey0BackCol, uGrey0Tint; uniform float uGrey0TintA, uGrey0Crumple;
+uniform float uGrey0Squircle, uGrey0StrokeW, uGrey0StrokeA, uGrey0StrokePos, uGrey0Mirror, uGrey0BackHide, uGrey0MediaGlow;
+uniform vec3 uGrey0Cam, uGrey0BackCol, uGrey0Tint, uGrey0StrokeCol; uniform float uGrey0TintA, uGrey0Crumple;
 out vec4 o;
 ${GREY0_SHADER_COMMON}
 vec3 lay(float lv, vec2 uv){
@@ -88,13 +89,15 @@ vec3 lay(float lv, vec2 uv){
 }
 // lay() with the sharp layer's mip picked from the card's own gradients, so jittered glass taps don't blur it
 vec3 layG(float lv, vec2 uv, vec2 gx, vec2 gy){ vec3 c0 = textureGrad(uGrey0T0, uv, gx, gy).rgb; return lv <= 0. ? c0 : lv <= 1. ? mix(c0, texture(uGrey0T1, uv).rgb, lv) : lay(lv, uv); }
-float sd(vec2 q){ return sdRoundBox(q, uGrey0Size * .5, uGrey0Radius); }
+float sd(vec2 q){ return uGrey0Squircle > .5 ? sdSquircleBox(q, uGrey0Size * .5, uGrey0Radius) : sdRoundBox(q, uGrey0Size * .5, uGrey0Radius); }
 void main(){
+  if (!gl_FrontFacing && uGrey0BackHide > .5) discard;
   float d = sd(vLocal);
-  float aa = max(fwidth(d), 1e-5);
-  float a = 1. - smoothstep(-aa * .8, aa * .8, d);
+  float dOuter = uGrey0StrokeW > 0. ? (uGrey0StrokePos > 1.5 ? d - uGrey0StrokeW : uGrey0StrokePos > .5 ? d - uGrey0StrokeW * .5 : d) : d;
+  float aa = max(fwidth(dOuter), 1e-5);
+  float a = 1. - smoothstep(-aa * .8, aa * .8, dOuter);
   if (a <= 0.) discard;
-  vec2 uv = vUV;
+  vec2 uv = uGrey0Mirror > .5 ? vec2(1. - vUV.x, vUV.y) : vUV;
   float lv = uGrey0Blur * 3.;
   vec3 col;
   if (uGrey0GlassW > 0.){
@@ -140,10 +143,16 @@ void main(){
     col *= mix(1., lit, clamp(uGrey0Crumple * 1.6, 0., 1.));
   }
   col *= uGrey0Bright;
+  if (uGrey0MediaGlow > 0.) col += col * uGrey0MediaGlow * .35;
   float gx = (vUV.x + (1. - vUV.y) * .55) - uGrey0GlareP;
   col += uGrey0Glare * (exp(-gx * gx / .006) * .55 + exp(-gx * gx / .08) * .12);
   float rim = 1. - smoothstep(aa * .6, aa * 2.4, -d);
   col = mix(col, vec3(1.), rim * uGrey0Border);
+  if (uGrey0StrokeW > 0. && uGrey0StrokeA > 0.) {
+    float innerEdge = dOuter + uGrey0StrokeW;
+    float strokeMask = smoothstep(-aa, aa, innerEdge);
+    col = mix(col, uGrey0StrokeCol, strokeMask * clamp(uGrey0StrokeA, 0., 1.));
+  }
   float A = a * uGrey0Opacity;
   o = vec4(col * A, A);
 }

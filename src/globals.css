@@ -1031,15 +1031,47 @@ button,
 .tpl-search-clear:hover { background: var(--bg-tertiary); color: var(--fg); }
 
 /* Template Intent Filter Bar & Badges */
+.tpl-categories-wrap {
+  border-bottom: 1px solid var(--line);
+}
+.tpl-categories-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  background: transparent;
+  transition: color var(--t-fast), background var(--t-fast);
+}
+.tpl-categories-toggle:hover {
+  color: var(--fg);
+  background: var(--card-inset);
+}
+.tpl-categories-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tpl-categories-active {
+  padding: 1px 7px;
+  border-radius: var(--r-chip);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+}
 .tpl-intent-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 6px 10px 8px;
+  padding: 4px 10px 8px;
   max-width: 100%;
   overflow: visible;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--line);
 }
 .tpl-intent-bar::-webkit-scrollbar { display: none; }
 .tpl-intent-pill {

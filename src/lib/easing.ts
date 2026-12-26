@@ -227,3 +227,17 @@ export function sampleEasing(fn: (t: number) => number, n = 48): [number, number
   }
   return pts;
 }
+
+/** Modulate an easing curve by intensity percentage (0 = linear, 50 = default, 100 = amplified). */
+export function applyEasingIntensity(
+  t: number,
+  easeFn: (x: number) => number,
+  intensityPct = 50,
+): number {
+  const clampedT = Math.max(0, Math.min(1, t));
+  const e = easeFn(clampedT);
+  const k = Math.max(0, Math.min(2, intensityPct / 50));
+  if (k <= 1) return clampedT + (e - clampedT) * k;
+  const e2 = easeFn(Math.max(0, Math.min(1, e)));
+  return e + (e2 - e) * (k - 1);
+}
