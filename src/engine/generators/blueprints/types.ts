@@ -5,10 +5,12 @@ export const GREY0_BLUEPRINT_FAMILIES = [
   'card-drop',
   'carousel-3d',
   'cover-shuffle',
+  'cubic',
   'elevator',
   'feed',
   'fold',
   'globe',
+  'hero',
   'image-repeater',
   'orbital-ring',
   'parallax',
@@ -92,6 +94,7 @@ export interface Grey0BlueprintRequest {
   width: number;
   height: number;
   brandKit?: Grey0BrandKit;
+  assetIds?: string[];
 }
 
 export type Grey0BlueprintCardPose = {
@@ -102,6 +105,11 @@ export type Grey0BlueprintCardPose = {
   width: number;
   height: number;
   radius: number;
+  bend?: number;
+  bendY?: number;
+  brightness?: number;
+  zBias?: number;
+  img?: number;
 };
 
 export interface Grey0BlueprintEvalContext {

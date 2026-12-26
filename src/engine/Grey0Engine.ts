@@ -17,13 +17,13 @@ import {
 import { Grey0AssetManager } from './assets/AssetManager';
 import { GREY0_ENGINE_DEFAULTS } from './constants';
 import { Grey0GeometryPool } from './geometry/GeometryPool';
-import type { Grey0RenderContext, Grey0ResourceCounts, Grey0Viewport } from './ir/types';
-import type { Grey0Frame, Grey0Node } from './ir/types';
+import type { Grey0Frame, Grey0RenderContext, Grey0ResourceCounts, Grey0Viewport } from './ir/types';
 import { Grey0Composer, type Grey0ComposerDiagnostics } from './postfx/Grey0Composer';
 import { Grey0MaterialRegistry, validateGrey0Material, type Grey0CustomMaterialPreset, type Grey0MaterialCompileResult, type Grey0MaterialParameters } from './materials/MaterialRegistry';
 import { GREY0_SURFACE_CATALOG, GREY0_VOLUMETRIC_KINDS, type Grey0MaterialKind } from './materials/surfaceCatalog';
 import { isGrey0VolumetricKind } from './materials/volumetricHolo';
-import { createGrey0TextGlyphTexture, layoutGrey0TextGlyphs, updateGrey0KineticText, type Grey0TextStyle } from './geometry/textGeometry';
+import { createGrey0TextGlyphTexture, layoutGrey0KineticTextUnits, layoutGrey0TextGlyphs, updateGrey0KineticText, type Grey0TextStyle } from './geometry/textGeometry';
+import type { KineticSettings } from '@/lib/tracks';
 import { GREY0_DEFAULT_PARTICLE_CONFIG, type Grey0ParticleEmitterConfig, type Grey0ParticleSystem } from './geometry/proceduralMeshes';
 import {
   bakeGrey0PaperSync,
@@ -42,7 +42,7 @@ export class Grey0Engine {
   private readonly camera = new PerspectiveCamera(
     GREY0_ENGINE_DEFAULTS.cameraFieldOfView,
     1,
-    0.1,
+    0.002,
     100,
   );
   private readonly assetManager = new Grey0AssetManager();
@@ -50,9 +50,13 @@ export class Grey0Engine {
   private readonly materialRegistry = new Grey0MaterialRegistry();
   private readonly composer: Grey0Composer;
   private readonly glassScene = new Scene();
+  private readonly ambientLight: AmbientLight;
+  private readonly keyLight: DirectionalLight;
+  private activeLightingPreset: 'softbox' | 'twilight' | 'warm' = 'softbox';
   private readonly frameNodes = new Map<string, Object3D>();
   private readonly frameParticleSystems = new Map<string, Grey0ParticleSystem>();
   private readonly pendingFrameModels = new Set<string>();
+  private readonly nodeTextures = new Map<string, import('three').Texture>();
   private frameActive = false;
   private frameTexture: ReturnType<Grey0AssetManager['createCardTexture']> | null = null;
   private viewport: Grey0Viewport;
@@ -78,13 +82,39 @@ export class Grey0Engine {
     this.viewport = { width, height, pixelRatio, aspect: width / height };
     this.camera.position.set(0, 0, GREY0_ENGINE_DEFAULTS.cameraDistance);
     this.camera.lookAt(0, 0, 0);
-    this.scene.add(new AmbientLight(0xffffff, 2.2));
-    const keyLight = new DirectionalLight(0xffffff, 3.2);
-    keyLight.position.set(-2.5, 3.5, 5);
-    keyLight.castShadow = true;
-    this.scene.add(keyLight);
+    this.ambientLight = new AmbientLight(0xffffff, 2.2);
+    this.scene.add(this.ambientLight);
+    this.keyLight = new DirectionalLight(0xffffff, 3.2);
+    this.keyLight.position.set(-2.5, 3.5, 5);
+    this.keyLight.castShadow = true;
+    this.scene.add(this.keyLight);
     this.glassScene.add(new AmbientLight(0xffffff, 1));
     this.resize(width, height, pixelRatio);
+  }
+
+  setLightingPreset(preset: 'softbox' | 'twilight' | 'warm'): void {
+    this.assertActive();
+    if (this.activeLightingPreset === preset) return;
+    this.activeLightingPreset = preset;
+    if (preset === 'twilight') {
+      this.ambientLight.color.setHex(0x8aa4ff);
+      this.ambientLight.intensity = 1.6;
+      this.keyLight.color.setHex(0xc8d8ff);
+      this.keyLight.intensity = 2.6;
+      this.keyLight.position.set(3.2, 2.8, 4.0);
+    } else if (preset === 'warm') {
+      this.ambientLight.color.setHex(0xffe4c4);
+      this.ambientLight.intensity = 2.0;
+      this.keyLight.color.setHex(0xffc988);
+      this.keyLight.intensity = 3.4;
+      this.keyLight.position.set(-3.0, 3.0, 4.5);
+    } else {
+      this.ambientLight.color.setHex(0xffffff);
+      this.ambientLight.intensity = 2.2;
+      this.keyLight.color.setHex(0xffffff);
+      this.keyLight.intensity = 3.2;
+      this.keyLight.position.set(-2.5, 3.5, 5);
+    }
   }
 
   async initialize(): Promise<void> {
@@ -120,7 +150,14 @@ export class Grey0Engine {
       if (card) card.rotation.y = context.timeSec * 0.37;
       if (glassCard) glassCard.rotation.y = -context.timeSec * 0.19;
     }
-    this.composer.render(this.scene, this.glassScene, this.camera, context.timeSec, context.frame);
+    this.composer.render(
+      this.scene,
+      this.glassScene,
+      this.camera,
+      context.timeSec,
+      context.frame,
+      (assetId) => this.nodeTextures.get(assetId),
+    );
   }
 
   async loadModel(url: string): Promise<Object3D> {
@@ -194,13 +231,46 @@ export class Grey0Engine {
     return particles;
   }
 
-  createKineticText(text: string, style: Grey0TextStyle = {}, animation: 'charWave' | 'trackingSpread' | 'lineMask' | 'punchPop' = 'charWave'): Group {
+  createKineticText(
+    text: string,
+    style: Grey0TextStyle = {},
+    animation: string | KineticSettings = 'charWave',
+    pxToWorld = 2 / Math.max(1, this.viewport.height),
+  ): Group {
     this.assertActive();
+    const group = new Group();
+    group.name = 'Grey0 kinetic text';
+    group.userData.grey0FontSize = style.fontSize ?? 48;
+    group.userData.grey0Color = style.color ?? '#ffffff';
+    group.userData.grey0PxToWorld = pxToWorld;
+
+    if (typeof animation === 'object' && animation !== null) {
+      const layout = layoutGrey0KineticTextUnits(
+        text,
+        style,
+        animation.mode ?? 'none',
+        animation.order ?? 'ltr',
+        pxToWorld,
+      );
+      for (const glyph of layout) {
+        const texture = this.assetManager.adoptGrey0Texture(createGrey0TextGlyphTexture(glyph.character, style));
+        const mesh = this.geometryPool.createGrey0TextGlyphMesh(texture, glyph.width, glyph.height);
+        mesh.position.set(glyph.x, glyph.y ?? 0, 0);
+        mesh.userData.grey0RestX = glyph.x;
+        mesh.userData.grey0RestY = glyph.y ?? 0;
+        mesh.userData.grey0Unit = glyph.unit;
+        mesh.renderOrder = glyph.index + 1;
+        group.add(mesh);
+      }
+      group.userData.grey0Animation = animation;
+      this.scene.add(group);
+      updateGrey0KineticText(group, 0, animation, pxToWorld, style.color ?? '#ffffff');
+      return group;
+    }
+
     const width = Math.max(0.5, Array.from(text).length * 0.42);
     const height = Math.max(0.12, (style.fontSize ?? 48) / 100);
     const layout = layoutGrey0TextGlyphs(text, width, height);
-    const group = new Group();
-    group.name = 'Grey0 kinetic text';
     for (const glyph of layout) {
       const texture = this.assetManager.adoptGrey0Texture(createGrey0TextGlyphTexture(glyph.character, style));
       const mesh = this.geometryPool.createGrey0TextGlyphMesh(texture, glyph.width, glyph.height);
@@ -212,14 +282,16 @@ export class Grey0Engine {
     }
     group.userData.grey0Animation = animation;
     this.scene.add(group);
-    updateGrey0KineticText(group, 0, animation);
+    updateGrey0KineticText(group, 0, animation, pxToWorld, style.color ?? '#ffffff');
     return group;
   }
 
   updateKineticText(group: Group, timeSec: number): void {
     const animation = group.userData.grey0Animation;
-    if (animation === 'charWave' || animation === 'trackingSpread' || animation === 'lineMask' || animation === 'punchPop') {
-      updateGrey0KineticText(group, timeSec, animation);
+    if (animation) {
+      const pxToWorld = Number(group.userData.grey0PxToWorld ?? 2 / Math.max(1, this.viewport.height));
+      const color = String(group.userData.grey0Color ?? '#ffffff');
+      updateGrey0KineticText(group, timeSec, animation, pxToWorld, color);
     }
   }
 
@@ -235,6 +307,11 @@ export class Grey0Engine {
     this.composer.registerMask(id, this.assetManager.adoptGrey0Texture(texture));
   }
 
+  setNodeTexture(assetId: string, texture: Texture): void {
+    this.assertActive();
+    this.nodeTextures.set(assetId, this.assetManager.adoptGrey0Texture(texture));
+  }
+
   setBackgroundImage(texture: Texture | null): void {
     this.assertActive();
     this.composer.setBackgroundImage(texture ? this.assetManager.adoptGrey0Texture(texture) : null);
@@ -242,6 +319,9 @@ export class Grey0Engine {
 
   private applyFrame(frame: Grey0Frame): void {
     this.frameActive = true;
+    if (frame.lightingPreset) {
+      this.setLightingPreset(frame.lightingPreset);
+    }
     this.composer.setBackgroundFrame(frame.background);
     this.camera.fov = (frame.camera.fovRadians * 180) / Math.PI;
     this.camera.aspect = frame.viewport.aspect;
@@ -264,7 +344,10 @@ export class Grey0Engine {
     const activeIds = new Set<string>();
     for (const node of frame.nodes) {
       activeIds.add(node.id);
-      const geomKey = `${node.kind}|${node.material.id}|${node.assetId ?? ''}|${node.geometry.width}|${node.geometry.height}|${node.geometry.depth}|${node.geometry.radius}`;
+      const textGeomKey = node.kind === 'text'
+        ? `|${node.material.parameters.text ?? ''}|${node.material.parameters.fontFamily ?? ''}|${node.material.parameters.fontSize ?? ''}|${node.material.parameters.lineHeight ?? ''}|${node.material.parameters.letterSpacing ?? ''}|${node.material.parameters.color ?? ''}|${node.material.parameters.align ?? ''}|${node.material.parameters.fontWeight ?? ''}|${node.material.parameters.kineticJson ?? ''}`
+        : '';
+      const geomKey = `${node.kind}|${node.material.id}|${node.assetId ?? ''}|${node.geometry.width}|${node.geometry.height}|${node.geometry.depth}|${node.geometry.radius}|${(node.geometry.bend ?? 0).toFixed(4)}|${(node.geometry.bendY ?? 0).toFixed(4)}|${(node.geometry.curl ?? 0).toFixed(3)}|${(node.geometry.cornerPeel ?? 0).toFixed(3)}|${(node.geometry.peelAngle ?? 0).toFixed(3)}|${(node.geometry.peelDirection ?? 0).toFixed(1)}|${(node.geometry.peelSoftness ?? 0).toFixed(2)}|${node.geometry.stickerPeelFront !== undefined ? node.geometry.stickerPeelFront.toFixed(3) : ''}|${(node.geometry.stickerCurlRadius ?? 0).toFixed(3)}${textGeomKey}`;
       let object = this.frameNodes.get(node.id);
       if (object && object.userData.grey0GeomKey !== geomKey) {
         object.parent?.remove(object);
@@ -288,7 +371,8 @@ export class Grey0Engine {
             this.scene.add(surfaceCard);
             object = surfaceCard;
           } else {
-            const card = this.geometryPool.createTexturedCard(texture, node.geometry);
+            const nodeTexture = (node.assetId && this.nodeTextures.get(node.assetId)) || texture;
+            const card = this.geometryPool.createTexturedCard(nodeTexture, node.geometry);
             card.name = node.id;
             this.scene.add(card);
             object = card;
@@ -334,9 +418,10 @@ export class Grey0Engine {
           }
         } else if (node.kind === 'deformable-sheet') {
           const solver = String(node.material.parameters.solver ?? node.assetId ?? 'paper-pbd');
+          const sheetTexture = (node.assetId && this.nodeTextures.get(node.assetId)) || texture;
           if (solver === 'cloth') {
             const clothMat = createGrey0ClothMaterial();
-            clothMat.uniforms.uMap.value = texture;
+            clothMat.uniforms.uMap.value = sheetTexture;
             const clothMesh = this.geometryPool.createTrackedMesh(getGrey0ClothGeometry(), clothMat, node.id, false);
             clothMesh.scale.set(node.geometry.width || 1.25, node.geometry.height || 1.65, 1);
             this.scene.add(clothMesh);
@@ -346,7 +431,7 @@ export class Grey0Engine {
             const materialId = (node.material.id && (node.material.id in GREY0_SURFACE_CATALOG || isGrey0VolumetricKind(node.material.id))
               ? node.material.id
               : 'grey0-paper-pbr') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
-            const flagMat = this.materialRegistry.create(materialId, { ...node.material.parameters, map: texture });
+            const flagMat = this.materialRegistry.create(materialId, { ...node.material.parameters, map: sheetTexture });
             const flagMesh = this.geometryPool.createTrackedMesh(flagGeom, flagMat, node.id, true);
             this.scene.add(flagMesh);
             object = flagMesh;
@@ -362,7 +447,7 @@ export class Grey0Engine {
             const materialId = (node.material.id && node.material.id in GREY0_SURFACE_CATALOG
               ? node.material.id
               : 'grey0-paper-pbr') as Exclude<Grey0MaterialKind, 'grey0-custom-glsl'>;
-            const paperMat = this.materialRegistry.create(materialId, { ...node.material.parameters, map: texture });
+            const paperMat = this.materialRegistry.create(materialId, { ...node.material.parameters, map: sheetTexture });
             const paperMesh = this.geometryPool.createTrackedMesh(paperGeom, paperMat, node.id, true);
             paperMesh.userData.grey0PaperBake = bake;
             this.scene.add(paperMesh);
@@ -370,12 +455,23 @@ export class Grey0Engine {
           }
         } else if (node.kind === 'text') {
           const textValue = String(node.material.parameters.text ?? node.assetId ?? 'GREY0');
-          const animation = (node.material.parameters.animation as 'charWave' | 'trackingSpread' | 'lineMask' | 'punchPop') ?? 'charWave';
+          const kineticJson = typeof node.material.parameters.kineticJson === 'string'
+            ? node.material.parameters.kineticJson
+            : '';
+          let animation: string | KineticSettings = (node.material.parameters.animation as string) ?? 'charWave';
+          if (kineticJson) {
+            try { animation = JSON.parse(kineticJson) as KineticSettings; } catch { /* fallback */ }
+          }
+          const pxToWorld = 2 / Math.max(1, frame.viewport.height);
           const group = this.createKineticText(textValue, {
             fontFamily: node.material.parameters.fontFamily as string | undefined,
             fontSize: Number(node.material.parameters.fontSize ?? 48),
+            lineHeight: Number(node.material.parameters.lineHeight ?? 120),
+            letterSpacing: Number(node.material.parameters.letterSpacing ?? 0),
             color: node.material.parameters.color as string | undefined,
-          }, animation);
+            weight: node.material.parameters.fontWeight as string | number | undefined,
+            align: (node.material.parameters.align as 'left' | 'center' | 'right' | undefined) ?? 'center',
+          }, animation, pxToWorld);
           group.name = node.id;
           object = group;
         } else if (node.kind === 'particles') {
@@ -452,6 +548,15 @@ export class Grey0Engine {
       const faceMaterial = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
       const uniforms = (faceMaterial as import('three').ShaderMaterial).uniforms;
       if (uniforms) {
+        if (node.assetId) {
+          const boundTexture = this.nodeTextures.get(node.assetId);
+          if (boundTexture) {
+            if (uniforms.uGrey0T0) uniforms.uGrey0T0.value = boundTexture;
+            if (uniforms.uGrey0T1) uniforms.uGrey0T1.value = boundTexture;
+            if (uniforms.uGrey0T2) uniforms.uGrey0T2.value = boundTexture;
+            if (uniforms.uGrey0T3) uniforms.uGrey0T3.value = boundTexture;
+          }
+        }
         if (uniforms.uGrey0Time) uniforms.uGrey0Time.value = frame.timeSec;
         if (uniforms.uGrey0Size) uniforms.uGrey0Size.value.set(node.geometry.width, node.geometry.height);
         if (uniforms.uGrey0Radius) uniforms.uGrey0Radius.value = node.geometry.radius;
@@ -531,7 +636,7 @@ export class Grey0Engine {
     };
   }
 
-  pickNode(ndcX: number, ndcY: number): { id: string; clickUrl?: string } | null {
+  pickNode(ndcX: number, ndcY: number): { id: string; clickUrl?: string; distance?: number } | null {
     this.assertActive();
     this.camera.updateMatrixWorld(true);
     this.raycaster.setFromCamera(new Vector2(ndcX, ndcY), this.camera);
@@ -543,12 +648,21 @@ export class Grey0Engine {
           return {
             id: cur.name,
             clickUrl: typeof cur.userData.grey0ClickUrl === 'string' ? cur.userData.grey0ClickUrl : undefined,
+            distance: hit.distance,
           };
         }
         cur = cur.parent;
       }
     }
     return null;
+  }
+
+  pickDepth(ndcX: number, ndcY: number): number | null {
+    this.assertActive();
+    this.camera.updateMatrixWorld(true);
+    this.raycaster.setFromCamera(new Vector2(ndcX, ndcY), this.camera);
+    const hits = this.raycaster.intersectObjects([...this.scene.children, ...this.glassScene.children], true);
+    return hits.length > 0 ? hits[0].distance : null;
   }
 
   getComposerDiagnostics(): Grey0ComposerDiagnostics {
@@ -567,6 +681,7 @@ export class Grey0Engine {
     this.frameNodes.clear();
     this.frameParticleSystems.clear();
     this.pendingFrameModels.clear();
+    this.nodeTextures.clear();
     this.geometryPool.dispose();
     this.assetManager.dispose();
     this.composer.dispose();

@@ -122,7 +122,11 @@ export function createGrey0OpticalFlareMaterial(sceneTexture: unknown, width: nu
   });
 }
 
-export function updateGrey0OpticalFlareMaterial(material: ShaderMaterial, frame: Grey0Frame): void {
+export function updateGrey0OpticalFlareMaterial(
+  material: ShaderMaterial,
+  frame: Grey0Frame,
+  resolveTexture?: (assetId: string) => unknown,
+): void {
   if (!frame.flare) return;
   const flare = frame.flare as Record<string, any>;
   const uniforms = material.uniforms;
@@ -133,6 +137,10 @@ export function updateGrey0OpticalFlareMaterial(material: ShaderMaterial, frame:
   uniforms.uGrey0Res.value.set(width, height);
   uniforms.uGrey0C.value = [width / 2, height / 2];
   uniforms.uGrey0H.value = [cardWidth / 2, cardHeight / 2];
+  if (typeof flare.cornerRadius === 'number') {
+    uniforms.uGrey0R.value = flare.cornerRadius * Math.min(cardWidth, cardHeight);
+  }
+  if (typeof flare.border === 'number') uniforms.uGrey0Border.value = flare.border;
   uniforms.uGrey0W.value = flare.sweepProgress ?? 0;
   uniforms.uGrey0Dir.value = flare.direction ?? 1;
   uniforms.uGrey0EdgeSh.value = flare.edgeShadow ?? 0;
@@ -141,4 +149,12 @@ export function updateGrey0OpticalFlareMaterial(material: ShaderMaterial, frame:
   uniforms.uGrey0AmpO.value = (flare.spread ?? 0) * (1 - (flare.sweepProgress ?? 0));
   uniforms.uGrey0AmpN.value = (flare.spread ?? 0) * (flare.sweepProgress ?? 0);
   uniforms.uGrey0NewTop.value = (flare.sweepProgress ?? 0) >= 0.5 ? 1 : 0;
+  if (resolveTexture) {
+    const texA = typeof flare.assetA === 'string' ? resolveTexture(flare.assetA) : null;
+    const texB = typeof flare.assetB === 'string' ? resolveTexture(flare.assetB) : null;
+    for (let level = 0; level < 4; level += 1) {
+      if (texA && uniforms[`uGrey0TexA${level}`]) uniforms[`uGrey0TexA${level}`].value = texA;
+      if (texB && uniforms[`uGrey0TexB${level}`]) uniforms[`uGrey0TexB${level}`].value = texB;
+    }
+  }
 }

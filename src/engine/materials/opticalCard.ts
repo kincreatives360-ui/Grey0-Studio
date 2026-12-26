@@ -14,6 +14,7 @@ export const GREY0_OPTICAL_CARD_MATERIAL_ID = 'grey0-optical-card';
 export const GREY0_CONTACT_SHADOW_MATERIAL_ID = 'grey0-contact-shadow';
 
 const GREY0_OPTICAL_CARD_VERTEX_SHADER = `
+  uniform vec2 uGrey0Size;
   out vec2 vUV;
   out vec2 vLocal;
   out vec3 vN;
@@ -21,7 +22,7 @@ const GREY0_OPTICAL_CARD_VERTEX_SHADER = `
   void main(){
     vec4 worldPosition = modelMatrix * vec4(position, 1.0);
     vUV = vec2(uv.x, 1.0 - uv.y);
-    vLocal = position.xy;
+    vLocal = vec2((uv.x - 0.5) * uGrey0Size.x, (uv.y - 0.5) * uGrey0Size.y);
     vN = normalize(mat3(modelMatrix) * normal);
     vW = worldPosition.xyz;
     gl_Position = projectionMatrix * viewMatrix * worldPosition;

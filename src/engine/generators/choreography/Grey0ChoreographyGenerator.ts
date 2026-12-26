@@ -108,7 +108,7 @@ function makeGrey0Background(style: Grey0ChoreographyStyle['bg'], loopProgress: 
   };
 }
 
-function makeGrey0Flare(template: Grey0Template, params: Grey0TemplateParameters, timeSec: number, assetIds: string[]): Record<string, unknown> {
+function makeGrey0Flare(template: Grey0Template, params: Grey0TemplateParameters, timeSec: number, assetIds: string[], style: Grey0ChoreographyStyle): Record<string, unknown> {
   const count = template.fixedN ? template.n : Math.max(1, Math.round(numOr(params.count, template.n) || template.n));
   const hold = numOr(params.hold, 0);
   const anticipation = numOr(params.antic, 0);
@@ -133,6 +133,15 @@ function makeGrey0Flare(template: Grey0Template, params: Grey0TemplateParameters
     edgeShadow: numOr(params.edgeShadow, 0),
     chromaticDispersion: numOr(params.chroma, 0),
     rim: numOr(params.rim, 0),
+    cornerRadius: style.card.radius,
+    border: style.card.border,
+    peakHeight: numOr(params.peakH, 0.55),
+    edgeHeight: numOr(params.edgeH, 0.28),
+    flareWidth: numOr(params.flareW, 0.1),
+    handoff: numOr(params.handoff, 0.16),
+    midPinch: numOr(params.pinch, 0.35),
+    blur: numOr(params.blur, 0),
+    blurReach: numOr(params.blurReach, 0.13),
   };
 }
 
@@ -254,7 +263,7 @@ export function evaluateGrey0Choreography(request: Grey0ChoreographyRequest): Gr
   };
 
   if (template.kind === 'flare') {
-    output.flare = makeGrey0Flare(template, params, templateTime, inputAssets);
+    output.flare = makeGrey0Flare(template, params, templateTime, inputAssets, style);
     return output;
   }
 
@@ -327,21 +336,39 @@ export function evaluateGrey0Choreography(request: Grey0ChoreographyRequest): Gr
     matrix = mat4.mul(groupMatrixValue, matrix);
 
     const effectiveBend = bendFor(params, pose, loopProgress, identity);
-    const fallbackFeatures: string[] = [];
-    if (Math.abs(effectiveBend.bend) > 1e-5) fallbackFeatures.push('bend');
-    if (Math.abs(effectiveBend.bendY) > 1e-5) fallbackFeatures.push('bendY');
-    if (numOr(pose.crumple, 0) > 0) fallbackFeatures.push('crumple');
-    if (template.kind === 'cloth' || numOr(params.cloth, 0) > 0) fallbackFeatures.push('cloth');
-    if (fallbackFeatures.length) output.diagnostics.push(`Node ${index}: flat card fallback for ${fallbackFeatures.join(', ')}.`);
-    const materialId = style.cardGlass.on ? 'grey0-liquid-glass' : 'grey0-optical-card';
+    const isCloth = template.kind === 'cloth' || numOr(params.cloth, 0) > 0;
+    const crumpleAmt = numOr(pose.crumple, 0);
+    const isPaper = !isCloth && crumpleAmt > 0;
+    const materialId = isPaper
+      ? 'grey0-paper-pbr'
+      : style.cardGlass.on
+        ? 'grey0-liquid-glass'
+        : 'grey0-optical-card';
     const assetId = inputAssets.length ? inputAssets[identity % inputAssets.length] : undefined;
     const node: Grey0Node = {
       id: `grey0-card-${index}`,
-      kind: 'card',
+      kind: isCloth || isPaper ? 'deformable-sheet' : 'card',
       transform: grey0TransformFromPose({ m: matrix }),
       material: {
         id: materialId,
         parameters: {
+          ...(isCloth
+            ? {
+                solver: 'cloth',
+                seed: identity + 1,
+                wind: numOr(params.wind, 0.75),
+                flutter: numOr(params.flutter, 0.5),
+              }
+            : isPaper
+              ? {
+                  solver: 'paper-pbd',
+                  seed: pose.crSeed ?? identity,
+                  crumple: crumpleAmt,
+                  creased: true,
+                  density: 10,
+                  sharpness: 0.55,
+                }
+              : {}),
           radius: style.card.radius * Math.min(nodeWidth, nodeHeight),
           border: style.card.border,
           brightness: (pose.b ?? 1) * style.card.brightness,
@@ -361,10 +388,17 @@ export function evaluateGrey0Choreography(request: Grey0ChoreographyRequest): Gr
           thickness: Math.max(0, numOr(params.thick, 0) * Math.min(nodeWidth, nodeHeight)),
         },
       },
-      geometry: { width: nodeWidth, height: nodeHeight, depth: Math.max(0, numOr(params.thick, 0) * Math.min(nodeWidth, nodeHeight)), radius: style.card.radius * Math.min(nodeWidth, nodeHeight) },
+      geometry: {
+        width: nodeWidth,
+        height: nodeHeight,
+        depth: Math.max(0, numOr(params.thick, 0) * Math.min(nodeWidth, nodeHeight)),
+        radius: style.card.radius * Math.min(nodeWidth, nodeHeight),
+        bend: effectiveBend.bend,
+        bendY: effectiveBend.bendY,
+      },
       assetId,
       opacity: clamp01(opacity * style.card.opacity),
-      fallbackFeatures,
+      fallbackFeatures: [],
     };
     output.nodes.push(node);
   }

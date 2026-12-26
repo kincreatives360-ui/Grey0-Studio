@@ -25,6 +25,15 @@ export interface Grey0CardDefinition {
   depth: number;
   cornerRadius: number;
   color: number;
+  bend?: number;
+  bendY?: number;
+  curl?: number;
+  cornerPeel?: number;
+  peelAngle?: number;
+  peelDirection?: number;
+  peelSoftness?: number;
+  stickerPeelFront?: number;
+  stickerCurlRadius?: number;
 }
 
 export type Grey0Vector3Tuple = [number, number, number];
@@ -46,7 +55,21 @@ export interface Grey0Node {
   kind: 'card' | 'mesh' | 'deformable-sheet' | 'text' | 'particles';
   transform: Grey0NodeTransform;
   material: Grey0MaterialBinding;
-  geometry: { width: number; height: number; depth: number; radius: number };
+  geometry: {
+    width: number;
+    height: number;
+    depth: number;
+    radius: number;
+    bend?: number;
+    bendY?: number;
+    curl?: number;
+    cornerPeel?: number;
+    peelAngle?: number;
+    peelDirection?: number;
+    peelSoftness?: number;
+    stickerPeelFront?: number;
+    stickerCurlRadius?: number;
+  };
   assetId?: string;
   clickUrl?: string;
   opacity: number;
@@ -58,6 +81,7 @@ export interface Grey0Frame {
   loopProgress: number;
   viewport: { width: number; height: number; aspect: number };
   camera: { fovRadians: number; position: Grey0Vector3Tuple; target: Grey0Vector3Tuple };
+  lightingPreset?: 'softbox' | 'twilight' | 'warm';
   background: {
     mode: number;
     colors: number[][];
@@ -67,6 +91,8 @@ export interface Grey0Frame {
     angleRadians: number;
     amount: number;
     transparent: boolean;
+    shaderId?: string;
+    shaderValues?: Record<string, unknown>;
   };
   nodes: Grey0Node[];
   shadow: { enabled: boolean; alpha: number; softness: number; offset: number; color: number[] };

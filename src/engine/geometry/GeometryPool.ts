@@ -1,6 +1,7 @@
 import { Mesh, MeshBasicMaterial, PlaneGeometry, type BufferAttribute, type BufferGeometry, type Material, type Texture } from 'three';
 import { GREY0_ENGINE_DEFAULTS } from '../constants';
 import { createGrey0ExtrudedCardGeometry } from './extrudedCard';
+import { makeCornerPeelGeometry, makeCurlPlaneGeometry, makeStickerRollGeometry } from '@/three3d/cardMesh';
 import { createGrey0ContactShadowMaterial, createGrey0OpticalCardMaterial, createGrey0OpticalSideMaterial } from '../materials/opticalCard';
 import { createGrey0CrystalGeometry, createGrey0RibbonGeometry, Grey0ParticleSystem } from './proceduralMeshes';
 import type { Grey0CardDefinition } from '../ir/types';
@@ -18,16 +19,54 @@ export class Grey0GeometryPool {
       depth: definition?.depth ?? GREY0_ENGINE_DEFAULTS.cardDepth,
       cornerRadius: definition?.cornerRadius ?? GREY0_ENGINE_DEFAULTS.cardCornerRadius,
       color: definition?.color ?? 0xffffff,
+      bend: definition?.bend ?? 0,
+      bendY: definition?.bendY ?? 0,
+      curl: definition?.curl,
+      cornerPeel: definition?.cornerPeel,
+      peelAngle: definition?.peelAngle,
+      peelDirection: definition?.peelDirection,
+      peelSoftness: definition?.peelSoftness,
+      stickerPeelFront: definition?.stickerPeelFront,
+      stickerCurlRadius: definition?.stickerCurlRadius,
     };
+    const isStickerRoll = cardDefinition.depth <= 1e-5 && cardDefinition.stickerPeelFront !== undefined;
+    const isCornerPeel = cardDefinition.depth <= 1e-5 && !isStickerRoll && (cardDefinition.cornerPeel ?? 0) > 1e-4;
+    const isCurl = cardDefinition.depth <= 1e-5 && !isStickerRoll && !isCornerPeel && Math.abs(cardDefinition.curl ?? 0) > 1e-4;
     const geometry = cardDefinition.depth > 1e-5
       ? createGrey0ExtrudedCardGeometry(cardDefinition)
-      : new PlaneGeometry(cardDefinition.width, cardDefinition.height, 40, 16);
+      : isStickerRoll
+        ? makeStickerRollGeometry(cardDefinition.stickerPeelFront!, cardDefinition.stickerCurlRadius ?? 0.2, cardDefinition.peelDirection ?? 45)
+        : isCornerPeel
+          ? makeCornerPeelGeometry(cardDefinition.cornerPeel!, cardDefinition.peelAngle ?? Math.PI, cardDefinition.curl ?? 0, cardDefinition.peelDirection ?? 45, cardDefinition.peelSoftness ?? 0)
+          : isCurl
+            ? makeCurlPlaneGeometry(cardDefinition.curl!)
+            : new PlaneGeometry(cardDefinition.width, cardDefinition.height, 36, Math.abs(cardDefinition.bendY ?? 0) > 1e-4 ? 24 : 12);
     const position = geometry.attributes.position;
     const uv = geometry.attributes.uv as BufferAttribute;
+    const bend = Math.max(-0.45, Math.min(0.45, cardDefinition.bend ?? 0));
+    const bendY = Math.max(-0.45, Math.min(0.45, cardDefinition.bendY ?? 0));
+    const isDeformedPreset = isStickerRoll || isCornerPeel || isCurl;
+    const applyBend = cardDefinition.depth <= 1e-5 && !isDeformedPreset && (Math.abs(bend) > 1e-4 || Math.abs(bendY) > 1e-4);
     for (let index = 0; index < position.count; index += 1) {
-      uv.setXY(index, position.getX(index) / cardDefinition.width + 0.5, position.getY(index) / cardDefinition.height + 0.5);
+      const px = position.getX(index);
+      const py = position.getY(index);
+      if (isDeformedPreset) {
+        position.setXYZ(index, px * cardDefinition.width, py * cardDefinition.height, position.getZ(index) * cardDefinition.width);
+      } else {
+        uv.setXY(index, px / cardDefinition.width + 0.5, py / cardDefinition.height + 0.5);
+        if (applyBend) {
+          const u = px / Math.max(1e-5, cardDefinition.width);
+          const v = py / Math.max(1e-5, cardDefinition.height);
+          const pz = bend * cardDefinition.width * (1 - 4 * u * u) + bendY * cardDefinition.height * (1 - 4 * v * v);
+          position.setZ(index, pz);
+        }
+      }
     }
-    uv.needsUpdate = true;
+    if (applyBend || isDeformedPreset) {
+      position.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
+    if (!isDeformedPreset) uv.needsUpdate = true;
     const faceMaterial = createGrey0OpticalCardMaterial(texture, cardDefinition.width, cardDefinition.height);
     const sideMaterial = cardDefinition.depth > 1e-5 ? createGrey0OpticalSideMaterial(cardDefinition.color) : null;
     const card = new Mesh(geometry, sideMaterial ? [faceMaterial, sideMaterial] : faceMaterial);

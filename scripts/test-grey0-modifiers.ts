@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute } from 'three';
 import { evaluateGrey0Choreography, GREY0_DEFAULT_STYLE } from '../src/engine/generators/choreography/Grey0ChoreographyGenerator';
 import { deconstructGrey0Template, generateGrey0StudioFrame } from '../src/engine/generators/studio';
 import { applyGrey0AudioBands, extractGrey0FFTBands } from '../src/engine/modifiers/audioDriver';

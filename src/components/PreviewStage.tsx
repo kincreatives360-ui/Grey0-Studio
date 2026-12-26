@@ -231,6 +231,8 @@ export default function PreviewStage() {
         }
         renderer = localRenderer;
         rendererRef.current = renderer;
+        const { width: initW, height: initH } = useSceneStore.getState();
+        renderer.resize(initW, initH);
         setRendererInstance(renderer);
         setIsInitializing(false);
         dirtyRef.current = true;

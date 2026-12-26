@@ -76,7 +76,6 @@ export class Grey0Composer {
   private readonly blitGeometry: PlaneGeometry;
   private readonly blitQuad: Mesh;
   private readonly backgroundMaterial: ShaderMaterial;
-  private readonly backgroundQuad: Mesh;
   private readonly postMaterial: ShaderMaterial;
   private readonly postQuad: Mesh;
   private readonly flareMaterial: ShaderMaterial;
@@ -90,7 +89,7 @@ export class Grey0Composer {
   private height = 1;
   private backgroundAlpha = 0;
   private backgroundColor: number = GREY0_ENGINE_DEFAULTS.backgroundColor;
-  private backgroundFrame: { mode: number; colors: number[][]; phase: number; cycles: number; scale: number; angleRadians: number; amount: number; transparent: boolean } | null = null;
+  private backgroundFrame: Grey0Frame['background'] | null = null;
   private backgroundImage: import('three').Texture | null = null;
   private framebufferStatus: 'complete' | 'incomplete' = 'incomplete';
   private renderTargetStatuses: Grey0ComposerDiagnostics['renderTargetStatuses'] = {
@@ -181,7 +180,14 @@ export class Grey0Composer {
     this.checkRenderTargets();
   }
 
-  render(opaqueScene: Scene, transmissiveScene: Scene, camera: Camera, timeSec: number, frame?: Grey0Frame): void {
+  render(
+    opaqueScene: Scene,
+    transmissiveScene: Scene,
+    camera: Camera,
+    timeSec: number,
+    frame?: Grey0Frame,
+    resolveTexture?: (assetId: string) => unknown,
+  ): void {
     this.assertActive();
     this.passOrder = [];
     this.depthTextureSamples = 0;
@@ -191,22 +197,54 @@ export class Grey0Composer {
     this.renderer.setRenderTarget(this.opaqueTarget);
     this.renderer.clear(true, true, true);
     if (this.backgroundFrame && !this.backgroundFrame.transparent) {
-      const uniforms = this.backgroundMaterial.uniforms;
-      uniforms.uGrey0Res.value.set(this.width, this.height);
-      uniforms.uGrey0Mode.value = this.backgroundFrame.mode;
-      const colors = this.backgroundFrame.colors;
-      uniforms.uGrey0C0.value = colors[0] ?? [0.09, 0.1, 0.12];
-      uniforms.uGrey0C1.value = colors[1] ?? uniforms.uGrey0C0.value;
-      uniforms.uGrey0C2.value = colors[2] ?? uniforms.uGrey0C1.value;
-      uniforms.uGrey0C3.value = colors[3] ?? uniforms.uGrey0C2.value;
-      uniforms.uGrey0Phase.value = this.backgroundFrame.phase;
-      uniforms.uGrey0Cycles.value = this.backgroundFrame.cycles;
-      uniforms.uGrey0Scale.value = this.backgroundFrame.scale;
-      uniforms.uGrey0Angle.value = this.backgroundFrame.angleRadians;
-      uniforms.uGrey0Amt.value = this.backgroundFrame.amount;
-      uniforms.uGrey0BgTex.value = this.backgroundImage;
-      uniforms.uGrey0BgTexOn.value = this.backgroundImage ? 1 : 0;
-      this.renderer.render(this.backgroundScene, this.blitCamera);
+      const bgShaderId = this.backgroundFrame.shaderId;
+      const bgEffect = bgShaderId
+        ? (findGrey0Effect(grey0EffectId(bgShaderId)) ?? findGrey0Effect(bgShaderId))
+        : undefined;
+      if (bgEffect) {
+        const bgKey = `bg|${bgEffect.meta.id}`;
+        let bgMat = this.effectMaterials.get(bgKey);
+        if (!bgMat) {
+          bgMat = createGrey0EffectMaterial(
+            bgEffect,
+            { id: grey0EffectId(bgEffect.meta.id), enabled: true, order: -1, parameters: this.backgroundFrame.shaderValues ?? {} },
+            this.width,
+            this.height,
+            timeSec,
+          );
+          this.effectMaterials.set(bgKey, bgMat);
+          this.ownedMaterials.add(bgMat);
+          bgMat.addEventListener('dispose', () => this.ownedMaterials.delete(bgMat!));
+        }
+        const values = Object.fromEntries(bgEffect.controls.map((control) => [control.key, control.default]));
+        Object.assign(values, this.backgroundFrame.shaderValues ?? {});
+        const mapped = bgEffect.shader.uniforms(values, { width: this.width, height: this.height, time: timeSec });
+        bgMat.uniforms.uGrey0Resolution.value.set(this.width, this.height);
+        bgMat.uniforms.uGrey0TimeSec.value = timeSec;
+        for (const [name, value] of Object.entries(mapped)) {
+          const uName = name.replace(/^u/, 'uGrey0');
+          if (bgMat.uniforms[uName]) bgMat.uniforms[uName].value = value;
+        }
+        this.postQuad.material = bgMat;
+        this.renderer.render(this.postScene, this.blitCamera);
+      } else {
+        const uniforms = this.backgroundMaterial.uniforms;
+        uniforms.uGrey0Res.value.set(this.width, this.height);
+        uniforms.uGrey0Mode.value = this.backgroundFrame.mode;
+        const colors = this.backgroundFrame.colors;
+        uniforms.uGrey0C0.value = colors[0] ?? [0.09, 0.1, 0.12];
+        uniforms.uGrey0C1.value = colors[1] ?? uniforms.uGrey0C0.value;
+        uniforms.uGrey0C2.value = colors[2] ?? uniforms.uGrey0C1.value;
+        uniforms.uGrey0C3.value = colors[3] ?? uniforms.uGrey0C2.value;
+        uniforms.uGrey0Phase.value = this.backgroundFrame.phase;
+        uniforms.uGrey0Cycles.value = this.backgroundFrame.cycles;
+        uniforms.uGrey0Scale.value = this.backgroundFrame.scale;
+        uniforms.uGrey0Angle.value = this.backgroundFrame.angleRadians;
+        uniforms.uGrey0Amt.value = this.backgroundFrame.amount;
+        uniforms.uGrey0BgTex.value = this.backgroundImage;
+        uniforms.uGrey0BgTexOn.value = this.backgroundImage ? 1 : 0;
+        this.renderer.render(this.backgroundScene, this.blitCamera);
+      }
     }
     this.passOrder.push('background');
 
@@ -248,7 +286,7 @@ export class Grey0Composer {
         this.renderer.render(transmissiveScene, camera);
       }
       if (frame?.flare) {
-        updateGrey0OpticalFlareMaterial(this.flareMaterial, frame);
+        updateGrey0OpticalFlareMaterial(this.flareMaterial, frame, resolveTexture);
         this.renderer.setRenderTarget(this.compositeTarget);
         this.renderer.render(this.flareScene, this.blitCamera);
       }
@@ -259,9 +297,36 @@ export class Grey0Composer {
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(this.backgroundColor, this.backgroundAlpha);
     this.renderer.clear(true, true, true);
+    const fx = frame?.postFx as Record<string, any> | undefined;
+    const hasOpticalPost = Boolean(
+      fx && (
+        fx.edgeGlassEnabled ||
+        fx.lensEnabled ||
+        Number(fx.grain ?? 0) > 0 ||
+        Number(fx.vignette ?? 0) > 0 ||
+        Number(fx.bloom ?? 0) > 0 ||
+        Number(fx.chroma ?? 0) > 0 ||
+        Number(fx.edgeBlur ?? 0) > 0 ||
+        Math.abs(Number(fx.contrast ?? 1) - 1) > 1e-3 ||
+        Math.abs(Number(fx.saturation ?? 1) - 1) > 1e-3 ||
+        Math.abs(Number(fx.exposure ?? 1) - 1) > 1e-3
+      ),
+    );
     if (frame?.postPasses?.length) {
       let source = sceneOutputTexture;
       let target = this.postTargetA;
+      if (hasOpticalPost && frame) {
+        this.postMaterial.uniforms.uGrey0Scene.value = source;
+        this.postMaterial.uniforms.uGrey0Label.value = source;
+        updateGrey0OpticalPostMaterial(this.postMaterial, frame);
+        this.renderer.setRenderTarget(target);
+        this.renderer.clear(true, true, true);
+        this.postQuad.material = this.postMaterial;
+        this.renderer.render(this.postScene, this.blitCamera);
+        source = target.texture;
+        target = this.postTargetB;
+        this.passOrder.push('optical-post');
+      }
       for (const pass of sortGrey0PostPasses(frame.postPasses)) {
         const effect = findGrey0Effect(pass.id);
         const depthPass = pass.id === 'grey0-depth-of-field' || pass.id === 'grey0-tilt-shift-depth';
@@ -320,6 +385,7 @@ export class Grey0Composer {
       this.postMaterial.uniforms.uGrey0Scene.value = sceneOutputTexture;
       this.postMaterial.uniforms.uGrey0Label.value = sceneOutputTexture;
       updateGrey0OpticalPostMaterial(this.postMaterial, frame);
+      this.postQuad.material = this.postMaterial;
       this.renderer.render(this.postScene, this.blitCamera);
     } else {
       this.blitToCurrentTarget(sceneOutputTexture);
